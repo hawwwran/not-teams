@@ -53,6 +53,24 @@ fn set(state: &State, s: ShareState) {
     }
 }
 
+/// The runtime all desktop-portal calls run on, for the whole run. ashpd keeps one D-Bus
+/// connection per process, whose work runs on the runtime that opened it; with a runtime per
+/// share, the first share's went away with it and the next share's request was never sent
+/// (2026-11-30: the second share of a call never showed the desktop's dialog).
+fn portal_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
+    static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    if let Some(rt) = RT.get() {
+        return Ok(rt);
+    }
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_name("screen-portal")
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(RT.get_or_init(|| rt))
+}
+
 /// Asks the person what to share and, once they pick, keeps the latest frame in `latest`.
 /// Returns at once; `state` follows what happens.
 pub fn start(latest: Latest, state: State) -> Share {
@@ -78,9 +96,10 @@ pub fn start(latest: Latest, state: State) -> Share {
     std::thread::Builder::new()
         .name("screen-share".into())
         .spawn(move || {
-            let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            crate::call::call_log("screen share: asking the desktop what to share");
+            let rt = match portal_runtime() {
                 Ok(rt) => rt,
-                Err(e) => return set(&state, ShareState::Failed(e.to_string())),
+                Err(e) => return set(&state, ShareState::Failed(e)),
             };
             // The portal session lives as long as this connection; it's held until the end.
             let picked = rt.block_on(async {
@@ -219,3 +238,4 @@ fn test_pattern(latest: Latest, state: State, stop: Arc<AtomicBool>) {
 fn gst_log() -> Stdio {
     std::fs::File::create(crate::brand::cache_dir().join("screen-share.log")).map(Stdio::from).unwrap_or_else(|_| Stdio::null())
 }
+

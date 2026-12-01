@@ -69,15 +69,132 @@ pub enum Command {
     MuteCall(bool),
     /// Raise or lower our hand in the meeting.
     RaiseHand(bool),
-    /// Start or stop sharing the screen.
-    ShareScreen(bool),
     /// Let these people (MRIs) in from the meeting's lobby.
     AdmitFromLobby(Vec<String>),
     /// Send a meeting reaction (like, heart, applause, laugh, surprised).
     MeetingReaction(String),
-    CameraOn(bool),
     /// Switch the running call's microphone, speaker or camera.
     CallDevices(crate::devices::DeviceChoice),
+}
+
+impl Command {
+    /// The command's name, for the slow-work log.
+    fn name(&self) -> &'static str {
+        match self {
+            Command::StartSignIn => "StartSignIn",
+            Command::SignOut => "SignOut",
+            Command::LoadChats => "LoadChats",
+            Command::WindowFocused(..) => "WindowFocused",
+            Command::LoadMessages { .. } => "LoadMessages",
+            Command::Send { .. } => "Send",
+            Command::FetchImage { .. } => "FetchImage",
+            Command::OpenFullSize { .. } => "OpenFullSize",
+            Command::React { .. } => "React",
+            Command::FetchPicture { .. } => "FetchPicture",
+            Command::SearchPeople { .. } => "SearchPeople",
+            Command::LoadActivity => "LoadActivity",
+            Command::MarkChatRead { .. } => "MarkChatRead",
+            Command::LoadCalendar { .. } => "LoadCalendar",
+            Command::CreateEvent(..) => "CreateEvent",
+            Command::EditMessage { .. } => "EditMessage",
+            Command::SetStatusNote { .. } => "SetStatusNote",
+            Command::DeleteMessage { .. } => "DeleteMessage",
+            Command::SendTyping { .. } => "SendTyping",
+            Command::MeetingInfo { .. } => "MeetingInfo",
+            Command::SearchMessages { .. } => "SearchMessages",
+            Command::DeleteEvent { .. } => "DeleteEvent",
+            Command::RespondEvent { .. } => "RespondEvent",
+            Command::SetBadge(..) => "SetBadge",
+            Command::MarkActivityRead { .. } => "MarkActivityRead",
+            Command::OpenChatWith { .. } => "OpenChatWith",
+            Command::LoadPresence { .. } => "LoadPresence",
+            Command::SetStatus(..) => "SetStatus",
+            Command::ReportActivity { .. } => "ReportActivity",
+            Command::Shutdown(..) => "Shutdown",
+            Command::Download { .. } => "Download",
+            Command::StartCall { .. } => "StartCall",
+            Command::AnswerCall(..) => "AnswerCall",
+            Command::JoinMeeting { .. } => "JoinMeeting",
+            Command::DeclineCall(..) => "DeclineCall",
+            Command::HangUp => "HangUp",
+            Command::MuteCall(..) => "MuteCall",
+            Command::RaiseHand(..) => "RaiseHand",
+            Command::AdmitFromLobby(..) => "AdmitFromLobby",
+            Command::MeetingReaction(..) => "MeetingReaction",
+            Command::CallDevices(..) => "CallDevices",
+        }
+    }
+}
+
+/// How long the worker may spend on one thing before `worker.log` says so: chats open only
+/// once it gets to them (only the self chat opened, 2026-12-01).
+const SLOW: Duration = Duration::from_secs(3);
+
+/// A refresh running on a thread of its own, from a copy of the client, so the worker goes on
+/// with what's clicked meanwhile: one refresh request once took 30 s, and a call and chats
+/// clicked meanwhile waited for it (2026-12-01).
+struct Background<T>(Option<std::sync::mpsc::Receiver<T>>);
+
+impl<T: Send + 'static> Background<T> {
+    fn idle(&self) -> bool {
+        self.0.is_none()
+    }
+
+    fn start(&mut self, what: &'static str, work: impl FnOnce() -> T + Send + 'static) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let started = Instant::now();
+            let done = work();
+            note_if_slow(what, started);
+            let _ = tx.send(done);
+        });
+        self.0 = Some(rx);
+    }
+
+    /// The result, once it's there.
+    fn done(&mut self) -> Option<T> {
+        match self.0.as_ref()?.try_recv() {
+            Ok(done) => {
+                self.0 = None;
+                Some(done)
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.0 = None;
+                None
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+        }
+    }
+}
+
+impl<T> Default for Background<T> {
+    fn default() -> Self {
+        Background(None)
+    }
+}
+
+/// Notes a command's handling when the loop goes round again, however its arm ends.
+struct SlowGuard(Option<&'static str>, Instant);
+
+impl Drop for SlowGuard {
+    fn drop(&mut self) {
+        if let Some(name) = self.0 {
+            note_if_slow(name, self.1);
+        }
+    }
+}
+
+/// Notes work that kept the worker from everything else, in the cache folder's `worker.log`.
+fn note_if_slow(what: &str, started: Instant) {
+    let took = started.elapsed();
+    if took < SLOW {
+        return;
+    }
+    use std::io::Write;
+    let line = format!("{} {what} took {:.1} s\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), took.as_secs_f32());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::brand::cache_dir().join("worker.log")) {
+        let _ = f.write_all(line.as_bytes());
+    }
 }
 
 /// A downloaded picture, decoded and ready for a texture.
@@ -134,7 +251,9 @@ pub enum Event {
     Downloaded { name: String, opened: bool, result: Result<PathBuf, String> },
     /// A call began; its microphone and speaker levels can be read from here.
     /// `video`: the call's pictures, when it negotiated video.
-    CallStarted { levels: Arc<crate::audio::Levels>, name: String, test: bool, video: Option<crate::call::VideoFeeds>, camera: bool },
+    /// `commands` reach the call itself, not through this worker, which can be busy with a
+    /// slow request for seconds.
+    CallStarted { levels: Arc<crate::audio::Levels>, name: String, test: bool, video: Option<crate::call::VideoFeeds>, camera: bool, commands: std::sync::mpsc::Sender<crate::call::CallCmd> },
     Call(crate::call::CallState),
     /// Someone is calling; the window shows Accept and Decline.
     Ringing(Box<crate::incoming::Ring>),
@@ -522,6 +641,11 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
     let mut presence = PresenceEndpoint::default();
     let mut call: Option<crate::call::CallHandle> = None;
     let mut watch = Watch::default();
+    // Refreshes running on threads of their own; the chat list's brings back the copy of the
+    // client it used, whose chat sync state is taken over.
+    let mut chat_refresh: Background<(Teams, Result<Vec<crate::api::Chat>, String>)> = Default::default();
+    let mut upcoming_refresh: Background<Result<Vec<crate::calendar::CalendarEvent>, String>> = Default::default();
+    let mut activity_refresh: Background<Result<Vec<crate::feed::Activity>, String>> = Default::default();
     // The incoming-call listener; restarted with fresh tokens when its connection drops.
     let mut listener: Option<(Arc<std::sync::atomic::AtomicBool>, Instant)> = None;
     // Set when a chat event is pushed, so the chat list is read again without waiting.
@@ -563,10 +687,21 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
             if due(watch.chats_at, CHATS_PUSHED_EVERY) && chats_changed.swap(false, std::sync::atomic::Ordering::Relaxed) {
                 watch.chats_at = None;
             }
-            if due(watch.chats_at, CHATS_EVERY) {
+            if due(watch.chats_at, CHATS_EVERY) && chat_refresh.idle() {
                 watch.chats_at = Some(Instant::now());
-                match guarded(|| t.chats()) {
-                    Ok(chats) => {
+                let mut copy = t.clone();
+                chat_refresh.start("refreshing the chat list", move || {
+                    let result = guarded(|| copy.chats());
+                    (copy, result)
+                });
+            }
+            if let Some((copy, result)) = chat_refresh.done() {
+                let read_meanwhile = t.adopt_chat_refresh(copy);
+                match result {
+                    Ok(mut chats) => {
+                        for chat in chats.iter_mut().filter(|c| read_meanwhile.contains(&c.id)) {
+                            chat.unread = false;
+                        }
                         let open = open_chat.lock().ok().and_then(|o| o.clone());
                         let news = watch.notifier.new_chat_messages(&chats, open.as_deref());
                         if !news.is_empty() {
@@ -590,15 +725,20 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     Err(e) => emit(Event::ChatsFailed(e)),
                 }
             }
-            if due(watch.upcoming_at, UPCOMING_EVERY) {
+            if due(watch.upcoming_at, UPCOMING_EVERY) && upcoming_refresh.idle() {
                 watch.upcoming_at = Some(Instant::now());
-                if let Ok(events) = guarded(|| t.calendar(chrono::Local::now().date_naive(), 2)) {
-                    emit(Event::Upcoming(events));
-                }
+                let mut copy = t.clone();
+                upcoming_refresh.start("refreshing upcoming meetings", move || guarded(|| copy.calendar(chrono::Local::now().date_naive(), 2)));
             }
-            if due(watch.activity_at, ACTIVITY_EVERY) {
+            if let Some(Ok(events)) = upcoming_refresh.done() {
+                emit(Event::Upcoming(events));
+            }
+            if due(watch.activity_at, ACTIVITY_EVERY) && activity_refresh.idle() {
                 watch.activity_at = Some(Instant::now());
-                let result = guarded(|| t.activity());
+                let mut copy = t.clone();
+                activity_refresh.start("refreshing activity", move || guarded(|| copy.activity()));
+            }
+            if let Some(result) = activity_refresh.done() {
                 if let Ok(items) = &result {
                     let news = watch.notifier.new_activity(items);
                     if !news.is_empty() {
@@ -618,7 +758,11 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
             }
         }
         let timeout = if pending_code.is_some() { Duration::from_millis(500) } else { Duration::from_secs(1) };
-        match cmds.recv_timeout(timeout) {
+        let received = cmds.recv_timeout(timeout);
+        let started = Instant::now();
+        let name = received.as_ref().ok().map(Command::name);
+        let _slow = SlowGuard(name, started);
+        match received {
             Ok(Command::StartSignIn) => match auth::start_device_code(&http) {
                 Ok(code) => {
                     let expires = Instant::now() + Duration::from_secs(code.expires_in);
@@ -635,6 +779,10 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 Auth::forget();
                 teams = None;
                 pending_code = None;
+                // A refresh still running belongs to the account signed out; its results are dropped.
+                chat_refresh = Default::default();
+                upcoming_refresh = Default::default();
+                activity_refresh = Default::default();
                 emit(Event::NeedSignIn);
             }
             // "Refresh now" (after sending, or opening the app): the timer above does it.
@@ -833,7 +981,7 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                         if video {
                             let _ = handle.commands.send(crate::call::CallCmd::Camera(true));
                         }
-                        emit(Event::CallStarted { levels: handle.levels.clone(), name, test, video: Some(handle.video.clone()), camera: true });
+                        emit(Event::CallStarted { levels: handle.levels.clone(), name, test, video: Some(handle.video.clone()), camera: true, commands: handle.commands.clone() });
                         call = Some(handle);
                     }
                     Err(e) => emit(Event::Call(crate::call::CallState::Ended(e))),
@@ -854,7 +1002,7 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                         if video {
                             let _ = handle.commands.send(crate::call::CallCmd::Camera(true));
                         }
-                        emit(Event::CallStarted { levels: handle.levels.clone(), name: title, test: false, video: Some(handle.video.clone()), camera: true });
+                        emit(Event::CallStarted { levels: handle.levels.clone(), name: title, test: false, video: Some(handle.video.clone()), camera: true, commands: handle.commands.clone() });
                         call = Some(handle);
                     }
                     Err(e) => emit(Event::Call(crate::call::CallState::Ended(e))),
@@ -867,12 +1015,15 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 let Some(t) = teams.as_mut() else { continue };
                 match t.answer_setup(&PresenceEndpoint::id(), &ring.notice) {
                     Ok(setup) => {
+                        // A person's own call has a camera section and a way to share the screen;
+                        // a call through Teams' media processor (a group call) doesn't.
+                        let camera = setup.incoming.as_ref().is_some_and(crate::call::direct_offer_in);
                         let (events, ctx) = (events.clone(), ctx.clone());
                         let handle = crate::call::start_call(setup, move |state| {
                             let _ = events.send(Event::Call(state));
                             ctx.request_repaint();
                         });
-                        emit(Event::CallStarted { levels: handle.levels.clone(), name: ring.caller_name.clone(), test: false, video: Some(handle.video.clone()), camera: false });
+                        emit(Event::CallStarted { levels: handle.levels.clone(), name: ring.caller_name.clone(), test: false, video: Some(handle.video.clone()), camera, commands: handle.commands.clone() });
                         call = Some(handle);
                     }
                     Err(e) => emit(Event::Call(crate::call::CallState::Ended(e))),
@@ -895,11 +1046,6 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     let _ = c.commands.send(crate::call::CallCmd::Devices(choice));
                 }
             }
-            Ok(Command::CameraOn(on)) => {
-                if let Some(c) = &call {
-                    let _ = c.commands.send(crate::call::CallCmd::Camera(on));
-                }
-            }
             Ok(Command::MuteCall(muted)) => {
                 if let Some(c) = &call {
                     let _ = c.commands.send(crate::call::CallCmd::Mute(muted));
@@ -908,11 +1054,6 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
             Ok(Command::AdmitFromLobby(mris)) => {
                 if let Some(c) = &call {
                     let _ = c.commands.send(crate::call::CallCmd::Admit(mris));
-                }
-            }
-            Ok(Command::ShareScreen(on)) => {
-                if let Some(c) = &call {
-                    let _ = c.commands.send(crate::call::CallCmd::Share(on));
                 }
             }
             Ok(Command::RaiseHand(up)) => {

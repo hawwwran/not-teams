@@ -213,6 +213,9 @@ pub struct Teams {
     /// Teams (with their channels) from the aggregator, by id.
     team_state: HashMap<String, Value>,
     chat_sync: Option<String>,
+    /// Chats and channels marked read since the last chat refresh taken over, in order: a
+    /// refresh that started before them must not bring back their unread state.
+    marked_read: Vec<String>,
 }
 
 pub fn new_uuid() -> String {
@@ -264,6 +267,7 @@ impl Teams {
             my_mri: format!("8:orgid:{}", auth.session.user_object_id),
             auth,
             newest_message: HashMap::new(),
+            marked_read: Vec::new(),
             skype_token: String::new(),
             skype_valid_until: Instant::now(),
             region: "emea".into(),
@@ -433,13 +437,8 @@ impl Teams {
         if status.is_success() {
             // A channel's read state comes from the team list, which the aggregator's updates
             // don't refresh for this change; without it the channel stays unread here.
-            for team in self.team_state.values_mut() {
-                for c in team["channels"].as_array_mut().into_iter().flatten() {
-                    if c["id"].as_str() == Some(chat_id) {
-                        c["isMessageRead"] = Value::Bool(true);
-                    }
-                }
-            }
+            self.set_channel_read(chat_id);
+            self.marked_read.push(chat_id.to_string());
             Ok(())
         } else {
             Err(format!("Marking the chat read failed ({status}). {}", text.chars().take(160).collect::<String>()))
@@ -478,6 +477,34 @@ impl Teams {
             .unwrap_or("")
             .to_string();
         Ok((status, location, resp.text().unwrap_or_default()))
+    }
+
+    fn set_channel_read(&mut self, chat_id: &str) {
+        for team in self.team_state.values_mut() {
+            for c in team["channels"].as_array_mut().into_iter().flatten() {
+                if c["id"].as_str() == Some(chat_id) {
+                    c["isMessageRead"] = Value::Bool(true);
+                }
+            }
+        }
+    }
+
+    /// Takes over what a copy of this client learnt refreshing the chat list on another thread
+    /// (`chats` on the copy): the aggregator's chats, teams and sync token, and the names it
+    /// found. Channels marked read here meanwhile stay read; each chat's newest message stays
+    /// this client's, which only `messages` here moves on. Returns the chats marked read
+    /// meanwhile, which the refreshed list still shows unread.
+    pub fn adopt_chat_refresh(&mut self, refreshed: Teams) -> Vec<String> {
+        let marked_meanwhile: Vec<String> = self.marked_read.get(refreshed.marked_read.len()..).unwrap_or(&self.marked_read).to_vec();
+        self.chat_state = refreshed.chat_state;
+        self.team_state = refreshed.team_state;
+        self.chat_sync = refreshed.chat_sync;
+        self.names.extend(refreshed.names);
+        for chat_id in &marked_meanwhile {
+            self.set_channel_read(chat_id);
+        }
+        self.marked_read.clear();
+        marked_meanwhile
     }
 
     pub fn chats(&mut self) -> Result<Vec<Chat>, String> {

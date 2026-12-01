@@ -13,6 +13,7 @@ mod camera;
 mod channel_config;
 mod chrome;
 mod datalink;
+mod p2plink;
 mod clipboard;
 mod codec;
 mod demo;

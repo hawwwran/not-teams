@@ -11,7 +11,7 @@
 //! Everything runs on one thread per call: blocking HTTP and Trouter between `block_on`
 //! calls into a private tokio runtime that drives WebRTC.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,7 @@ use webrtc::media_stream::Track;
 use webrtc::media_stream::track_local::TrackLocal;
 use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
 use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
+use webrtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit, RtpSender, RtpTransceiver};
 use webrtc::peer_connection::{
     MediaEngine, PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
     RTCIceGatheringState, RTCIceServer, RTCPeerConnectionState, RTCSessionDescription, Registry,
@@ -277,13 +278,22 @@ pub fn start_call(setup: CallSetup, report: impl Fn(CallState) + Send + 'static)
             if setup.direct() {
                 setup.endpoint_id = crate::incoming::web_calling_endpoint(&setup.endpoint_id);
             }
-            let mut outcome = run(&setup, &rx, call_levels.clone(), call_video.clone(), &report);
+            // A panic in a call must still end it: until the call says it's over, its bar stays
+            // and no other call can start.
+            let attempt = |setup: &CallSetup| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(setup, &rx, call_levels.clone(), call_video.clone(), &report))).unwrap_or_else(|panic| {
+                    let what = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+                    call_log(&format!("call stopped by a panic: {what}"));
+                    Err("The call stopped unexpectedly.".to_string())
+                })
+            };
+            let mut outcome = attempt(&setup);
             if matches!(&outcome, Err(e) if e == NO_DEVICE_ANSWER) {
                 // The direct invitation was withdrawn when that attempt ended; ring again the
                 // way that reached every device before.
                 call_log("direct call: no device answered our offer; ringing through a group conversation");
                 setup.group_form = true;
-                outcome = run(&setup, &rx, call_levels, call_video, &report);
+                outcome = attempt(&setup);
             }
             let reason = outcome.unwrap_or_else(|e| e);
             still_running.store(false, Ordering::Relaxed);
@@ -333,16 +343,29 @@ fn run(
     if let Ok(mut f) = video.local.lock() {
         *f = None;
     }
+    // Each step is bounded and timed: until they're done the call shows as ending and a new
+    // one can't start (a hang-up once took over ten seconds, 2026-12-01).
+    let step = |name: &str, started: Instant, result: Result<(), String>| {
+        call_log(&format!("hanging up: {name} took {} ms{}", started.elapsed().as_millis(), result.err().map(|e| format!(" ({e})")).unwrap_or_default()));
+    };
     if let Some(url) = live.leg_url.take() {
-        let _ = end_leg(setup, &url);
+        let t = Instant::now();
+        step("ending our leg", t, end_leg(setup, &url));
     }
     if let Some(url) = live.leave_url.take() {
-        let _ = leave(setup, &url, !live.answered);
+        let t = Instant::now();
+        step("leaving the conversation", t, leave(setup, &url, !live.answered));
     }
     if let Some(pc) = live.pc.take() {
-        let _ = live.rt.block_on(pc.close());
+        let t = Instant::now();
+        // The timeout is made inside the runtime: made outside, it panics ("no reactor
+        // running"), which ended the call thread before it said the call was over.
+        let closed = live.rt.block_on(async { tokio::time::timeout(HANG_UP_STEP, pc.close()).await });
+        step("closing the connection", t, closed.map_err(|_| "gave up".to_string()).and_then(|r| r.map_err(|e| e.to_string())));
     }
+    let t = Instant::now();
     live.rt.shutdown_timeout(Duration::from_secs(1));
+    step("stopping the call's tasks", t, Ok(()));
     outcome
 }
 
@@ -357,6 +380,7 @@ fn call(
     push: &trouter::Connection,
     live: &mut Live,
 ) -> Result<String, String> {
+    start_call_sdp();
     let (state_tx, state_rx) = mpsc::channel::<RTCPeerConnectionState>();
     let playback: audio::Playback = Default::default();
     let mut controls = Controls::default();
@@ -365,17 +389,25 @@ fn call(
     // Outgoing calls offer Opus, which the media processor takes; incoming calls get its
     // desktop-client offer, where G.711 is the codec we can share.
     let codec = if setup.incoming.is_some() { Codec::Pcmu } else { Codec::Opus };
-    // Video goes with the Opus path; the desktop-style offer of incoming calls has none.
-    let with_video = setup.incoming.is_none();
+    // A person's direct call brings their own offer, which soon renegotiates to add camera,
+    // data and screen-share sections: answering those needs the video codec and the share
+    // section, as an outgoing call has them.
+    let incoming_direct = setup.incoming.as_ref().is_some_and(direct_offer_in);
+    let with_video = setup.incoming.is_none() || incoming_direct;
     // Meetings and group calls go through the media processor, which takes source requests
     // only over the data channel.
     let with_data = setup.incoming.is_none() && !setup.direct();
     // The web client's direct offer has a screen-share section and a data channel too, but
-    // no receive slots.
-    let with_share = setup.incoming.is_none();
+    // no receive slots. A call we answer gets its share section when a share starts.
+    let one_to_one = setup.direct() || incoming_direct;
+    let share_section = match (&setup.incoming, incoming_direct) {
+        (None, _) => ShareSection::Offered,
+        (Some(_), true) => ShareSection::Later,
+        (Some(_), false) => ShareSection::None,
+    };
     // Which receive slot each SSRC the media processor sends video on belongs to.
     let slot_of: SlotOf = Default::default();
-    let mut media = live.rt.block_on(build_media(relay, state_tx, playback.clone(), codec, with_video.then(|| video.remotes.clone()), slot_of.clone(), video.screen_remote.clone(), video.talking.clone(), with_data, with_share))?;
+    let mut media = live.rt.block_on(build_media(relay, state_tx, playback.clone(), codec, with_video.then(|| video.remotes.clone()), slot_of.clone(), video.screen_remote.clone(), video.talking.clone(), with_data, share_section, one_to_one))?;
     let send_limits: crate::video::SendLimits = Default::default();
     // The data channel speaks to Teams' media processor; in a direct call nothing answers it.
     let data_link = media.data.clone().filter(|_| with_data).map(|dc| crate::datalink::start(&live.rt, dc, send_limits.clone()));
@@ -394,25 +426,25 @@ fn call(
         None => {
             let offer = live.rt.block_on(media.local_sdp(None))?;
             offer_ngc = crate::sdp_ngc::to_ngc(&offer);
-            let count = |typ: &str| offer_ngc.lines().filter(|l| l.starts_with("a=candidate:") && l.contains(&format!(" typ {typ}"))).count();
-            call_log(&format!(
-                "offer: {} host, {} public, {} relay candidates; address {}",
-                count("host"),
-                count("srflx"),
-                count("relay"),
-                offer_ngc.lines().find(|l| l.starts_with("c=")).unwrap_or("none")
-            ));
+            if one_to_one {
+                // Asks the person's Teams to be the DTLS client, which makes us the server (see
+                // `one_to_one`). The stack's own `actpass` allows either. And says what video we
+                // take, as the web client does.
+                offer_ngc = crate::sdp_ngc::as_receiver(&offer_ngc.replace("a=setup:actpass", "a=setup:passive"));
+            }
+            keep_call_sdp("our-call-offer.ngc.sdp", &offer_ngc);
+            call_log(&format!("offer: {}", candidates(&offer_ngc)));
             place_call(setup, &offer_ngc, &link, push, commands, &mut controls, report, &mut live.leave_url)?
         }
     };
-    let (answer, add_url, chain_id, video_control, initial_roster, conv_links) = match signal {
-        Signal::Answered { blob, add_url, leave_url, leg_url, video_control, chain_id, roster, conv_links } => {
+    let (answer, add_url, chain_id, video_control, initial_roster, conv_links, renegotiation) = match signal {
+        Signal::Answered { blob, add_url, leave_url, leg_url, video_control, chain_id, roster, conv_links, renegotiation } => {
             // Ringing a person through the conversation, the media processor answers at once;
             // the call is answered when they join.
             live.answered = !setup.rings_person() || setup.direct();
             live.leave_url = leave_url;
             live.leg_url = leg_url;
-            (blob, add_url, chain_id, video_control, roster, conv_links.unwrap_or_default())
+            (blob, add_url, chain_id, video_control, roster, conv_links.unwrap_or_default(), renegotiation)
         }
         Signal::Over(reason) => return Ok(reason),
     };
@@ -439,6 +471,7 @@ fn call(
         if video_control.is_some() { "yes" } else { "no" }
     ));
     if let Some(a) = answer.as_deref() {
+        keep_call_sdp("their-call-answer.ngc.sdp", a);
         call_log(&format!("answer sections: {}", crate::sdp_ngc::outline(a)));
         if let Some(path) = crate::brand::env("CALL_DUMP") {
             let _ = std::fs::write(path, a);
@@ -487,7 +520,7 @@ fn call(
         // In meetings the media processor says how large our camera may be (`vdclc`).
         let camera_stream = camera_stream_id.map(|id| (send_limits.clone(), id as u64));
         crate::video::encode_loop(video.local.clone(), controls.camera_on.clone(), tx, camera_stream);
-        live.rt.spawn(send_video(track, media.video_sender.clone(), rx, crate::video::FPS));
+        live.rt.spawn(send_video(track, Arc::new(std::sync::Mutex::new(media.video_sender.clone())), rx, crate::video::FPS));
     }
     let sharing_on = Arc::new(AtomicBool::new(false));
     if let Some(track) = media.share.clone() {
@@ -503,6 +536,21 @@ fn call(
     let mut share_announced = false;
     let mut media_request_id = 1u64;
     let mut screen_watch = ScreenWatch::default();
+    // The data channels of a one-to-one call: ours, and theirs once they open one.
+    let mut p2p: Vec<crate::p2plink::P2pLink> = Vec::new();
+    if one_to_one {
+        if let Some(dc) = media.data.clone() {
+            p2p.push(crate::p2plink::start(&live.rt, dc));
+        }
+    }
+    // The share of theirs we last subscribed to.
+    let mut subscribed_tag: Option<String> = None;
+    let mut direct_share = renegotiation.map(|r| DirectShare {
+        renegotiation: r,
+        transceiver: media.share_transceiver.clone(),
+        count: 0,
+        pending: None,
+    });
 
     let mut connected = false;
     let mut joined = false;
@@ -575,6 +623,7 @@ fn call(
         if connected {
             // Our own share: start it, tell Teams once frames flow, stop it.
             if let Some(on) = controls.share.take() {
+                call_log(&format!("screen share: asked to {}", if on { "start" } else { "stop" }));
                 if on && share.is_none() && media.share.is_some() {
                     share = Some(crate::screen::start(video.screen_local.clone(), video.share_state.clone()));
                 } else if !on {
@@ -590,17 +639,45 @@ fn call(
             }
             let sending = share.is_some() && state == crate::screen::ShareState::Sharing;
             if sending != share_announced {
-                sharing_on.store(sending, Ordering::Relaxed);
-                media_request_id += 1;
-                match video_control.as_ref().and_then(|c| c.update_media.clone()) {
-                    Some(url) => {
+                match (video_control.as_ref().and_then(|c| c.update_media.clone()), direct_share.as_mut()) {
+                    (Some(url), _) => {
+                        media_request_id += 1;
+                        sharing_on.store(sending, Ordering::Relaxed);
                         let body = json!({"UpdateMediaDescriptions": {"mediaDescriptions": media_descriptions(&offer_ngc, sending, media_request_id)}});
                         let result = post_json(setup, &url, &body, &chain_id);
                         call_log(&format!("screen share {}: {:?}", if sending { "started" } else { "stopped" }, result.map(|_| ())));
+                        share_announced = sending;
                     }
-                    None => call_log("screen share: this call has no way to announce it"),
+                    // A one-to-one call announces a share by renegotiating; the share goes out
+                    // once the other side has answered.
+                    (None, Some(direct)) if direct.pending.is_none() => {
+                        if !sending {
+                            sharing_on.store(false, Ordering::Relaxed);
+                        }
+                        let camera = controls.camera_on.load(Ordering::Relaxed) && media.video.is_some();
+                        match direct.offer(setup, &live.rt, &media, sending, camera, &link) {
+                            Ok(()) => call_log(&format!("screen share: offered to {}", if sending { "start" } else { "stop" })),
+                            Err(e) => {
+                                call_log(&format!("screen share: offer failed: {e}"));
+                                share_announced = false;
+                                if sending {
+                                    share = None;
+                                    if let Ok(mut st) = video.share_state.lock() {
+                                        *st = crate::screen::ShareState::Failed(format!("Couldn't share your screen: {e}"));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    (None, Some(_)) => {}
+                    (None, None) => {
+                        call_log("screen share: this call has no way to announce it");
+                        share = None;
+                        if let Ok(mut st) = video.share_state.lock() {
+                            *st = crate::screen::ShareState::Failed("This call gave no way to share your screen".into());
+                        }
+                    }
                 }
-                share_announced = sending;
             }
             // Someone else's share, unless we're sharing (Teams shows one at a time).
             if let (Some(slot), true) = (share_slot.as_ref(), video_control.is_some() || data_link.is_some()) {
@@ -707,16 +784,51 @@ fn call(
         if !joined && ring_deadline.is_some_and(|d| Instant::now() > d) {
             return Ok(format!("{name} didn't answer."));
         }
+        let theirs = media.their_channel.lock().ok().and_then(|mut c| c.take());
+        if let Some(dc) = theirs.filter(|_| one_to_one) {
+            let link = crate::p2plink::start(&live.rt, dc);
+            if let Some(tag) = &subscribed_tag {
+                link.subscribe(tag);
+            }
+            p2p.push(link);
+        }
+        let mut share_reply = direct_share.as_mut().and_then(|d| d.expired(&live.rt, &pc));
         if let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(100)) {
             if debug {
                 eprintln!("call: pushed {} {}", pushed.url.rsplit("/callAgent/").next().unwrap_or(""), pushed.body.to_string().chars().take(600).collect::<String>());
             }
             let _ = push.replies.send(trouter::Reply::Answer(id, 200, Value::Null));
             if pushed.url.contains("/call/mediaRenegotiation/") {
-                match renegotiate(setup, &pushed.body, &pc, &live.rt, &link, &slot_of, &video.screen_remote) {
-                    Ok(()) => call_log("renegotiated media"),
+                let layout = direct_share.as_ref().map(|d| &d.renegotiation.layout);
+                match renegotiate(setup, &pushed.body, &pc, &live.rt, &link, &slot_of, &video.screen_remote, share_announced, layout) {
+                    Ok(done) => {
+                        call_log("renegotiated media");
+                        if let Some(direct) = direct_share.as_mut() {
+                            direct.renegotiation.layout = done.layout;
+                        }
+                        if !done.camera_on {
+                            for latest in video.remotes.iter() {
+                                if let Ok(mut f) = latest.lock() {
+                                    *f = None;
+                                }
+                            }
+                        }
+                        // Their Teams sends its shared screen once we subscribe to it.
+                        if let Some(tag) = done.share_tag.filter(|t| subscribed_tag.as_deref() != Some(t.as_str())) {
+                            if p2p.is_empty() {
+                                call_log("their share: no data channel yet; subscribing once there is one");
+                            }
+                            for link in &p2p {
+                                link.subscribe(&tag);
+                            }
+                            subscribed_tag = Some(tag);
+                        }
+                    }
                     Err(e) => call_log(&format!("renegotiation failed: {e}")),
                 }
+            }
+            if share_reply.is_none() {
+                share_reply = direct_share.as_mut().and_then(|d| d.reply(setup, &live.rt, &pc, &pushed));
             }
             take_roster(&pushed, &mut remote_videos, &mut roster);
             if pushed.url.contains("/conversation/receiveMessage/") && pushed.body["type"] == "Reaction" {
@@ -747,6 +859,24 @@ fn call(
                 return Ok(reason);
             }
         }
+        match share_reply {
+            Some((sending, Ok(()))) => {
+                call_log(&format!("screen share {}", if sending { "started" } else { "stopped" }));
+                sharing_on.store(sending, Ordering::Relaxed);
+                share_announced = sending;
+            }
+            Some((sending, Err(e))) => {
+                call_log(&format!("screen share: {e}"));
+                share_announced = false;
+                if sending {
+                    share = None;
+                    if let Ok(mut st) = video.share_state.lock() {
+                        *st = crate::screen::ShareState::Failed(format!("Couldn't share your screen: {e}"));
+                    }
+                }
+            }
+            None => {}
+        }
     }
 }
 
@@ -765,6 +895,8 @@ enum Signal {
         roster: Option<Value>,
         /// The conversation's links (publishState, sendMessage...), for meeting actions.
         conv_links: Option<Value>,
+        /// For a one-to-one call: how to offer changes from our side.
+        renegotiation: Option<Renegotiation>,
     },
     /// Over before media: hung up while ringing, or ended by the other side.
     Over(String),
@@ -877,7 +1009,22 @@ fn place_call(
                 channel_parameters: links["applyChannelParameters"].as_str().map(str::to_string),
                 update_media: links["updateMediaDescriptions"].as_str().map(str::to_string),
             });
-            return Ok(Signal::Answered { blob: Some(blob), add_url, leave_url, leg_url: None, video_control, chain_id, roster: initial_roster, conv_links });
+            if setup.direct() {
+                call_log(&format!("acceptance links: {}", links.as_object().map(|l| l.keys().cloned().collect::<Vec<_>>().join(", ")).unwrap_or_default()));
+            }
+            // They took our offer, so our side of the DTLS connection is the other one.
+            let role = match dtls_role(&blob) {
+                Some("active") => Some("passive"),
+                Some("passive") => Some("active"),
+                _ => None,
+            };
+            let renegotiation = links["mediaRenegotiation"].as_str().filter(|_| setup.direct()).map(|url| Renegotiation {
+                url: url.to_string(),
+                media_leg: body["callInvitation"]["mediaContent"]["mediaLegId"].as_str().unwrap_or_default().to_string(),
+                layout: crate::sdp_ngc::layout(ngc_offer),
+                role,
+            });
+            return Ok(Signal::Answered { blob: Some(blob), add_url, leave_url, leg_url: None, video_control, chain_id, roster: initial_roster, conv_links, renegotiation });
         }
         let _ = push.replies.send(trouter::Reply::Answer(id, 200, Value::Null));
         if let Some(reason) = ended_by_remote(&pushed, &setup.callee_name) {
@@ -965,7 +1112,7 @@ fn accept_incoming(
     // otherwise Teams' media processor makes us one when asked.
     let direct_offer = notice["callNotification"]["mediaContent"]["blob"]
         .as_str()
-        .filter(|_| notice["conversationInvitation"]["isMultiParty"] == false)
+        .filter(|_| direct_offer_in(notice))
         .map(|blob| (blob.to_string(), notice["callNotification"]["mediaContent"]["mediaLegId"].as_str().unwrap_or_default().to_string()));
     let offer = match direct_offer {
         Some(offer) => {
@@ -983,11 +1130,20 @@ fn accept_incoming(
         Requested::Over(reason) => return Ok(Signal::Over(reason)),
     };
     let conv = if direct { crate::sdp_ngc::peer_offer(&offer.0) } else { crate::sdp_ngc::offer_from_mp(&offer.0) };
-    let answer = rt.block_on(media.local_sdp(Some(conv.sdp.clone())))?;
+    call_log(&format!("their offer: {}", candidates(&conv.sdp)));
+    let answer = rt.block_on(media.local_sdp(Some(conv.sdp.clone()))).inspect_err(|_| keep_offer("failed-answer", &offer.0, &conv.sdp))?;
+    call_log(&format!("our answer: {}", candidates(&answer)));
+    // The latest answered call's offer and answer, for working out a call that doesn't
+    // connect (overwritten by the next one).
+    keep_offer("last-answered", &offer.0, &conv.sdp);
+    keep_call_sdp("their-call-offer.ngc.sdp", &offer.0);
+    let _ = std::fs::write(crate::brand::cache_dir().join("last-answered.answer.sdp"), &answer);
     if debug {
         eprintln!("call: webrtc answer\n{answer}");
     }
     let ngc_answer = crate::sdp_ngc::answer_to_ngc(&answer, &conv);
+    let _ = std::fs::write(crate::brand::cache_dir().join("last-answered.answer.ngc.sdp"), &ngc_answer);
+    keep_call_sdp("our-call-answer.ngc.sdp", &ngc_answer);
     if debug {
         eprintln!("call: our answer\n{ngc_answer}");
     }
@@ -1014,7 +1170,13 @@ fn accept_incoming(
         format!("{base}/leave?{query}")
     });
     let leg_url = accepted["callAcceptanceAcknowledgement"]["links"]["callLeg"].as_str().map(str::to_string);
-    Ok(Signal::Answered { blob: None, add_url: None, leave_url, leg_url, video_control: None, chain_id, roster: None, conv_links: None })
+    let renegotiation = accepted["callAcceptanceAcknowledgement"]["links"]["mediaRenegotiation"].as_str().filter(|_| direct).map(|url| Renegotiation {
+        url: url.to_string(),
+        media_leg: offer.1.clone(),
+        layout: crate::sdp_ngc::answer_layout(&ngc_answer, &conv),
+        role: dtls_role(&answer),
+    });
+    Ok(Signal::Answered { blob: None, add_url: None, leave_url, leg_url, video_control: None, chain_id, roster: None, conv_links: None, renegotiation })
 }
 
 /// How many call endpoints besides ours the conversation of an answered call still has;
@@ -1343,6 +1505,20 @@ impl RemoteVideos {
 
 /// A new offer in a running direct call (the other side turned video on, a device took
 /// over...): apply it and send our answer to the link it names, as the web client does.
+/// What answering the other side's renegotiation gave: our answer as sent, and the tag of
+/// their screen share when this offer starts one (to subscribe to it, `p2plink`).
+struct Renegotiated {
+    /// Our answer's sections under their mids, which the answer leaves out of those that are off.
+    layout: crate::sdp_ngc::Layout,
+    share_tag: Option<String>,
+    /// Whether they send their camera: once they stop, its last picture would stay.
+    camera_on: bool,
+}
+
+/// Answers the other side's renegotiation. `sharing`: we're sending
+/// our screen, which the answer says. `layout`: the call's sections as last negotiated, when
+/// known, which names the ones their offer leaves without a mid.
+#[allow(clippy::too_many_arguments)]
 fn renegotiate(
     setup: &CallSetup,
     body: &Value,
@@ -1351,9 +1527,14 @@ fn renegotiate(
     link: &dyn Fn(&str, &str) -> String,
     slot_of: &SlotOf,
     screen: &crate::camera::Latest,
-) -> Result<(), String> {
+    sharing: bool,
+    layout: Option<&crate::sdp_ngc::Layout>,
+) -> Result<Renegotiated, String> {
     let negotiation = &body["mediaNegotiation"];
-    let blob = negotiation["mediaContent"]["blob"].as_str().ok_or("no offer in it")?;
+    let offered = negotiation["mediaContent"]["blob"].as_str().ok_or("no offer in it")?;
+    keep_call_sdp("their-offer.ngc.sdp", offered);
+    let named = layout.map(|l| crate::sdp_ngc::name_sections(offered, l));
+    let blob = named.as_deref().unwrap_or(offered);
     let answer_url = negotiation["links"]["mediaAnswer"].as_str().ok_or("no answer link in it")?;
     let conv = crate::sdp_ngc::peer_offer(blob);
     // Their shared screen comes on its own section: shown as a share, not as their camera.
@@ -1371,20 +1552,7 @@ fn renegotiate(
         }
         _ => {}
     }
-    let answer = rt.block_on(async {
-        let err = |e: webrtc::error::Error| e.to_string();
-        let offer = RTCSessionDescription::offer(conv.sdp.clone()).map_err(err)?;
-        if let Err(e) = pc.set_remote_description(offer).await {
-            // Kept for working out what the other side sent (Teams' dialect and our conversion).
-            let dir = crate::brand::cache_dir();
-            let _ = std::fs::write(dir.join("failed-renegotiation.ngc.sdp"), blob);
-            let _ = std::fs::write(dir.join("failed-renegotiation.std.sdp"), &conv.sdp);
-            return Err(err(e));
-        }
-        let answer = pc.create_answer(None).await.map_err(err)?;
-        pc.set_local_description(answer).await.map_err(err)?;
-        pc.local_description().await.map(|d| d.sdp).ok_or_else(|| "no local answer".to_string())
-    })?;
+    let answer = rt.block_on(answer_offer(pc, &conv.sdp)).inspect_err(|_| keep_offer("failed-renegotiation", blob, &conv.sdp))?;
     // What we take part in, as the web client says it: a screen share is only sent to a side
     // that answers as its viewer.
     let mut modalities = vec!["Audio"];
@@ -1394,6 +1562,11 @@ fn renegotiate(
     if conv.share_ssrc.is_some() {
         modalities.push("ScreenViewer");
     }
+    if sharing {
+        modalities.push("ScreenSharer");
+    }
+    let ngc_answer = crate::sdp_ngc::answer_to_ngc(&answer, &conv);
+    keep_call_sdp("our-answer.ngc.sdp", &ngc_answer);
     let body = json!({"mediaAnswer": {
         "callModalities": modalities,
         "sender": from_participant(setup),
@@ -1403,13 +1576,281 @@ fn renegotiate(
             "csrcInfo": link("call", "csrcInfo"),
         },
         "mediaContent": {
-            "blob": crate::sdp_ngc::answer_to_ngc(&answer, &conv),
+            "blob": ngc_answer,
             "contentType": "application/sdp-ngc-1.0",
             "clientLocation": "",
             "mediaLegId": negotiation["mediaContent"]["mediaLegId"],
         },
     }});
-    post_json(setup, answer_url, &body, &crate::api::new_uuid()).map(|_| ())
+    post_json(setup, answer_url, &body, &crate::api::new_uuid())?;
+    let share_tag = negotiation["mediaContent"]["negotiationTag"].as_str().filter(|_| conv.share_ssrc.is_some()).map(str::to_string);
+    let camera_on = sends_camera(&conv.sdp);
+    Ok(Renegotiated { layout: crate::sdp_ngc::answer_layout(&ngc_answer, &conv), share_tag, camera_on })
+}
+
+/// Takes the other side's offer (standard SDP) and makes our answer. When that fails after the
+/// offer was taken, goes back to the stable state, or every later renegotiation (their screen
+/// share) is refused as arriving in the middle of this one.
+async fn answer_offer(pc: &Arc<dyn PeerConnection>, std_offer: &str) -> Result<String, String> {
+    let err = |e: webrtc::error::Error| e.to_string();
+    let offer = RTCSessionDescription::offer(std_offer.to_string()).map_err(err)?;
+    pc.set_remote_description(offer).await.map_err(err)?;
+    receive_what_they_send(pc, std_offer).await;
+    let answered = async {
+        let answer = pc.create_answer(None).await.map_err(err)?;
+        pc.set_local_description(answer).await.map_err(err)
+    };
+    if let Err(e) = answered.await {
+        if let Ok(rollback) = RTCSessionDescription::rollback(None) {
+            let _ = pc.set_remote_description(rollback).await;
+        }
+        return Err(e);
+    }
+    pc.local_description().await.map(|d| d.sdp).ok_or_else(|| "no local answer".to_string())
+}
+
+/// Makes every section the other side sends on one we receive on. The WebRTC stack turns a
+/// section send-only on our side once they offer it receive-only (their share section before
+/// they share) and never back when they start sending, so our answer refused their screen
+/// share (seen 2026-11-30: answered `sendonly` to their `sendonly`). A screen-share section
+/// they send on is receive-only on our side: only one side shares, and answering it
+/// send-and-receive kept their Teams from sending its share.
+async fn receive_what_they_send(pc: &Arc<dyn PeerConnection>, std_offer: &str) {
+    let sending = sending_sections(std_offer);
+    for t in pc.get_transceivers().await {
+        let Ok(Some(mid)) = t.mid().await else { continue };
+        let Some((_, share)) = sending.iter().find(|(m, _)| *m == mid) else { continue };
+        let wanted = match (t.direction().await, share) {
+            (Ok(RTCRtpTransceiverDirection::Sendonly | RTCRtpTransceiverDirection::Sendrecv), true) => RTCRtpTransceiverDirection::Recvonly,
+            (Ok(RTCRtpTransceiverDirection::Sendonly), false) => RTCRtpTransceiverDirection::Sendrecv,
+            _ => continue,
+        };
+        let _ = t.set_direction(wanted).await;
+    }
+}
+
+/// Whether an SDP's writer sends a camera: a video section that's on, not a screen share, and
+/// not receive-only or inactive.
+fn sends_camera(sdp: &str) -> bool {
+    sdp.split("\nm=").skip(1).any(|sec| {
+        sec.starts_with("video ")
+            && sec.split_whitespace().nth(1) != Some("0")
+            && !sec.contains(crate::sdp_ngc::SHARE_LABEL)
+            && !sec.lines().any(|l| matches!(l.trim_end_matches('\r'), "a=recvonly" | "a=inactive"))
+    })
+}
+
+/// The audio and video sections an SDP's writer sends on: each one's mid, and whether it's a
+/// screen share.
+fn sending_sections(sdp: &str) -> Vec<(String, bool)> {
+    sdp.split("\nm=")
+        .skip(1)
+        .filter(|sec| (sec.starts_with("audio ") || sec.starts_with("video ")) && sec.split_whitespace().nth(1) != Some("0"))
+        .filter(|sec| !sec.lines().any(|l| matches!(l.trim_end_matches('\r'), "a=recvonly" | "a=inactive")))
+        .filter_map(|sec| {
+            let mid = sec.lines().find_map(|l| l.trim_end_matches('\r').strip_prefix("a=mid:"))?;
+            let share = sec.lines().any(|l| l.trim_end_matches('\r') == format!("a=label:{}", crate::sdp_ngc::SHARE_LABEL));
+            Some((mid.to_string(), share))
+        })
+        .collect()
+}
+
+/// How we change a one-to-one call's media from our side: where an offer goes, the media leg
+/// it belongs to, the session's sections as last negotiated, and our side of the DTLS
+/// connection.
+struct Renegotiation {
+    url: String,
+    media_leg: String,
+    layout: crate::sdp_ngc::Layout,
+    role: Option<&'static str>,
+}
+
+/// The DTLS role an SDP states for its writer (`a=setup:`), when it's a settled one.
+fn dtls_role(sdp: &str) -> Option<&'static str> {
+    sdp.lines().find_map(|l| match l.trim_end_matches('\r').strip_prefix("a=setup:")? {
+        "active" => Some("active"),
+        "passive" => Some("passive"),
+        _ => None,
+    })
+}
+
+/// Our screen share in a one-to-one call. As the web client does it, a share is announced by
+/// renegotiating: we offer the call's sections with a send-only screen-share section, the other
+/// side answers at our `mediaAnswer` link, and we acknowledge. Stopping offers that section
+/// turned off (port 0).
+struct DirectShare {
+    renegotiation: Renegotiation,
+    /// The screen-share transceiver of the latest share.
+    transceiver: Option<Arc<dyn RtpTransceiver>>,
+    /// Shares offered so far, for the negotiation tag.
+    count: u32,
+    pending: Option<PendingOffer>,
+}
+
+/// Our offer waiting for the other side's answer.
+struct PendingOffer {
+    sending: bool,
+    /// Our offer's sections, with the mids Teams leaves out of the ones that are off.
+    layout: crate::sdp_ngc::Layout,
+    std: String,
+    since: Instant,
+}
+
+/// How long the other side gets to answer our offer.
+const SHARE_ANSWER_WAIT: Duration = Duration::from_secs(20);
+
+impl DirectShare {
+    /// Offers our share starting (`sending`) or stopping; `camera`: ours is on.
+    #[allow(clippy::too_many_arguments)]
+    fn offer(&mut self, setup: &CallSetup, rt: &tokio::runtime::Runtime, media: &Media, sending: bool, camera: bool, link: &dyn Fn(&str, &str) -> String) -> Result<(), String> {
+        let track = media.share.as_ref().ok_or("this call has no video")?;
+        let std = rt.block_on(share_offer(&media.pc, track, &media.share_sender, &mut self.transceiver, sending))?;
+        let crate::sdp_ngc::Reoffer { ngc, layout } = crate::sdp_ngc::reoffer_to_ngc(&std, &self.renegotiation.layout, self.renegotiation.role);
+        keep_call_sdp(if sending { "our-share-offer.ngc.sdp" } else { "our-share-stop-offer.ngc.sdp" }, &ngc);
+        let mut content = json!({
+            "blob": ngc,
+            "contentType": "application/sdp-ngc-1.0",
+            "requiredFeatures": "nonByPass",
+            "clientLocation": client_location(),
+            "applyChannelParameters": {"multiChannelParameter": {"mids": ["*"], "mediaParameter": "{\"sendSideBWSeed\":{\"seedValueBitsPerSec\":1500000}}"}},
+            "mediaLegId": self.renegotiation.media_leg,
+        });
+        if sending {
+            self.count += 1;
+            content["negotiationTag"] = json!(format!("{};ss_{}", setup.participant_id, self.count));
+        }
+        let body = json!({"mediaNegotiation": {
+            "callModalities": offered_modalities(sending, camera),
+            "sender": from_participant(setup),
+            "links": {"mediaAnswer": link("call", "mediaAnswer"), "rejection": link("call", "rejection")},
+            "mediaContent": content,
+        }});
+        if let Err(e) = post_json(setup, &self.renegotiation.url, &body, &crate::api::new_uuid()) {
+            rt.block_on(rollback_offer(&media.pc));
+            return Err(format!("Teams refused it ({e})"));
+        }
+        self.pending = Some(PendingOffer { sending, layout, std, since: Instant::now() });
+        Ok(())
+    }
+
+    /// The other side's reply to our offer, when `pushed` is one: whether the offer started the
+    /// share, and how it went.
+    fn reply(&mut self, setup: &CallSetup, rt: &tokio::runtime::Runtime, pc: &Arc<dyn PeerConnection>, pushed: &trouter::Pushed) -> Option<(bool, Result<(), String>)> {
+        let answered = pushed.url.contains("/call/mediaAnswer/");
+        if !answered && !pushed.url.contains("/call/rejection/") {
+            return None;
+        }
+        let pending = self.pending.take()?;
+        let result = if answered {
+            self.take_answer(setup, rt, pc, &pushed.body, &pending)
+        } else {
+            call_log(&format!("screen share: turned down: {}", pushed.body.to_string().chars().take(600).collect::<String>()));
+            Err("the other side turned it down".to_string())
+        };
+        if result.is_err() {
+            rt.block_on(rollback_offer(pc));
+        }
+        Some((pending.sending, result))
+    }
+
+    fn take_answer(&mut self, setup: &CallSetup, rt: &tokio::runtime::Runtime, pc: &Arc<dyn PeerConnection>, body: &Value, pending: &PendingOffer) -> Result<(), String> {
+        let answer = &body["mediaAnswer"];
+        let blob = answer["mediaContent"]["blob"].as_str().ok_or("the answer had no media")?;
+        keep_call_sdp("their-share-answer.ngc.sdp", blob);
+        let std = crate::sdp_ngc::reoffer_answer(blob, &pending.layout, &pending.std);
+        let taken = rt.block_on(async {
+            let desc = RTCSessionDescription::answer(std.clone()).map_err(|e| e.to_string())?;
+            pc.set_remote_description(desc).await.map_err(|e| e.to_string())
+        });
+        if let Err(e) = taken {
+            keep_offer("failed-share-answer", blob, &std);
+            return Err(format!("its answer didn't fit: {e}"));
+        }
+        self.renegotiation.layout = pending.layout.clone();
+        if let Some(url) = answer["links"]["mediaAcknowledgement"].as_str() {
+            let acknowledged = calling_request(setup.trouter.http.post(url), setup, &crate::api::new_uuid()).send();
+            if let Err(e) = acknowledged {
+                call_log(&format!("screen share: acknowledging the answer failed: {e}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives up on an offer that got no answer in time.
+    fn expired(&mut self, rt: &tokio::runtime::Runtime, pc: &Arc<dyn PeerConnection>) -> Option<(bool, Result<(), String>)> {
+        if self.pending.as_ref()?.since.elapsed() < SHARE_ANSWER_WAIT {
+            return None;
+        }
+        let pending = self.pending.take()?;
+        rt.block_on(rollback_offer(pc));
+        Some((pending.sending, Err("the other side didn't answer".to_string())))
+    }
+}
+
+/// What our offer takes part in, as the web client says it.
+fn offered_modalities(sharing: bool, camera: bool) -> Vec<&'static str> {
+    let mut modalities = vec!["Audio"];
+    if camera {
+        modalities.push("Video");
+    }
+    if sharing {
+        modalities.push("ScreenSharer");
+    }
+    modalities
+}
+
+/// Our offer for a share starting (`sending`) or stopping. A share sends on a send-only
+/// transceiver: the share section a call we placed offered from the start, or one added for
+/// the first share. Ending a share makes it inactive, which `reoffer_to_ngc` offers turned off,
+/// as the web client stops a share in both directions (recorded 2026-12-01); the other side's
+/// Teams keeps showing the last frame of a share whose section stays on.
+async fn share_offer(
+    pc: &Arc<dyn PeerConnection>,
+    track: &Arc<TrackLocalStaticSample>,
+    sender: &SenderSlot,
+    transceiver: &mut Option<Arc<dyn RtpTransceiver>>,
+    sending: bool,
+) -> Result<String, String> {
+    let err = |e: webrtc::error::Error| e.to_string();
+    if sending {
+        let reused = match transceiver.as_ref() {
+            Some(t) => t.set_direction(RTCRtpTransceiverDirection::Sendonly).await.is_ok(),
+            None => false,
+        };
+        if !reused {
+            let init = RTCRtpTransceiverInit {
+                direction: RTCRtpTransceiverDirection::Sendonly,
+                streams: vec![],
+                send_encodings: vec![],
+            };
+            *transceiver = Some(pc.add_transceiver_from_track(track.clone() as Arc<dyn TrackLocal>, Some(init)).await.map_err(err)?);
+        }
+        let current = match transceiver.as_ref() {
+            Some(t) => t.sender().await.ok().flatten(),
+            None => None,
+        };
+        if let Ok(mut slot) = sender.lock() {
+            *slot = current;
+        }
+    } else if let Some(t) = transceiver.as_ref() {
+        // Inactive, offered as off (port 0) the way the web client stops a share; the next
+        // share turns the same section back on, as the other side's Teams does with its own.
+        // Never stopped: webrtc-rs can't take a stopped transceiver back, and stopping one it
+        // already stopped does nothing, which left the offer saying we still send.
+        t.set_direction(RTCRtpTransceiverDirection::Inactive).await.map_err(err)?;
+    }
+    let offer = pc.create_offer(None).await.map_err(err)?;
+    pc.set_local_description(offer).await.map_err(err)?;
+    pc.local_description().await.map(|d| d.sdp).ok_or_else(|| "no local offer".to_string())
+}
+
+/// Takes back an offer of ours that wasn't answered, so the call can renegotiate again.
+async fn rollback_offer(pc: &Arc<dyn PeerConnection>) {
+    if let Ok(rollback) = RTCSessionDescription::rollback(None) {
+        if let Err(e) = pc.set_local_description(rollback).await {
+            call_log(&format!("screen share: taking back the offer failed: {e}"));
+        }
+    }
 }
 
 /// The call controller's links for video source requests.
@@ -1684,10 +2125,14 @@ fn add_participant(
     Ok(())
 }
 
+/// The longest one step of hanging up may take.
+const HANG_UP_STEP: Duration = Duration::from_secs(3);
+
 /// Ends our leg of an answered call; the same `callEnd` shape declining takes.
 fn end_leg(setup: &CallSetup, url: &str) -> Result<(), String> {
     let body = json!({"callEnd": {"reason": "noError", "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated", "resultCategories": ["Success"]}});
     calling_request(setup.trouter.http.delete(url), setup, &crate::api::new_uuid())
+        .timeout(HANG_UP_STEP)
         .json(&body)
         .send()
         .map(|_| ())
@@ -1704,6 +2149,7 @@ fn leave(setup: &CallSetup, url: &str, cancel: bool) -> Result<(), String> {
         "callTransactionEnd": {"code": if cancel { 487 } else { 0 }, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated", "resultCategories": ["Success"]},
     });
     calling_request(setup.trouter.http.post(url), setup, &crate::api::new_uuid())
+        .timeout(HANG_UP_STEP)
         .json(&body)
         .send()
         .map(|_| ())
@@ -1981,7 +2427,11 @@ struct Handler {
     /// Where a shared screen's picture goes.
     screen: crate::camera::Latest,
     talking: Talking,
+    /// A data channel the other side opened (a person's Teams, in a one-to-one call).
+    their_channel: TheirChannel,
 }
+
+type TheirChannel = Arc<std::sync::Mutex<Option<Arc<dyn webrtc::data_channel::DataChannel>>>>;
 
 /// The `slot_of` entry for the screen-share section.
 const SCREEN_SLOT: usize = usize::MAX;
@@ -1997,7 +2447,15 @@ impl PeerConnectionEventHandler for Handler {
     }
 
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        call_log(&format!("connection: {state}"));
         let _ = self.states.send(state);
+    }
+
+    async fn on_data_channel(&self, channel: Arc<dyn webrtc::data_channel::DataChannel>) {
+        call_log(&format!("the other side opened data channel {:?}", channel.label().await.unwrap_or_default()));
+        if let Ok(mut slot) = self.their_channel.lock() {
+            *slot = Some(channel);
+        }
     }
 
     async fn on_track(&self, track: Arc<dyn TrackRemote>) {
@@ -2024,10 +2482,29 @@ struct Media {
     video_sender: Option<Arc<dyn webrtc::rtp_transceiver::RtpSender>>,
     /// The media processor's data channel (meetings and group calls).
     data: Option<Arc<dyn webrtc::data_channel::DataChannel>>,
-    /// Our screen-share track (meetings), silent until a share starts, and its sender.
+    /// Our screen-share track, silent until a share starts, and the sender it goes out on.
     share: Option<Arc<TrackLocalStaticSample>>,
-    share_sender: Option<Arc<dyn webrtc::rtp_transceiver::RtpSender>>,
+    share_sender: SenderSlot,
+    /// The share's transceiver when the call has a share section from the start.
+    share_transceiver: Option<Arc<dyn RtpTransceiver>>,
+    /// A data channel the other side opens, once it does.
+    their_channel: TheirChannel,
     gathered: tokio::sync::mpsc::UnboundedReceiver<()>,
+}
+
+/// The sender a video track goes out on (for the payload type the other side chose); empty
+/// while it has no section to go out on.
+type SenderSlot = Arc<std::sync::Mutex<Option<Arc<dyn RtpSender>>>>;
+
+/// When a call's screen-share section is set up.
+#[derive(Clone, Copy, PartialEq)]
+enum ShareSection {
+    None,
+    /// In the first offer (calls we place), with the data channel the web client offers too.
+    Offered,
+    /// When a share starts (one-to-one calls we answer). A send-receive share section there
+    /// from the start could be paired with one of the caller's sections.
+    Later,
 }
 
 impl Media {
@@ -2049,6 +2526,58 @@ impl Media {
     }
 }
 
+/// Whether an incoming call's notice is a person's direct call carrying their own offer
+/// (otherwise Teams' media processor makes us one when asked).
+pub fn direct_offer_in(notice: &Value) -> bool {
+    notice["conversationInvitation"]["isMultiParty"] == false && notice["callNotification"]["mediaContent"]["blob"].is_string()
+}
+
+/// "3 host, 2 public, 2 relay candidates; address c=IN IP4 …": what an SDP offers to connect.
+fn candidates(sdp: &str) -> String {
+    let count = |typ: &str| sdp.lines().filter(|l| l.starts_with("a=candidate:") && l.contains(&format!(" typ {typ}"))).count();
+    format!(
+        "{} host, {} public, {} relay candidates; address {}",
+        count("host"),
+        count("srflx"),
+        count("relay"),
+        sdp.lines().find(|l| l.starts_with("c=")).unwrap_or("none")
+    )
+}
+
+/// Every SDP of the running call in Teams' dialect, numbered in order, in the cache folder's
+/// `call-sdp/` (started afresh with each call): each offer and answer either side made, for
+/// working out a call where something didn't come through.
+static CALL_SDP_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+fn call_sdp_dir() -> std::path::PathBuf {
+    crate::brand::cache_dir().join("call-sdp")
+}
+
+/// Starts a call's folder; the last call's stays beside it as `call-sdp.previous`, since the
+/// call that went wrong is often not the latest one.
+fn start_call_sdp() {
+    let dir = call_sdp_dir();
+    let previous = dir.with_extension("previous");
+    let _ = std::fs::remove_dir_all(&previous);
+    let _ = std::fs::rename(&dir, &previous);
+    let _ = std::fs::create_dir_all(&dir);
+    CALL_SDP_COUNT.store(0, Ordering::Relaxed);
+    DATA_CHANNEL_DETAIL.store(0, Ordering::Relaxed);
+}
+
+fn keep_call_sdp(name: &str, sdp: &str) {
+    let n = CALL_SDP_COUNT.fetch_add(1, Ordering::Relaxed);
+    let _ = std::fs::write(call_sdp_dir().join(format!("{n:02}-{name}")), sdp);
+}
+
+/// Keeps an offer in Teams' dialect and as we converted it, in the cache folder
+/// (`<name>.ngc.sdp`, `<name>.std.sdp`), for working out what the other side sent.
+fn keep_offer(name: &str, ngc: &str, std: &str) {
+    let dir = crate::brand::cache_dir();
+    let _ = std::fs::write(dir.join(format!("{name}.ngc.sdp")), ngc);
+    let _ = std::fs::write(dir.join(format!("{name}.std.sdp")), std);
+}
+
 async fn build_media(
     relay: RTCIceServer,
     states: mpsc::Sender<RTCPeerConnectionState>,
@@ -2059,7 +2588,8 @@ async fn build_media(
     screen: crate::camera::Latest,
     talking: Talking,
     with_data: bool,
-    with_share: bool,
+    share_section: ShareSection,
+    one_to_one: bool,
 ) -> Result<Media, String> {
     let err = |e: webrtc::error::Error| format!("Call setup: {e}");
     let mut engine = MediaEngine::default();
@@ -2070,6 +2600,7 @@ async fn build_media(
     let registry = register_default_interceptors(Registry::new(), &mut engine).map_err(err)?;
     let config = RTCConfigurationBuilder::new().with_ice_servers(vec![relay]).build();
     let (gathered_tx, gathered) = tokio::sync::mpsc::unbounded_channel();
+    let their_channel: TheirChannel = Default::default();
     let handler = Arc::new(Handler {
         states,
         gathered: gathered_tx,
@@ -2079,17 +2610,22 @@ async fn build_media(
         slot_of,
         screen,
         talking,
+        their_channel: their_channel.clone(),
     });
-    let pc = PeerConnectionBuilder::new()
+    let mut builder = PeerConnectionBuilder::new()
         .with_configuration(config)
         .with_media_engine(engine)
         .with_interceptor_registry(registry)
         .with_handler(handler)
         .with_runtime(webrtc::runtime::default_runtime().ok_or("No async runtime")?)
-        .with_udp_addrs(vec!["0.0.0.0:0".to_string()])
-        .build()
-        .await
-        .map_err(err)?;
+        .with_udp_addrs(vec!["0.0.0.0:0".to_string()]);
+    // A person's Teams opens the data channel itself, whichever DTLS side it is; webrtc-rs
+    // takes that only on the DTLS server's side, so we're that side in calls between two people.
+    if one_to_one {
+        let settings = webrtc::peer_connection::SettingEngineBuilder::new().with_answering_dtls_role(rtc::peer_connection::transport::RTCDtlsRole::Server).build();
+        builder = builder.with_setting_engine(settings);
+    }
+    let pc = builder.build().await.map_err(err)?;
     let pc: Arc<dyn PeerConnection> = Arc::new(pc);
 
     let track = Arc::new(
@@ -2177,8 +2713,9 @@ async fn build_media(
     // Created before the offer, as the web client does, so the offer carries its section.
     // The screen-share section, after the video slots as in the web client's offer. Like the
     // slots it's send-and-receive: others' shared screens arrive here while we don't share.
-    let (mut share, mut share_sender) = (None, None);
-    if with_share && video.is_some() {
+    let (mut share, mut share_transceiver) = (None, None);
+    let share_sender: SenderSlot = Default::default();
+    if share_section != ShareSection::None && video.is_some() {
         let t = Arc::new(
             TrackLocalStaticSample::new(
                 Instant::now(),
@@ -2196,12 +2733,19 @@ async fn build_media(
             )
             .map_err(err)?,
         );
-        share_sender = Some(pc.add_track(t.clone() as Arc<dyn TrackLocal>).await.map_err(err)?);
+        if share_section == ShareSection::Offered {
+            let transceiver = pc.add_transceiver_from_track(t.clone() as Arc<dyn TrackLocal>, None).await.map_err(err)?;
+            if let Ok(mut slot) = share_sender.lock() {
+                *slot = transceiver.sender().await.ok().flatten();
+            }
+            share_transceiver = Some(transceiver);
+        }
         share = Some(t);
     }
-    // Created before the offer, as the web client does, so the offer carries its section.
-    let data = if with_share { Some(pc.create_data_channel(crate::datalink::LABEL, None).await.map_err(err)?) } else { None };
-    Ok(Media { pc, track, video, video_sender, data, share, share_sender, gathered })
+    // Created before the offer, as the web client does, so the offer carries its section. In a
+    // one-to-one call it carries the share subscriptions (`p2plink`).
+    let data = if share_section == ShareSection::Offered || one_to_one { Some(pc.create_data_channel(crate::datalink::LABEL, None).await.map_err(err)?) } else { None };
+    Ok(Media { pc, track, video, video_sender, data, share, share_sender, share_transceiver, their_channel, gathered })
 }
 
 async fn send_microphone(
@@ -2244,24 +2788,26 @@ async fn send_microphone(
     }
 }
 
-async fn send_video(
-    track: Arc<TrackLocalStaticSample>,
-    sender: Option<Arc<dyn webrtc::rtp_transceiver::RtpSender>>,
-    mut frames: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
-    fps: u32,
-) {
+async fn send_video(track: Arc<TrackLocalStaticSample>, sender: SenderSlot, mut frames: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>, fps: u32) {
     let Some(ssrc) = track.ssrcs().await.first().copied() else { return };
     // The media processor takes 107; a person's client offers its own number (102...), and a
-    // renegotiation can change it, so it's looked up now and then.
+    // renegotiation can change it, so it's looked up now and then, and for each new sender.
     let mut pt = H264_PT;
     let mut frames_sent = 0u64;
+    let mut looked_up: Option<Arc<dyn RtpSender>> = None;
     while let Some(unit) = frames.recv().await {
-        if frames_sent % 30 == 0 {
-            if let Some(s) = &sender {
+        let current = sender.lock().ok().and_then(|s| s.clone());
+        let new_sender = match (&current, &looked_up) {
+            (Some(c), Some(l)) => !Arc::ptr_eq(c, l),
+            (c, _) => c.is_some(),
+        };
+        if frames_sent % 30 == 0 || new_sender {
+            if let Some(s) = &current {
                 if let Some(p) = s.get_parameters().await.ok().and_then(|p| p.rtp_parameters.codecs.first().map(|c| c.payload_type)) {
                     pt = p;
                 }
             }
+            looked_up = current;
         }
         frames_sent += 1;
         let sample = Sample {
@@ -2273,12 +2819,51 @@ async fn send_video(
     }
 }
 
+/// When to ask the sender for a keyframe: while video comes in but no new picture has been
+/// decoded for a while. A stream's first packets are dropped while the WebRTC stack sets up its
+/// track, and with them the keyframe a picture starts from; a person's Teams sends the next one
+/// only when asked (no picture from a camera or share, 2026-11-30).
+#[derive(Default)]
+struct KeyframeAsk {
+    picture: Option<u64>,
+    since: Option<Instant>,
+    asked_at: Option<Instant>,
+    asked: u32,
+}
+
+const KEYFRAME_WAIT: Duration = Duration::from_millis(1500);
+
+impl KeyframeAsk {
+    /// Whether to ask now, given the latest decoded picture's number.
+    fn due(&mut self, picture: Option<u64>) -> bool {
+        let now = Instant::now();
+        let first = self.since.is_none();
+        if first || picture != self.picture {
+            // A new picture: wait and see. The first packet with nothing shown asks at once.
+            self.picture = picture;
+            self.since = Some(now);
+            if !(first && picture.is_none()) {
+                return false;
+            }
+        }
+        let stalled = first || self.since.is_some_and(|s| now - s >= KEYFRAME_WAIT);
+        let rested = self.asked_at.is_none_or(|a| now - a >= KEYFRAME_WAIT);
+        if stalled && rested {
+            self.asked_at = Some(now);
+            self.asked += 1;
+            return true;
+        }
+        false
+    }
+}
+
 async fn play_video(track: Arc<dyn TrackRemote>, latest: crate::camera::Latest) {
     let (tx, rx) = mpsc::channel();
-    crate::video::decode_loop(rx, latest);
+    crate::video::decode_loop(rx, latest.clone());
     let mut depacketizer = crate::video::Depacketizer::default();
     let mut video_pt: Option<u8> = None;
     let mut units = 0u64;
+    let mut keyframes = KeyframeAsk::default();
     // The media processor names the sender of what's in this slot in each packet's CSRC; it
     // changes when the slot gets someone else's video.
     let mut source: Option<u64> = None;
@@ -2288,6 +2873,15 @@ async fn play_video(track: Arc<dyn TrackRemote>, latest: crate::camera::Latest) 
             if source != Some(c) {
                 call_log(&format!("video on ssrc {} now from source {c}", packet.header.ssrc));
                 source = Some(c);
+            }
+        }
+        let picture = latest.lock().ok().and_then(|f| f.as_ref().map(|f| f.seq));
+        if keyframes.due(picture) {
+            let ssrc = packet.header.ssrc;
+            let pli = rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication { sender_ssrc: 0, media_ssrc: ssrc };
+            let sent = track.write_rtcp(vec![Box::new(pli)]).await;
+            if keyframes.asked <= 3 || keyframes.asked % 20 == 0 {
+                call_log(&format!("video on ssrc {ssrc}: no picture yet, asked for a keyframe (#{}): {:?}", keyframes.asked, sent.map(|_| ())));
             }
         }
         // Locks onto the first payload type seen: H.264's number varies with who offered it,
@@ -2417,15 +3011,31 @@ pub fn decode_gz_field(v: &Value) -> Option<Value> {
 /// where a call that doesn't show video can be looked into. With CALL_DEBUG, debug lines too.
 struct StackLog;
 
+/// The SCTP and data-channel details kept in the call log, so a one-to-one call's data channel
+/// that never opens can be worked out (2026-12-01); counted per call, to keep the log readable.
+fn data_channel_detail(target: &str) -> bool {
+    target.contains("sctp") || target.contains("data_channel") || target.contains("datachannel")
+}
+
+const DATA_CHANNEL_DETAIL_LINES: usize = 400;
+static DATA_CHANNEL_DETAIL: AtomicUsize = AtomicUsize::new(0);
+
 impl log::Log for StackLog {
     fn enabled(&self, meta: &log::Metadata<'_>) -> bool {
-        let max = if crate::brand::env("CALL_DEBUG").is_some() { log::Level::Debug } else { log::Level::Warn };
+        let max = if crate::brand::env("CALL_DEBUG").is_some() || data_channel_detail(meta.target()) { log::Level::Debug } else { log::Level::Warn };
         meta.level() <= max && (meta.target().starts_with("rtc") || meta.target().starts_with("webrtc") || meta.target().starts_with("interceptor"))
     }
 
     fn log(&self, record: &log::Record<'_>) {
         if !self.enabled(record.metadata()) {
             return;
+        }
+        if record.level() > log::Level::Warn && data_channel_detail(record.target()) {
+            // Every packet passing the handlers says so; those lines would fill the allowance.
+            let text = record.args().to_string();
+            if text.contains("ypass") || text.contains("data channel message from handle_") || DATA_CHANNEL_DETAIL.fetch_add(1, Ordering::Relaxed) >= DATA_CHANNEL_DETAIL_LINES {
+                return;
+            }
         }
         let text = record.args().to_string();
         // Expected while a call sets up (media before encryption is ready) or on any busy
@@ -2459,7 +3069,7 @@ pub fn direct_request_for_inspection(mut setup: CallSetup, surl: &str) -> Result
     let agent = crate::api::new_uuid();
     let link = |kind: &str, name: &str| format!("{surl}callAgent/{agent}/{:08x}/{kind}/{name}/", rand::random::<u32>());
     rt.block_on(async {
-        let mut media = build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, true).await?;
+        let mut media = build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Offered, false).await?;
         let offer = media.local_sdp(None).await?;
         let _ = media.pc.close().await;
         Ok(epconv_body(&setup, &crate::sdp_ngc::to_ngc(&offer), &link))
@@ -2474,7 +3084,7 @@ pub fn direct_offer_for_inspection() -> Result<String, String> {
     let feeds = VideoFeeds::default();
     let relay = RTCIceServer { urls: vec![], ..Default::default() };
     rt.block_on(async {
-        let mut media = build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, true).await?;
+        let mut media = build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Offered, false).await?;
         let offer = media.local_sdp(None).await?;
         let _ = media.pc.close().await;
         Ok(crate::sdp_ngc::to_ngc(&offer))
@@ -2492,6 +3102,378 @@ mod tests {
         }
     }
 
+    struct Quiet;
+
+    #[async_trait::async_trait]
+    impl PeerConnectionEventHandler for Quiet {}
+
+    /// Whether a bare peer connection takes `sdp` as a remote offer.
+    fn webrtc_takes(sdp: String) -> Result<(), String> {
+        let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+        rt.block_on(async {
+            let err = |e: webrtc::error::Error| e.to_string();
+            let mut engine = MediaEngine::default();
+            engine.register_codec(Codec::Opus.params(), RtpCodecKind::Audio).map_err(err)?;
+            engine.register_codec(h264_codec(), RtpCodecKind::Video).map_err(err)?;
+            let pc = PeerConnectionBuilder::new()
+                .with_media_engine(engine)
+                .with_handler(Arc::new(Quiet))
+                .with_runtime(webrtc::runtime::default_runtime().ok_or("no runtime")?)
+                .with_udp_addrs(vec!["127.0.0.1:0".to_string()])
+                .build()
+                .await
+                .map_err(err)?;
+            pc.set_remote_description(RTCSessionDescription::offer(sdp).map_err(err)?).await.map_err(err)
+        })
+    }
+
+    #[test]
+    fn an_offer_with_ice_credentials_per_section_is_taken() {
+        // A caller's direct-call offer whose camera and screen-share sections carry ICE
+        // credentials of their own: refused before ("multiple conflicting ice-ufrag values").
+        let section = |kind: &str, mid: u32, pt: &str, rtpmap: &str, ufrag: &str| {
+            format!(
+                "m={kind} 3480 RTP/SAVP {pt}\r\nc=IN IP4 1.2.3.4\r\na=mid:{mid}\r\na=ice-ufrag:{ufrag}\r\n\
+                 a=ice-pwd:{ufrag}-password-0123456789\r\na=setup:actpass\r\n\
+                 a=fingerprint:sha-256 4A:AD:B9:B1:3F:82:18:3B:54:02:12:DF:3E:5D:49:6B:19:E5:7C:AB:4E:6D:B0:9A:A9:A5:3F:DD:A8:BB:3A:FC\r\n\
+                 a=candidate:1 1 UDP 2130706431 1.2.3.4 3480 typ host\r\na=rtcp-mux\r\na=rtpmap:{pt} {rtpmap}\r\n"
+            )
+        };
+        let offer = format!(
+            "v=0\r\no=- 1 2 IN IP4 1.2.3.4\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 2\r\n{}{}{}",
+            section("audio", 0, "111", "opus/48000/2", "aaaa"),
+            section("video", 1, "107", "H264/90000", "bbbb"),
+            section("video", 2, "108", "H264/90000", "cccc"),
+        );
+        let raw = crate::sdp_ngc::from_ngc(&offer);
+        let raw_result = webrtc_takes(raw);
+        assert!(raw_result.as_ref().is_err_and(|e| e.contains("ice-ufrag")), "the raw offer shows the problem: {raw_result:?}");
+        let conv = crate::sdp_ngc::peer_offer(&offer);
+        webrtc_takes(conv.sdp.clone()).unwrap_or_else(|e| panic!("{e}\n{}", conv.sdp));
+    }
+
+    /// One section of the other side's SDP in Teams' dialect, in the shape the web client's
+    /// peer sent on 2026-11-30 (documentation addresses).
+    fn peer_section(mline: &str, mid: Option<&str>, extra: &str) -> String {
+        let mid = mid.map(|m| format!("a=mid:{m}\r\n")).unwrap_or_default();
+        if mline.split_whitespace().nth(1) == Some("0") {
+            return format!("{mline}\r\n{mid}{extra}");
+        }
+        format!(
+            "{mline}\r\nc=IN IP4 192.0.2.10\r\n{extra}a=ice-ufrag:PEER\r\na=ice-pwd:peer-password-0123456789\r\n\
+             a=fingerprint:sha-256 4A:AD:B9:B1:3F:82:18:3B:54:02:12:DF:3E:5D:49:6B:19:E5:7C:AB:4E:6D:B0:9A:A9:A5:3F:DD:A8:BB:3A:FC\r\n\
+             a=candidate:1 1 UDP 2130706431 192.0.2.10 50000 typ host\r\na=rtcp-mux\r\n{mid}"
+        )
+    }
+
+    fn peer_sdp(bundle: &str, sections: &[String]) -> String {
+        format!("v=0\r\no=- 1 2 IN IP4 192.0.2.10\r\ns=session\r\nc=IN IP4 192.0.2.10\r\nb=CT:4000\r\nt=0 0\r\na=group:BUNDLE {bundle}\r\n{}", sections.concat())
+    }
+
+    fn audio(setup: &str, direction: &str) -> String {
+        peer_section("m=audio 50000 RTP/SAVP 102 0", Some("audio_0"), &format!("a=x-ssrc-range:1000-1000\r\na=rtpmap:102 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\na=setup:{setup}\r\na={direction}\r\n"))
+    }
+
+    fn camera(setup: &str, direction: &str) -> String {
+        peer_section("m=video 50000 RTP/SAVP 107", Some("video_1"), &format!("a=x-ssrc-range:2000-2099\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\na=label:main-video\r\na=setup:{setup}\r\na={direction}\r\n"))
+    }
+
+    /// The other side's answer to our share offer `ngc`: our sections in order, the declined
+    /// ones without their mid, as Teams writes them.
+    fn peer_share_answer(ngc: &str, layout: &crate::sdp_ngc::Layout) -> String {
+        let mut sections = Vec::new();
+        let mut bundle = Vec::new();
+        for (section, (mid, declined)) in ngc.split("\r\nm=").skip(1).zip(layout) {
+            let share = section.contains("a=label:applicationsharing-video");
+            let offered_off = section.split_whitespace().nth(1) == Some("0");
+            let kind = section.split_whitespace().next().unwrap_or_default().trim_start_matches("m=");
+            sections.push(match kind {
+                _ if offered_off => peer_section(declined, None, ""),
+                "audio" => peer_section("m=audio 50000 RTP/SAVP 102 0", Some(mid), "a=x-ssrc-range:1000-1000\r\na=rtpmap:102 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\na=setup:active\r\na=sendrecv\r\n"),
+                "video" if !share => peer_section("m=video 50000 RTP/SAVP 107", Some(mid), "a=x-ssrc-range:2000-2099\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\na=label:main-video\r\na=setup:active\r\na=sendrecv\r\n"),
+                "x-data" => peer_section("m=x-data 50000 RTP/SAVP 127 126", Some(mid), "a=label:data\r\na=setup:active\r\na=sendrecv\r\n"),
+                "video" => peer_section(
+                    "m=video 50000 RTP/SAVP 107",
+                    Some(mid),
+                    "a=x-ssrc-range:3000-3099\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\na=label:applicationsharing-video\r\na=setup:active\r\na=recvonly\r\n",
+                ),
+                _ => peer_section(declined, None, ""),
+            });
+            if !sections.last().is_some_and(|s| s.split_whitespace().nth(1) == Some("0")) {
+                bundle.push(mid.clone());
+            }
+        }
+        peer_sdp(&bundle.join(" "), &sections)
+    }
+
+    /// Our share offer, the other side's answer to it, and that answer taken; returns the offer
+    /// as sent.
+    async fn share_round(
+        pc: Arc<dyn PeerConnection>,
+        track: Arc<TrackLocalStaticSample>,
+        slot: SenderSlot,
+        sending: bool,
+        layout: crate::sdp_ngc::Layout,
+        transceiver: &mut Option<Arc<dyn RtpTransceiver>>,
+        role: Option<&'static str>,
+    ) -> crate::sdp_ngc::Reoffer {
+        let std = share_offer(&pc, &track, &slot, transceiver, sending).await.expect("our offer");
+        let offer = crate::sdp_ngc::reoffer_to_ngc(&std, &layout, role);
+        let theirs = crate::sdp_ngc::reoffer_answer(&peer_share_answer(&offer.ngc, &offer.layout), &offer.layout, &std);
+        let desc = RTCSessionDescription::answer(theirs.clone()).expect("an answer");
+        pc.set_remote_description(desc).await.unwrap_or_else(|e| panic!("{e}\n--- ours\n{std}\n--- theirs\n{theirs}"));
+        offer
+    }
+
+    #[test]
+    fn our_share_in_an_answered_one_to_one_call_is_offered_answered_and_stopped() {
+        let rt = tokio::runtime::Runtime::new().expect("a runtime");
+        let (states, _states_rx) = mpsc::channel();
+        let feeds = VideoFeeds::default();
+        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        rt.block_on(async {
+            let mut media = build_media(relay, states, Default::default(), Codec::Pcmu, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Later, true)
+                .await
+                .expect("media");
+            let pc = media.pc.clone();
+
+            // Their call: audio, camera and the web client's data section.
+            let data = peer_section("m=x-data 50000 RTP/SAVP 127 126", Some("data_2"), "a=label:data\r\na=setup:actpass\r\na=sendrecv\r\n");
+            let offer = peer_sdp("audio_0 video_1 data_2", &[audio("actpass", "sendrecv"), camera("actpass", "sendrecv"), data.clone()]);
+            let conv = crate::sdp_ngc::peer_offer(&offer);
+            let answer = media.local_sdp(Some(conv.sdp.clone())).await.expect("our answer");
+            let ngc_answer = crate::sdp_ngc::answer_to_ngc(&answer, &conv);
+            let mids = |ngc: &str, conv: &crate::sdp_ngc::OfferConversion| crate::sdp_ngc::answer_layout(ngc, conv).into_iter().map(|(m, _)| m).collect::<Vec<_>>();
+            assert_eq!(mids(&ngc_answer, &conv), ["audio_0", "video_1", "data_2"], "{ngc_answer}");
+            assert!(ngc_answer.contains("m=x-data ") && !ngc_answer.contains("m=x-data 0 "), "their data channel is taken: {ngc_answer}");
+            let mut layout = crate::sdp_ngc::answer_layout(&ngc_answer, &conv);
+            let role = dtls_role(&answer);
+            assert_eq!(role, Some("passive"), "a one-to-one call takes the DTLS server's side");
+
+            let track = media.share.clone().expect("a share track");
+            let mut transceiver = media.share_transceiver.clone();
+            assert!(transceiver.is_none(), "no share section until a share starts");
+
+            // Starting: the session's sections in place, the data section declined, then ours.
+            let offer = share_round(pc.clone(), track.clone(), media.share_sender.clone(), true, layout.clone(), &mut transceiver, role).await;
+            let ngc = offer.ngc.clone();
+            let offered: Vec<String> = offer.layout.iter().map(|(m, _)| m.clone()).collect();
+            assert_eq!(&offered[..3], ["audio_0", "video_1", "data_2"], "{ngc}");
+            assert_eq!(offered.len(), 4, "{ngc}");
+            let share = ngc.split("\r\nm=").last().unwrap_or_default();
+            assert!(share.contains("a=sendonly") && share.contains("a=label:applicationsharing-video"), "{ngc}");
+            let data_section = ngc.split("\r\nm=").find(|sec| sec.starts_with("x-data")).unwrap_or_default();
+            assert!(!data_section.starts_with("x-data 0 ") && data_section.contains("a=mid:data_2"), "their data channel stays: {ngc}");
+            assert!(!ngc.contains("a=setup:actpass") && ngc.contains("a=setup:passive"), "{ngc}");
+            let first_sender = media.share_sender.lock().ok().and_then(|s| s.clone()).expect("the share has a sender");
+
+            // Their offer right after: our share section receive-only from their side.
+            let their_view = peer_section(
+                "m=video 50000 RTP/SAVP 107",
+                Some(&offered[3]),
+                "a=x-ssrc-range:3000-3099\r\na=rtpmap:107 H264/90000\r\na=label:applicationsharing-video\r\na=setup:actpass\r\na=recvonly\r\n",
+            );
+            let again = peer_sdp(&format!("audio_0 video_1 data_2 {}", offered[3]), &[audio("actpass", "sendrecv"), camera("actpass", "sendrecv"), data.clone(), their_view]);
+            let conv = crate::sdp_ngc::peer_offer(&again);
+            assert_eq!(conv.share_ssrc, None, "our own share isn't theirs");
+            let answer = answer_offer(&pc, &conv.sdp).await.expect("our answer to their offer");
+            let ngc_answer = crate::sdp_ngc::answer_to_ngc(&answer, &conv);
+            assert_eq!(mids(&ngc_answer, &conv), offered, "{ngc_answer}");
+            assert!(ngc_answer.split("\r\nm=").last().unwrap_or_default().contains("a=sendonly"), "{ngc_answer}");
+            layout = crate::sdp_ngc::answer_layout(&ngc_answer, &conv);
+
+            // Stopping turns the section off.
+            let offer = share_round(pc.clone(), track.clone(), media.share_sender.clone(), false, layout.clone(), &mut transceiver, role).await;
+            let ngc = offer.ngc.clone();
+            let share = ngc.split("\r\nm=").last().unwrap_or_default();
+            assert_eq!(share, "video 0 RTP/SAVP 34\r\na=label:applicationsharing-video\r\n", "off as the web client writes it: {ngc}");
+            layout = offer.layout;
+
+            // Their next offer lists the turned-off section without its mid.
+            let off = peer_section("m=video 0 RTP/SAVP 34", None, "a=label:applicationsharing-video\r\n");
+            let after = peer_sdp("audio_0 video_1 data_2", &[audio("actpass", "sendrecv"), camera("actpass", "sendrecv"), data.clone(), off]);
+            let conv = crate::sdp_ngc::peer_offer(&crate::sdp_ngc::name_sections(&after, &layout));
+            let answer = answer_offer(&pc, &conv.sdp).await.unwrap_or_else(|e| panic!("{e}\n{}", conv.sdp));
+            assert_eq!(mids(&crate::sdp_ngc::answer_to_ngc(&answer, &conv), &conv), offered);
+
+            // And sharing again works, on the same section.
+            let ngc = share_round(pc.clone(), track.clone(), media.share_sender.clone(), true, layout, &mut transceiver, role).await.ngc;
+            let share = ngc.split("\r\nm=").last().unwrap_or_default();
+            assert!(share.contains("a=sendonly") && !share.starts_with("video 0 "), "{ngc}");
+            let second_sender = media.share_sender.lock().ok().and_then(|s| s.clone()).expect("a sender again");
+            assert!(Arc::ptr_eq(&first_sender, &second_sender), "the same section, never stopped");
+            assert!(share.contains(&format!("a=mid:{}\r\n", offered[3])), "back on under its own mid, in its place: {ngc}");
+            let _ = pc.close().await;
+        });
+    }
+
+    #[test]
+    fn a_section_they_start_sending_on_is_received() {
+        let rt = tokio::runtime::Runtime::new().expect("a runtime");
+        let (states, _states_rx) = mpsc::channel();
+        let feeds = VideoFeeds::default();
+        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        rt.block_on(async {
+            let mut media = build_media(relay, states, Default::default(), Codec::Pcmu, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Later, true)
+                .await
+                .expect("media");
+            let offer = |direction: &str| peer_sdp("audio_0 video_1", &[audio("actpass", "sendrecv"), camera("actpass", direction)]);
+            let conv = crate::sdp_ngc::peer_offer(&offer("sendrecv"));
+            media.local_sdp(Some(conv.sdp.clone())).await.expect("our answer");
+            // Their section receive-only (their share before they share), then sending.
+            let conv = crate::sdp_ngc::peer_offer(&offer("recvonly"));
+            let answer = answer_offer(&media.pc, &conv.sdp).await.expect("an answer");
+            assert!(answer.contains("a=sendonly"), "{answer}");
+            let conv = crate::sdp_ngc::peer_offer(&offer("sendonly"));
+            let answer = answer_offer(&media.pc, &conv.sdp).await.expect("an answer");
+            let video = answer.split("\nm=video").nth(1).unwrap_or_default();
+            assert!(video.contains("a=recvonly") || video.contains("a=sendrecv"), "we receive their video: {answer}");
+            let _ = media.pc.close().await;
+        });
+    }
+
+    #[test]
+    fn their_share_on_a_section_we_could_send_on_is_received_only() {
+        let rt = tokio::runtime::Runtime::new().expect("a runtime");
+        let (states, _states_rx) = mpsc::channel();
+        let feeds = VideoFeeds::default();
+        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        rt.block_on(async {
+            let mut media = build_media(relay, states, Default::default(), Codec::Pcmu, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Later, true)
+                .await
+                .expect("media");
+            let pc = media.pc.clone();
+            let conv = crate::sdp_ngc::peer_offer(&peer_sdp("audio_0 video_1", &[audio("actpass", "sendrecv"), camera("actpass", "sendrecv")]));
+            let answer = media.local_sdp(Some(conv.sdp.clone())).await.expect("our answer");
+            let layout = crate::sdp_ngc::answer_layout(&crate::sdp_ngc::answer_to_ngc(&answer, &conv), &conv);
+            let track = media.share.clone().expect("a share track");
+            let mut transceiver = None;
+            // A share section of ours, then send-and-receive, as a call we placed starts with it.
+            let std = share_offer(&pc, &track, &media.share_sender, &mut transceiver, true).await.expect("offer");
+            let offer = crate::sdp_ngc::reoffer_to_ngc(&std, &layout, Some("passive"));
+            let theirs = crate::sdp_ngc::reoffer_answer(&peer_share_answer(&offer.ngc, &offer.layout), &offer.layout, &std);
+            pc.set_remote_description(RTCSessionDescription::answer(theirs).expect("answer")).await.expect("taken");
+            let share_mid = offer.layout[2].0.clone();
+            transceiver.as_ref().expect("the share section").set_direction(RTCRtpTransceiverDirection::Sendrecv).await.expect("set");
+            // Their share on that section.
+            let sharing = peer_section(
+                "m=video 50000 RTP/SAVP 107",
+                Some(&share_mid),
+                "a=x-ssrc-range:3000-3099\r\na=rtpmap:107 H264/90000\r\na=label:applicationsharing-video\r\na=setup:actpass\r\na=sendonly\r\n",
+            );
+            let offer = peer_sdp(&format!("audio_0 video_1 {share_mid}"), &[audio("actpass", "sendrecv"), camera("actpass", "sendrecv"), sharing]);
+            let conv = crate::sdp_ngc::peer_offer(&offer);
+            let answer = answer_offer(&pc, &conv.sdp).await.expect("an answer");
+            let share = answer.split("\nm=").find(|sec| sec.contains(&format!("a=mid:{share_mid}"))).unwrap_or_default();
+            assert!(share.contains("a=recvonly"), "we only receive their share: {answer}");
+            let _ = pc.close().await;
+        });
+    }
+
+    #[test]
+    fn a_placed_call_takes_their_share_its_end_and_then_ours() {
+        let rt = tokio::runtime::Runtime::new().expect("a runtime");
+        let (states, _states_rx) = mpsc::channel();
+        let feeds = VideoFeeds::default();
+        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        rt.block_on(async {
+            let mut media = build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Offered, true)
+                .await
+                .expect("media");
+            let pc = media.pc.clone();
+            let ours = media.local_sdp(None).await.expect("our offer");
+            let offer_ngc = crate::sdp_ngc::to_ngc(&ours);
+            let mids: Vec<String> = crate::sdp_ngc::layout(&offer_ngc).into_iter().map(|(m, _)| m).collect();
+            assert_eq!(mids.len(), 4, "audio, camera, share, data: {offer_ngc}");
+            let (a, cam, sh, d) = (&mids[0], &mids[1], &mids[2], &mids[3]);
+            let audio_sec = |setup: &str| peer_section("m=audio 50000 RTP/SAVP 111", Some(a), &format!("a=x-ssrc-range:1000-1000\r\na=rtpmap:111 opus/48000/2\r\na=label:main-audio\r\na=setup:{setup}\r\na=sendrecv\r\n"));
+            let share_sec = |mid: &str, port: &str, extra: &str| {
+                if port == "0" {
+                    peer_section("m=video 0 RTP/SAVP 102", None, "a=label:applicationsharing-video\r\n")
+                } else {
+                    peer_section("m=video 50000 RTP/SAVP 107", Some(mid), &format!("a=x-ssrc-range:3000-3099\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\na=label:applicationsharing-video\r\n{extra}"))
+                }
+            };
+            let data_sec = |setup: &str| peer_section("m=x-data 50000 RTP/SAVP 127 126", Some(d), &format!("a=label:data\r\na=setup:{setup}\r\n"));
+            let cam_off = peer_section("m=video 0 RTP/SAVP 34", None, "");
+            // Their answer, as recorded: our camera declined, the share section inactive.
+            let answer = peer_sdp(&format!("{a} {sh} {d}"), &[audio_sec("active"), cam_off.clone(), share_sec(sh, "50000", "a=setup:active\r\na=inactive\r\n"), data_sec("active")]);
+            let std = crate::sdp_ngc::from_ngc(&crate::sdp_ngc::name_sections(&answer, &crate::sdp_ngc::layout(&offer_ngc)));
+            pc.set_remote_description(RTCSessionDescription::answer(std.clone()).expect("answer")).await.unwrap_or_else(|e| panic!("{e}\n{std}"));
+            let mut layout = crate::sdp_ngc::layout(&offer_ngc);
+            let _ = cam;
+
+            let theirs = |sections: Vec<String>, bundle: String, layout: crate::sdp_ngc::Layout| {
+                let pc = pc.clone();
+                async move {
+                    let offer = peer_sdp(&bundle, &sections);
+                    let conv = crate::sdp_ngc::peer_offer(&crate::sdp_ngc::name_sections(&offer, &layout));
+                    let answer = answer_offer(&pc, &conv.sdp).await.unwrap_or_else(|e| panic!("{e}\n{}", conv.sdp));
+                    let ngc = crate::sdp_ngc::answer_to_ngc(&answer, &conv);
+                    (conv.share_ssrc, crate::sdp_ngc::answer_layout(&ngc, &conv), ngc)
+                }
+            };
+            // They share on the call's share section, then stop (it goes off).
+            let (share, their_layout, ngc_answer) = theirs(vec![audio_sec("actpass"), cam_off.clone(), share_sec(sh, "50000", "a=setup:actpass\r\na=sendonly\r\n"), data_sec("actpass")], format!("{a} {sh} {d}"), layout.clone()).await;
+            assert!(share.is_some());
+            let sec = ngc_answer.split("\r\nm=").find(|x| x.contains(&format!("a=mid:{sh}\r\n"))).unwrap_or_default();
+            assert!(sec.contains("a=recvonly"), "{ngc_answer}");
+            layout = their_layout;
+            let (share, their_layout, _) = theirs(vec![audio_sec("actpass"), cam_off.clone(), share_sec(sh, "0", ""), data_sec("actpass")], format!("{a} {d}"), layout.clone()).await;
+            assert!(share.is_none());
+            layout = their_layout;
+            // And once more, as in the call of 2026-12-01 15:36 whose stop of ours then froze.
+            let (share, their_layout, _) = theirs(vec![audio_sec("actpass"), cam_off.clone(), share_sec(sh, "50000", "a=setup:actpass\r\na=sendonly\r\n"), data_sec("actpass")], format!("{a} {sh} {d}"), layout.clone()).await;
+            assert!(share.is_some());
+            layout = their_layout;
+            let (_, their_layout, _) = theirs(vec![audio_sec("actpass"), cam_off.clone(), share_sec(sh, "0", ""), data_sec("actpass")], format!("{a} {d}"), layout.clone()).await;
+            layout = their_layout;
+
+            // Our share now, and its end.
+            let track = media.share.clone().expect("a share track");
+            let mut transceiver = media.share_transceiver.clone();
+            for sending in [true, false, true] {
+                let std = share_offer(&pc, &track, &media.share_sender, &mut transceiver, sending).await.expect("our offer");
+                let offer = crate::sdp_ngc::reoffer_to_ngc(&std, &layout, Some("passive"));
+                let ngc = offer.ngc.clone();
+                let answer = crate::sdp_ngc::reoffer_answer(&peer_share_answer(&offer.ngc, &offer.layout), &offer.layout, &std);
+                pc.set_remote_description(RTCSessionDescription::answer(answer.clone()).expect("answer")).await.unwrap_or_else(|e| panic!("{e}\n--- ours\n{std}\n--- theirs\n{answer}"));
+                let sending_sections = ngc.split("\r\nm=").filter(|x| x.contains("a=label:applicationsharing-video") && x.contains("a=sendonly")).count();
+                assert_eq!(sending_sections, usize::from(sending), "sending {sending}: {ngc}");
+                assert_eq!(ngc.matches("\r\nm=").count(), 4, "a new share takes the old one's place: {ngc}");
+                layout = offer.layout;
+            }
+            let _ = pc.close().await;
+        });
+    }
+
+    #[test]
+    fn a_keyframe_is_asked_for_until_pictures_come() {
+        let mut ask = KeyframeAsk::default();
+        assert!(ask.due(None), "the first packet with nothing shown asks at once");
+        assert!(!ask.due(None), "not again straight away");
+        ask.since = ask.since.map(|s| s - KEYFRAME_WAIT);
+        ask.asked_at = ask.asked_at.map(|s| s - KEYFRAME_WAIT);
+        assert!(ask.due(None), "still nothing after a while: ask again");
+        assert!(!ask.due(Some(1)), "a picture came");
+        assert!(!ask.due(Some(2)));
+    }
+
+    #[test]
+    fn a_camera_turned_off_is_seen() {
+        let on = "v=0\r\nm=audio 9 X 0\r\na=mid:a\r\nm=video 9 X 107\r\na=mid:cam\r\na=label:main-video\r\n";
+        assert!(sends_camera(on));
+        assert!(!sends_camera(&on.replace("a=label:main-video", "a=label:main-video\r\na=recvonly")));
+        assert!(!sends_camera(&on.replace("m=video 9", "m=video 0")));
+        assert!(!sends_camera("v=0\r\nm=audio 9 X 0\r\na=mid:a\r\n"), "audio isn't a camera");
+    }
+
+    #[test]
+    fn they_send_on_sections_not_marked_otherwise() {
+        let sdp = "v=0\r\nm=audio 9 X 0\r\na=mid:a\r\nm=video 9 X 107\r\na=mid:cam\r\na=recvonly\r\nm=video 9 X 107\r\na=mid:share\r\na=label:applicationsharing-video\r\na=sendonly\r\nm=video 0 X 107\r\na=mid:off\r\n";
+        assert_eq!(sending_sections(sdp), [("a".to_string(), false), ("share".to_string(), true)]);
+    }
+
     #[test]
     fn lobby_people_wait_until_admitted() {
         let mut roster = Roster::default();
@@ -2504,5 +3486,25 @@ mod tests {
         assert!(roster.apply(&delta("8:teamsvisitor:x", admitted), "8:orgid:me", ("", "")));
         assert!(roster.waiting.is_empty());
         assert_eq!(roster.list().first().map(|p| p.audio), Some(Some(201)));
+    }
+}
+
+#[cfg(test)]
+mod hang_up {
+    use super::*;
+
+    /// Hanging up closes the connection within its time limit, without a panic.
+    #[test]
+    fn a_connection_closes_on_hang_up() {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (states, _rx) = mpsc::channel();
+        let feeds = VideoFeeds::default();
+        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        let mut media = rt.block_on(build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Offered, true)).unwrap();
+        let _ = rt.block_on(media.local_sdp(None));
+        let pc = media.pc.clone();
+        let closed = rt.block_on(async { tokio::time::timeout(HANG_UP_STEP, pc.close()).await });
+        assert!(matches!(closed, Ok(Ok(()))), "closed: {:?}", closed.map(|r| r.map_err(|e| e.to_string())));
+        rt.shutdown_timeout(Duration::from_secs(1));
     }
 }

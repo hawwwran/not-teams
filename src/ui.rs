@@ -504,11 +504,11 @@ impl TeamsApp {
                     };
                     self.media.images.insert(id, state);
                 }
-                Event::CallStarted { levels, name, test, video, camera } => self.call.started(levels, name, test, video, camera),
+                Event::CallStarted { levels, name, test, video, camera, commands } => self.call.started(levels, name, test, video, camera, commands),
                 Event::Call(state) => {
                     // TEST_SHARE: start sharing once a call connects, for checking the share view.
                     if state == crate::call::CallState::Connected && crate::brand::env("TEST_SHARE").is_some() {
-                        self.send(Command::ShareScreen(true));
+                        self.call.control(crate::call::CallCmd::Share(true));
                     }
                     self.call.update(state)
                 }
@@ -1470,7 +1470,7 @@ impl TeamsApp {
             }
             self.call.stage_view(ctx, &mut self.media);
             if self.call.take_stop_share() {
-                self.send(Command::ShareScreen(false));
+                self.call.control(crate::call::CallCmd::Share(false));
             }
             let admit: Vec<String> = std::mem::take(&mut self.call.admit_requests);
             if !admit.is_empty() {

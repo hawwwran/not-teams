@@ -20,6 +20,8 @@ const ENDED_NOTE: Duration = Duration::from_secs(6);
 
 #[derive(Default)]
 pub struct CallUi {
+    /// The running call's own command channel, for its buttons.
+    controls: Option<Sender<crate::call::CallCmd>>,
     state: Option<CallState>,
     levels: Option<Arc<crate::audio::Levels>>,
     connected_at: Option<Instant>,
@@ -104,7 +106,7 @@ impl CallUi {
         }
     }
 
-    pub fn started(&mut self, levels: Arc<crate::audio::Levels>, name: String, test: bool, video: Option<crate::call::VideoFeeds>, can_camera: bool) {
+    pub fn started(&mut self, levels: Arc<crate::audio::Levels>, name: String, test: bool, video: Option<crate::call::VideoFeeds>, can_camera: bool, controls: Sender<crate::call::CallCmd>) {
         let ringing = self.ringing.take();
         // A video call starts with the camera on; the worker already asked for it.
         let camera_on = video.is_some() && self.wants_camera;
@@ -114,6 +116,7 @@ impl CallUi {
         let callee_mri = self.callee_mri.take();
         let me_mri = std::mem::take(&mut self.me_mri);
         *self = CallUi {
+            controls: Some(controls),
             chat_id,
             callee_mri,
             me_mri,
@@ -220,14 +223,14 @@ impl CallUi {
                                         *e = None;
                                     }
                                 }
-                                let _ = tx.send(Command::CameraOn(self.camera_on));
+                                self.control(crate::call::CallCmd::Camera(self.camera_on));
                             }
                             ui.add_space(8.0);
                         }
                         let (icon, tip) = if self.muted { (Icon::MicOff, "Unmute") } else { (Icon::Mic, "Mute") };
                         if round_button(ui, icon, self.muted).on_hover_text(tip).clicked() {
                             self.muted = !self.muted;
-                            let _ = tx.send(Command::MuteCall(self.muted));
+                            self.control(crate::call::CallCmd::Mute(self.muted));
                         }
                         ui.add_space(8.0);
                         self.meter(ui);
@@ -287,7 +290,7 @@ impl CallUi {
     /// Raise hand and reactions, for meetings. Drawn right to left, like the rest of the bar.
     fn meeting_tools(&mut self, ui: &mut egui::Ui, tx: &Sender<Command>, media: &mut crate::media_ui::Media) {
         if !self.joining {
-            self.share_tool(ui, tx);
+            self.share_tool(ui);
             return;
         }
         let react = tool_button(ui, Icon::Emoji, "React", false).on_hover_text("Send a reaction");
@@ -321,13 +324,13 @@ impl CallUi {
         }
         if self.can_camera {
             ui.add_space(6.0);
-            self.share_tool(ui, tx);
+            self.share_tool(ui);
         }
     }
 
     /// Share (or stop sharing) the screen: the desktop's own picker offers a screen or an app
     /// window.
-    fn share_tool(&mut self, ui: &mut egui::Ui, tx: &Sender<Command>) {
+    fn share_tool(&mut self, ui: &mut egui::Ui) {
         {
             let state = self.share_state();
             let on = matches!(state, crate::screen::ShareState::Choosing | crate::screen::ShareState::Sharing);
@@ -341,11 +344,17 @@ impl CallUi {
                 _ => tip.to_string(),
             };
             if tool_button(ui, Icon::ShareScreen, label, on).on_hover_text(tip).clicked() {
-                let _ = tx.send(Command::ShareScreen(!on));
+                self.control(crate::call::CallCmd::Share(!on));
                 if let Some(v) = &self.video {
                     if let Ok(mut st) = v.share_state.lock() {
                         *st = if on { crate::screen::ShareState::Off } else { crate::screen::ShareState::Choosing };
                     }
+                }
+            }
+            // Why the last share didn't start or stopped (nothing when the dialog was cancelled).
+            if let crate::screen::ShareState::Failed(why) = &state {
+                if !why.is_empty() {
+                    ui.label(RichText::new(why).font(crate::theme::caption()).color(crate::theme::FG_ERROR));
                 }
             }
         }
@@ -764,6 +773,13 @@ pub enum Arrangement {
 const STRIP_H: f32 = 132.0;
 
 impl CallUi {
+    /// Sends a button's command straight to the running call.
+    pub fn control(&self, command: crate::call::CallCmd) {
+        if let Some(c) = &self.controls {
+            let _ = c.send(command);
+        }
+    }
+
     fn share_state(&self) -> crate::screen::ShareState {
         self.video.as_ref().and_then(|v| v.share_state.lock().ok().map(|s| s.clone())).unwrap_or_default()
     }

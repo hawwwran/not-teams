@@ -494,6 +494,94 @@ web callee attaches, reports progress and accepts with an answer to the caller's
 sharing, the web client's media answer says `callModalities: ["Audio", "ScreenViewer"]`;
 NotTeams said "Audio, Video", and the share was never sent to it.
 
+## Direct calls: ICE credentials and sharing my own screen (recorded 2026-11-30)
+
+Recorded with the web client in a one-to-one call: the other side called, shared and
+stopped; then the web client shared and stopped.
+
+**ICE credentials per section.** The caller's offer bundled `audio_0 video_1` but gave the
+camera section its own `ice-ufrag`/`ice-pwd`; its share-start renegotiation did the same for
+`appsharing_3`. A browser takes that; webrtc-rs refuses it ("multiple conflicting ice-ufrag
+values"). `sdp_ngc::offer_to_std` gives every section inside the caller's bundle the first
+section's credentials; a section outside the bundle with credentials of its own is declined,
+with every section after it.
+
+**Starting my own share.** No `UpdateMediaDescriptions` here (that is the media processor's,
+in meetings). The sharer renegotiates the call itself:
+
+1. `POST <conversation>/updateParticipantProperties` with `to[0].propertyBag.screenSharerAttributes
+   = {sequenceNumber: n, value: {source: 1}}` for myself (tells the roster who shares).
+2. `POST <call links.mediaRenegotiation>` (for an incoming call it's in the `accept` reply's
+   `links`, e.g. `cc/v1/active/<callId>/.../renegotiate`), body `mediaNegotiation`:
+   `callModalities ["Audio", "ScreenSharer"]`, `sender`, `links {mediaAnswer, rejection}`
+   (our own callback links), `mediaContent {blob: <new ngc offer>, contentType
+   application/sdp-ngc-1.0, requiredFeatures: "nonByPass", negotiationTag:
+   "<participantId>;ss_<n>", mediaLegId}`. In the offer the share section
+   (`a=label:applicationsharing-video`) is a new section with a mid of its own (`0`, next to
+   `audio_0 video_1 data_2`) and `a=sendonly`; the other sections stay as they were.
+3. The answer comes as a push to that `mediaAnswer` link; the client then `POST`s
+   `cc/v1/mediaAnswers/<callId>/.../acknowledge` (from the push's links).
+4. The other side then renegotiates once more on its own (`negotiations/.../answer`), which
+   the usual renegotiation path answers.
+5. Stopping: the same renegotiation with `callModalities ["Audio"]`, no `negotiationTag`, and
+   the share section turned off (`m=video 0 ... ` with only its label).
+
+Details NotTeams relies on (`call::DirectShare`, `sdp_ngc::reoffer_to_ngc`, `reoffer_answer`):
+
+- The answer and the other side's later offers list our share section receive-only from
+  their side (`a=recvonly`, with an `x-ssrc-range` of its own). That is ours, not a share of
+  theirs; only a share section they send on counts as their share.
+- The offer keeps every section of the session in its place, including ones our WebRTC stack
+  never took (the web client's `data_2`, written declined). A re-offer states our settled DTLS
+  role (`a=setup:active` when we answered), not `actpass`.
+- Teams writes a declined section with no `a=mid` (`m=video 0 RTP/SAVP 34`, the label at
+  most). Its mid comes from the section in the same place in the session, not from its
+  position number: our share section is mid `0` in fourth place.
+- A turned-off section names payload type 34, which webrtc-rs doesn't know; it refuses the
+  whole offer over it ("payload type not found", the failure seen when the other side's share
+  started on 2026-11-30). It is given a known H.264 type and kept off in the answer.
+- Each share gets a new section; a stopped one stays declined.
+- Not sent yet: the `updateParticipantProperties` call (step 1). An answered call has no
+  conversation links to send it to; the renegotiation alone may be enough.
+- A person's Teams offers its data channel (`x-data`) and asks again until it's taken; it
+  opens the SCTP association itself whichever DTLS side it is. webrtc-rs takes an incoming
+  association only on the DTLS server's side, so NotTeams is that side in one-to-one calls
+  (`a=setup:passive` in our offer, server role when answering).
+- A screen-share section the other side sends on is answered receive-only. After our own share
+  on a section they share on too (calls we placed), it goes receive-only, not back to
+  send-and-receive: while we say we send on it, their Teams keeps showing our last frame.
+- Video from a person's Teams starts showing only after a keyframe; the stream's first packets
+  are dropped while the track is set up, so NotTeams asks for one (RTCP PLI) until a picture
+  decodes.
+- For calls we place, the share section is in our first offer. Where the other side's
+  acceptance carries `links.mediaRenegotiation` isn't recorded yet; the call log lists the
+  acceptance's links.
+
+## Direct calls: subscribing to the other side's screen share (recorded 2026-12-01)
+
+Recorded with the web client calling a person's Teams desktop: he shared and stopped, the web
+client shared, stopped and shared again, he turned his camera on and shared again. Recorder:
+`callrec.mjs`, which now also logs data-channel messages.
+
+- Both sides keep a data channel, `main-channel`, on the call's `x-data` section. Frames are a
+  header and JSON: `10 <header length> <kind> | seq (u16 BE) | 00 | sender (u32 BE)` and, in
+  15-byte headers, `01 | receiver (u32 BE)`; both sides are `0xfffffffe`. Kinds: `a0`
+  capability, `81` handshake, `80` events (`p2plink.rs`).
+- On open: `{"type":"p2p-capability","supportedProtocols":["video-subscription-v1"]}`.
+- His share arrives only after the viewer subscribes: the viewer opens a handshake
+  (`{"type":0,"message":"{\"action\":0,\"terminatedReason\":0,\"handshakeId\":<uuid>}"}`),
+  the sharer agrees (`action` 9, same id), then the viewer sends
+  `{"events":[{"type":0,"obj":{"tag":<negotiationTag>}}]}`, the tag from the sharer's
+  renegotiation (`mediaContent.negotiationTag`, `<participant id>;ss_<n>`).
+- When the web client shares, his Teams opens the handshake towards it and the web client
+  answers `action` 10, `terminatedReason` 9; its share still shows. Cameras (`;v_<n>` tags)
+  need no subscription.
+- Ending a share turns its section off, written `m=video 0 RTP/SAVP 34` and the label, no
+  mid, in both directions, including the call's original share section. NotTeams' first try
+  kept a mid and its own payload type there and his Teams refused the offer (415
+  `NotAcceptableLocally`, 2026-12-01); so was a re-share offered as a fifth section. The next share comes on a section in the same place with
+  a new mid (the web client) or the last mid again (his Teams).
+
 ## State in NotTeams
 
 Working:
