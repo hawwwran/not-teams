@@ -40,6 +40,8 @@ pub struct Media {
     pub images: HashMap<String, ImgState>,
     /// Pictures drawn this frame that aren't downloaded or downloading yet.
     pub wanted: Vec<ImageRef>,
+    /// Previews of pictures sent as files, likewise: (preview id, the file's link).
+    pub wanted_previews: Vec<(String, String)>,
     pub actions: Vec<MediaAction>,
     /// The message whose reaction bar was drawn last frame, and where.
     pub hover_bar: Option<(String, egui::Rect)>,
@@ -66,13 +68,53 @@ fn fit(w: f32, h: f32, max_w: f32, max_h: f32) -> Vec2 {
 }
 
 pub fn picture(ui: &mut egui::Ui, media: &mut Media, img: &ImageRef, max_w: f32) {
-    let state = media.images.get(&img.id);
+    match cached_picture(ui, media, &img.id, (img.width, img.height), max_w) {
+        Shown::Picture(resp) => {
+            if resp.clicked() {
+                media.actions.push(MediaAction::View(img.id.clone(), img.url.clone()));
+            }
+            resp.on_hover_text("Open the full-size picture in your picture viewer").on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+        Shown::Unknown => media.wanted.push(img.clone()),
+        Shown::Waiting => {}
+    }
+}
+
+/// A picture sent as a file, shown above its card; a click opens the file.
+fn file_preview(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f32) {
+    let id = file.preview_id();
+    match cached_picture(ui, media, &id, (0.0, 0.0), max_w) {
+        Shown::Picture(resp) => {
+            if resp.clicked() {
+                media.actions.push(MediaAction::Open(file.clone()));
+            }
+            resp.on_hover_text("Open with the app for this file type").on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+        Shown::Unknown => media.wanted_previews.push((id, file.open_url.clone())),
+        Shown::Waiting => {}
+    }
+}
+
+/// What `cached_picture` drew.
+enum Shown {
+    /// The picture, clickable.
+    Picture(egui::Response),
+    /// A placeholder: it's loading, or couldn't be.
+    Waiting,
+    /// A placeholder for a picture nobody has asked for yet.
+    Unknown,
+}
+
+/// Draws the picture `id` from the downloaded ones, at most `max_w` wide; `size` is its size
+/// when known before it's loaded (zero otherwise).
+fn cached_picture(ui: &mut egui::Ui, media: &Media, id: &str, size: (f32, f32), max_w: f32) -> Shown {
+    let state = media.images.get(id);
     let (w, h) = match state {
-        Some(ImgState::Ready { tex, .. }) if img.width <= 0.0 => {
+        Some(ImgState::Ready { tex, .. }) if size.0 <= 0.0 => {
             let s = tex.size_vec2();
             (s.x, s.y)
         }
-        _ => (img.width, img.height),
+        _ => size,
     };
     let size = fit(w, h, MAX_W.min(max_w), MAX_H);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -80,36 +122,23 @@ pub fn picture(ui: &mut egui::Ui, media: &mut Media, img: &ImageRef, max_w: f32)
     match state {
         Some(ImgState::Ready { tex, frames, .. }) => {
             let tex = animation_frame(ui, frames).unwrap_or(tex);
-            egui::Image::new((tex.id(), size))
-                .corner_radius(radius)
-                .paint_at(ui, rect);
-            if resp.clicked() {
-                media.actions.push(MediaAction::View(img.id.clone(), img.url.clone()));
-            }
-            resp.on_hover_text("Open the full-size picture in your picture viewer")
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            egui::Image::new((tex.id(), size)).corner_radius(radius).paint_at(ui, rect);
+            Shown::Picture(resp)
         }
         Some(ImgState::Failed(e)) => {
             ui.painter().rect_filled(rect, radius, BG_4);
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                "Picture unavailable",
-                theme::caption(),
-                FG_3,
-            );
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Picture unavailable", theme::caption(), FG_3);
             resp.on_hover_text(e.as_str());
+            Shown::Waiting
         }
         Some(ImgState::Loading) => {
             ui.painter().rect_filled(rect, radius, BG_4);
-            egui::Spinner::new()
-                .size(20.0)
-                .color(FG_4)
-                .paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)));
+            egui::Spinner::new().size(20.0).color(FG_4).paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)));
+            Shown::Waiting
         }
         None => {
             ui.painter().rect_filled(rect, radius, BG_4);
-            media.wanted.push(img.clone());
+            Shown::Unknown
         }
     }
 }
@@ -170,6 +199,10 @@ pub fn file_card(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f3
         .inner_margin(Margin::symmetric(12, 10))
         .show(ui, |ui| {
             ui.set_max_width(max_w.min(380.0));
+            if file.is_picture() {
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| file_preview(ui, media, file, max_w.min(380.0) - 24.0));
+                ui.add_space(8.0);
+            }
             // Explicit left-to-right: inside my own (right-aligned) messages the parent layout
             // would otherwise mirror the card.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {

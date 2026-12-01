@@ -981,6 +981,12 @@ impl TeamsApp {
                 self.send(Command::FetchImage { id: img.id, url: img.url });
             }
         }
+        for (id, url) in std::mem::take(&mut self.media.wanted_previews) {
+            if !self.media.images.contains_key(&id) {
+                self.media.images.insert(id.clone(), ImgState::Loading);
+                self.send(Command::FetchFilePreview { id, url });
+            }
+        }
         for action in std::mem::take(&mut self.media.actions) {
             match action {
                 MediaAction::View(id, url) => {

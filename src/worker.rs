@@ -21,6 +21,8 @@ pub enum Command {
     LoadMessages { chat_id: String },
     Send { chat_id: String, text: String, local_id: String, attachments: Vec<PathBuf> },
     FetchImage { id: String, url: String },
+    /// The preview of a picture sent as a file (`url`: its OneDrive link).
+    FetchFilePreview { id: String, url: String },
     /// Download a chat picture at full size and open it in the system's viewer.
     OpenFullSize { id: String, url: String },
     React { chat_id: String, message_id: String, key: String, add: bool },
@@ -88,6 +90,7 @@ impl Command {
             Command::LoadMessages { .. } => "LoadMessages",
             Command::Send { .. } => "Send",
             Command::FetchImage { .. } => "FetchImage",
+            Command::FetchFilePreview { .. } => "FetchFilePreview",
             Command::OpenFullSize { .. } => "OpenFullSize",
             Command::React { .. } => "React",
             Command::FetchPicture { .. } => "FetchPicture",
@@ -311,7 +314,7 @@ fn decode(bytes: Vec<u8>) -> Result<LoadedImage, String> {
 
 /// A chat picture from the disk cache when it's there (and still readable), else from Teams,
 /// saved to the cache for next time.
-fn cached_image(http: &reqwest::blocking::Client, token: &str, id: &str, url: &str) -> Result<LoadedImage, String> {
+fn cached_image(id: &str, fetch: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<LoadedImage, String> {
     let name: String = id
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
@@ -326,7 +329,7 @@ fn cached_image(http: &reqwest::blocking::Client, token: &str, id: &str, url: &s
         }
         let _ = std::fs::remove_file(&path);
     }
-    let bytes = attachments::fetch_image_with(http, token, url)?;
+    let bytes = fetch()?;
     if let Some(dir) = path.parent() {
         if std::fs::create_dir_all(dir).is_ok() {
             let _ = std::fs::write(&path, &bytes);
@@ -419,8 +422,19 @@ fn cached_picture(
     }
 }
 
-/// (client, token, id, url, is_profile_picture)
-type ImageJob = (reqwest::blocking::Client, String, String, String, bool);
+/// What a picture download is for, which says how it's fetched.
+#[derive(Clone, Copy, PartialEq)]
+enum ImageKind {
+    /// A picture in a message, from Teams' media store (Skype token).
+    Chat,
+    /// A person's profile photo.
+    Profile,
+    /// The preview of a picture sent as a file, from OneDrive (Graph token).
+    FilePreview,
+}
+
+/// (client, token, id, url, kind)
+type ImageJob = (reqwest::blocking::Client, String, String, String, ImageKind);
 
 /// A few threads that download and decode pictures, so a chat full of them doesn't hold
 /// up messages.
@@ -433,11 +447,11 @@ fn spawn_image_pool(events: Sender<Event>, ctx: eframe::egui::Context) -> Sender
         let ctx = ctx.clone();
         thread::spawn(move || loop {
             let job = rx.lock().ok().and_then(|r| r.recv().ok());
-            let Some((http, token, id, url, profile)) = job else { return };
-            let event = if profile {
-                Event::Picture { result: cached_picture(&http, &token, &id, &url), mri: id }
-            } else {
-                Event::Image { result: cached_image(&http, &token, &id, &url), id }
+            let Some((http, token, id, url, kind)) = job else { return };
+            let event = match kind {
+                ImageKind::Profile => Event::Picture { result: cached_picture(&http, &token, &id, &url), mri: id },
+                ImageKind::Chat => Event::Image { result: cached_image(&id, || attachments::fetch_image_with(&http, &token, &url)), id },
+                ImageKind::FilePreview => Event::Image { result: cached_image(&id, || attachments::fetch_file_preview(&http, &token, &url)), id },
             };
             let _ = events.send(event);
             ctx.request_repaint();
@@ -938,7 +952,7 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 if let Some(t) = teams.as_mut() {
                     match t.picture_request(&mri) {
                         Ok((url, token)) => {
-                            let _ = images.send((http.clone(), token, mri, url, true));
+                            let _ = images.send((http.clone(), token, mri, url, ImageKind::Profile));
                         }
                         Err(e) => emit(Event::Picture { mri, result: Err(e) }),
                     }
@@ -1101,7 +1115,17 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 if let Some(t) = teams.as_mut() {
                     match t.skype_token() {
                         Ok(token) => {
-                            let _ = images.send((http.clone(), token, id, url, false));
+                            let _ = images.send((http.clone(), token, id, url, ImageKind::Chat));
+                        }
+                        Err(e) => emit(Event::Image { id, result: Err(e) }),
+                    }
+                }
+            }
+            Ok(Command::FetchFilePreview { id, url }) => {
+                if let Some(t) = teams.as_mut() {
+                    match t.auth.token(attachments::SCOPE_GRAPH) {
+                        Ok(token) => {
+                            let _ = images.send((http.clone(), token, id, url, ImageKind::FilePreview));
                         }
                         Err(e) => emit(Event::Image { id, result: Err(e) }),
                     }

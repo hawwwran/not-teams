@@ -158,6 +158,20 @@ pub fn strip_ams_images(html: &str) -> String {
     out
 }
 
+impl FileRef {
+    /// A picture sent as a file (a screenshot dropped into the chat), which gets a preview.
+    pub fn is_picture(&self) -> bool {
+        !self.open_url.is_empty() && (is_picture(Path::new(&self.name)) || is_picture(Path::new(&format!("x.{}", self.kind))))
+    }
+
+    /// The preview's key in the picture cache: the same for the same file in every run.
+    pub fn preview_id(&self) -> String {
+        // FNV-1a: a fixed hash, so the cached preview is found again after a restart.
+        let hash = self.open_url.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+        format!("file-preview-{hash:016x}")
+    }
+}
+
 /// `properties.files` is usually a JSON string, sometimes already an array.
 pub fn files_in(prop: &Value) -> Vec<FileRef> {
     let list: Value = match prop {
@@ -260,6 +274,29 @@ pub fn fetch_image_with(
     let resp = req.send().map_err(crate::api::unreachable("the picture's site"))?;
     if !resp.status().is_success() {
         return Err(fail("Loading the picture", resp));
+    }
+    resp.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string())
+}
+
+/// The largest picture file shown whole when OneDrive has no thumbnail for it: decoding a huge
+/// one takes gigabytes.
+const PREVIEW_FILE_MAX: u64 = 10 * 1024 * 1024;
+
+/// A picture sent as a file, for its preview: OneDrive's large thumbnail (at most 800 pixels a
+/// side), or the file itself when there's no thumbnail and it's no bigger than
+/// `PREVIEW_FILE_MAX`.
+pub fn fetch_file_preview(http: &reqwest::blocking::Client, graph_token: &str, file_url: &str) -> Result<Vec<u8>, String> {
+    let item = format!("{GRAPH}/shares/{}/driveItem", share_key(file_url));
+    let thumbnail = http.get(format!("{item}/thumbnails/0/large/content")).bearer_auth(graph_token).send().map_err(crate::api::unreachable("OneDrive"))?;
+    if thumbnail.status().is_success() {
+        return thumbnail.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string());
+    }
+    let resp = http.get(format!("{item}/content")).bearer_auth(graph_token).send().map_err(crate::api::unreachable("OneDrive"))?;
+    if !resp.status().is_success() {
+        return Err(fail("Loading the preview", resp));
+    }
+    if resp.content_length().is_none_or(|n| n > PREVIEW_FILE_MAX) {
+        return Err("No preview for a picture this big; open it instead.".into());
     }
     resp.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string())
 }
@@ -540,6 +577,21 @@ fn free_path(folder: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn file(name: &str, kind: &str, url: &str) -> FileRef {
+        FileRef { name: name.into(), kind: kind.into(), size: None, open_url: url.into() }
+    }
+
+    #[test]
+    fn pictures_sent_as_files_get_a_preview() {
+        assert!(file("2026-12-01_16h09_09.png", "png", "https://x/a").is_picture());
+        assert!(file("photo", "JPG", "https://x/a").is_picture(), "the kind says so");
+        assert!(!file("report.pdf", "pdf", "https://x/a").is_picture());
+        assert!(!file("a.png", "png", "").is_picture(), "nothing to fetch it from");
+        let (a, b) = (file("a.png", "png", "https://x/a"), file("a.png", "png", "https://x/b"));
+        assert_eq!(a.preview_id(), file("a.png", "png", "https://x/a").preview_id());
+        assert_ne!(a.preview_id(), b.preview_id());
+    }
 
     const IMG: &str = r#"<p>hi</p><p><img src="https://eu-api.asm.skype.com/v1/objects/0-weu-d21-abc/views/imgo" itemtype="http://schema.skype.com/AMSImage" itemscope="png" width="350.5" height="250" alt="image" id="x_0-weu-d21-abc" itemid="0-weu-d21-abc"></p><p><img alt="😀" itemtype="http://schema.skype.com/Emoji"></p>"#;
 
