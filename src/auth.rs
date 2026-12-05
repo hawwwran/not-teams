@@ -287,8 +287,6 @@ impl Auth {
     }
 }
 
-/// Turns an AAD error body into one readable sentence; the AADSTS code stays in it so a
-/// tenant policy block (e.g. AADSTS53003, device-code flow blocked) can be looked up.
 /// Set when Microsoft turns down the saved sign-in for good (expired, revoked, or it wants the
 /// person to sign in in a browser): only signing in again helps, so the app signs out and asks
 /// for that instead of showing the error on every request.
@@ -299,6 +297,8 @@ pub fn take_sign_in_lost() -> bool {
     SIGN_IN_LOST.swap(false, Ordering::Relaxed)
 }
 
+/// Turns an AAD error body into one readable sentence; the AADSTS code stays in it so a
+/// tenant policy block (e.g. AADSTS53003, device-code flow blocked) can be looked up.
 fn describe_error(body: &str) -> String {
     match serde_json::from_str::<TokenError>(body) {
         Ok(err) => {
