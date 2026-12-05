@@ -67,6 +67,23 @@
   </content_rating>
 
   <releases>
+    <release version="0.2.2" date="2026-12-05T17:42:50Z">
+      <description>
+        <ul>
+          <li>Features</li>
+          <li>Screen sharing works in calls between two people, in both directions: you can share your screen, and you can see what the other person shares.</li>
+          <li>To hide a chat, hover over it in the chat list and click the X over its time. It comes back when a new message arrives. Search still finds hidden chats, and opening one brings it back.</li>
+          <li>A picture sent as a file, such as a dropped-in screenshot, now shows a preview in the chat. Click the preview to open the file. Improvements</li>
+          <li>Group chats without a topic are now named after their members, as in Teams, for example "Alexandra, David, Ilia, +7". Before, they were all called "Chat".</li>
+          <li>Chats open and calls start right away. They no longer wait for the chat list, calendar or activity to finish refreshing, which could take up to 30 seconds.</li>
+          <li>The message box grows as you type, up to about ten lines, and then scrolls. Fixes</li>
+          <li>Starting a second screen share in the same call now opens the desktop's screen picker again.</li>
+          <li>Hanging up can no longer leave the call bar stuck and stop you from starting the next call.</li>
+          <li>When the other person turns off their camera, their last frame no longer stays on screen.</li>
+          <li>Your sign-in is no longer renewed again on every background refresh. If Microsoft rejects the saved sign-in for good, the app asks you to sign in again instead of showing an error on every request.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-11-27T15:33:55Z">
       <description>
         <ul>
