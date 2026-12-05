@@ -48,6 +48,9 @@ pub struct Settings {
     pub cisco_h264: bool,
     /// Rainbows and emoji friends around the window (src/unicorn.rs).
     pub unicorn_mode: bool,
+    /// Chats hidden from the list (meeting chats nobody writes in again), by id, with the
+    /// time of their newest message when hidden: a newer one brings the chat back, as in Teams.
+    pub hidden_chats: std::collections::HashMap<String, i64>,
 }
 
 impl Default for Settings {
@@ -72,6 +75,7 @@ impl Default for Settings {
             sounds: Default::default(),
             cisco_h264: true,
             unicorn_mode: false,
+            hidden_chats: Default::default(),
         }
     }
 }
@@ -98,6 +102,11 @@ impl Settings {
     pub fn channel_visible(&self, chat: &crate::api::Chat) -> bool {
         let team_hidden = chat.team_id.as_ref().is_some_and(|t| self.hidden_teams.contains(t));
         !team_hidden && self.channel_shown.get(&chat.id).copied().unwrap_or(chat.shown_in_teams)
+    }
+
+    /// Whether a chat is hidden from the list: hidden, and nothing written in it since.
+    pub fn chat_hidden(&self, chat: &crate::api::Chat) -> bool {
+        self.hidden_chats.get(&chat.id).is_some_and(|at| chat.last_time_ms.unwrap_or(0) <= *at)
     }
 
     pub fn load() -> Settings {

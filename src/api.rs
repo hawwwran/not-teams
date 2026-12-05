@@ -216,6 +216,8 @@ pub struct Teams {
     /// Chats and channels marked read since the last chat refresh taken over, in order: a
     /// refresh that started before them must not bring back their unread state.
     marked_read: Vec<String>,
+    /// Group chats' members by chat id, read from their threads once (`thread_members`).
+    thread_members: HashMap<String, Vec<String>>,
 }
 
 pub fn new_uuid() -> String {
@@ -268,6 +270,7 @@ impl Teams {
             auth,
             newest_message: HashMap::new(),
             marked_read: Vec::new(),
+            thread_members: HashMap::new(),
             skype_token: String::new(),
             skype_valid_until: Instant::now(),
             region: "emea".into(),
@@ -479,6 +482,16 @@ impl Teams {
         Ok((status, location, resp.text().unwrap_or_default()))
     }
 
+    /// Takes over the tokens a copy of this client renewed on another thread (a background
+    /// refresh), so they aren't renewed again on every refresh.
+    pub fn adopt_tokens(&mut self, copy: &Teams) {
+        self.auth.adopt_tokens(&copy.auth);
+        if copy.skype_valid_until > self.skype_valid_until && !copy.skype_token.is_empty() {
+            self.skype_token = copy.skype_token.clone();
+            self.skype_valid_until = copy.skype_valid_until;
+        }
+    }
+
     fn set_channel_read(&mut self, chat_id: &str) {
         for team in self.team_state.values_mut() {
             for c in team["channels"].as_array_mut().into_iter().flatten() {
@@ -500,6 +513,7 @@ impl Teams {
         self.team_state = refreshed.team_state;
         self.chat_sync = refreshed.chat_sync;
         self.names.extend(refreshed.names);
+        self.thread_members.extend(refreshed.thread_members);
         for chat_id in &marked_meanwhile {
             self.set_channel_read(chat_id);
         }
@@ -748,19 +762,49 @@ impl Teams {
     }
 
     fn title_from_members(&self, chat: &Value) -> String {
-        let names: Vec<String> = chat["members"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|m| m["mri"].as_str())
-            .filter(|mri| *mri != self.my_mri)
-            .filter_map(|mri| self.names.get(mri).cloned())
-            .collect();
-        if names.is_empty() {
-            "Chat".into()
-        } else {
-            names.join(", ")
+        let members: Vec<String> = chat["members"].as_array().into_iter().flatten().filter_map(|m| m["mri"].as_str()).map(str::to_string).collect();
+        if chat["isOneOnOne"].as_bool() == Some(true) {
+            // The other person's whole name.
+            let names: Vec<&String> = members.iter().filter(|m| **m != self.my_mri).filter_map(|m| self.names.get(m)).collect();
+            if let Some(name) = names.first() {
+                return name.to_string();
+            }
         }
+        self.group_title(&members).unwrap_or_else(|| "Chat".into())
+    }
+
+    /// A group chat without a topic, titled as Teams titles it: the first names of three other
+    /// members in alphabetical order and how many more there are ("Alexandra, David, Ilia, +7").
+    fn group_title(&self, members: &[String]) -> Option<String> {
+        let others: Vec<&String> = members.iter().filter(|m| **m != self.my_mri).collect();
+        let mut first_names: Vec<&str> = others.iter().filter_map(|m| self.names.get(*m)).map(|n| n.split_whitespace().next().unwrap_or(n)).collect();
+        first_names.sort_by_key(|n| n.to_lowercase());
+        let named: Vec<&str> = first_names.into_iter().take(3).collect();
+        if named.is_empty() {
+            return None;
+        }
+        if others.len() <= named.len() {
+            return Some(named.join(", "));
+        }
+        // When some are left out, Teams' "+N" counts everyone else, us included.
+        Some(format!("{}, +{}", named.join(", "), members.len().max(others.len()) - named.len()))
+    }
+
+    /// A group chat's members (MRIs), from its thread, kept for the session: the chat
+    /// service's list doesn't name them.
+    fn thread_members(&mut self, chat_id: &str) -> Vec<String> {
+        if let Some(members) = self.thread_members.get(chat_id) {
+            return members.clone();
+        }
+        let path = format!("/v1/threads/{}?view=msnp24Equivalent", urlencode(chat_id));
+        let members: Vec<String> = match self.chat_request(|http, url| http.get(url), &path) {
+            Ok((status, body)) if status.is_success() => serde_json::from_str::<Value>(&body)
+                .map(|v| v["members"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).map(str::to_string).collect())
+                .unwrap_or_default(),
+            _ => return Vec::new(),
+        };
+        self.thread_members.insert(chat_id.to_string(), members.clone());
+        members
     }
 
     fn chats_from_chat_service(&mut self) -> Result<Vec<Chat>, String> {
@@ -786,9 +830,21 @@ impl Teams {
             .cloned()
             .collect();
 
+        // Group chats without a topic are titled by their members, which this list doesn't
+        // give: they come from each chat's thread (the web client showed "Alexandra, David,
+        // Ilia, +7" where NotTeams said "Chat", 2026-12-02).
+        let mut members: HashMap<String, Vec<String>> = HashMap::new();
+        for c in &conversations {
+            let id = str_at(c, &["id"]);
+            if id.ends_with("@thread.v2") && str_at(c, &["threadProperties", "topic"]).trim().is_empty() && self.one_on_one_partner(id).is_none() {
+                let list = self.thread_members(id);
+                members.insert(id.to_string(), list);
+            }
+        }
         let partners: Vec<String> = conversations
             .iter()
             .filter_map(|c| self.one_on_one_partner(str_at(c, &["id"])))
+            .chain(members.values().flatten().filter(|m| **m != self.my_mri).cloned())
             .filter(|mri| !self.names.contains_key(mri))
             .collect();
         self.learn_names(partners);
@@ -807,6 +863,8 @@ impl Teams {
                 name.clone()
             } else if partner.is_some() && from != self.my_mri && !sender.is_empty() {
                 sender.clone()
+            } else if let Some(title) = members.get(&id).and_then(|m| self.group_title(m)) {
+                title
             } else {
                 "Chat".into()
             };
@@ -1608,3 +1666,4 @@ mod call_event_tests {
         assert_eq!(call_event(unanswered), Some(CallEvent { duration_secs: None }));
     }
 }
+

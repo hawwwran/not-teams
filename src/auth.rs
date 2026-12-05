@@ -8,6 +8,7 @@
 //! with its silent token requests.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -211,6 +212,20 @@ impl Auth {
         );
     }
 
+    /// Takes over what a copy of this session renewed on another thread: its access tokens
+    /// where they last longer, and its refresh token when Microsoft handed it a new one (it's
+    /// saved already). Without this, each background refresh renewed every token again.
+    pub fn adopt_tokens(&mut self, copy: &Auth) {
+        for (scope, token) in &copy.tokens {
+            if self.tokens.get(scope).is_none_or(|mine| mine.valid_until < token.valid_until) {
+                self.tokens.insert(scope.clone(), token.clone());
+            }
+        }
+        if copy.session.refresh_token != self.session.refresh_token && !copy.session.refresh_token.is_empty() {
+            self.session.refresh_token = copy.session.refresh_token.clone();
+        }
+    }
+
     /// An access token for one Teams service, e.g. `https://api.spaces.skype.com/.default`.
     pub fn token(&mut self, scope: &str) -> Result<String, String> {
         if let Some(t) = self.tokens.get(scope) {
@@ -218,6 +233,22 @@ impl Auth {
                 return Ok(t.token.clone());
             }
         }
+        match self.renew(scope) {
+            // A copy of this session on another thread may have been given a new refresh token
+            // meanwhile (and saved it): try that one before giving up on the sign-in.
+            Err(e) if SIGN_IN_LOST.load(Ordering::Relaxed) => match Auth::load(self.http.clone()) {
+                Some(saved) if saved.session.refresh_token != self.session.refresh_token => {
+                    SIGN_IN_LOST.store(false, Ordering::Relaxed);
+                    self.session.refresh_token = saved.session.refresh_token;
+                    self.renew(scope)
+                }
+                _ => Err(e),
+            },
+            other => other,
+        }
+    }
+
+    fn renew(&mut self, scope: &str) -> Result<String, String> {
         let tenant = if self.session.tenant.is_empty() {
             "organizations".to_string()
         } else {
@@ -238,6 +269,9 @@ impl Auth {
         let status = resp.status();
         let body = resp.text().map_err(|e| e.to_string())?;
         if !status.is_success() {
+            if serde_json::from_str::<TokenError>(&body).is_ok_and(|e| matches!(e.error.as_str(), "invalid_grant" | "interaction_required")) {
+                SIGN_IN_LOST.store(true, Ordering::Relaxed);
+            }
             return Err(describe_error(&body));
         }
         let tok: TokenResponse =
@@ -255,6 +289,16 @@ impl Auth {
 
 /// Turns an AAD error body into one readable sentence; the AADSTS code stays in it so a
 /// tenant policy block (e.g. AADSTS53003, device-code flow blocked) can be looked up.
+/// Set when Microsoft turns down the saved sign-in for good (expired, revoked, or it wants the
+/// person to sign in in a browser): only signing in again helps, so the app signs out and asks
+/// for that instead of showing the error on every request.
+static SIGN_IN_LOST: AtomicBool = AtomicBool::new(false);
+
+/// Whether the sign-in was turned down since last asked.
+pub fn take_sign_in_lost() -> bool {
+    SIGN_IN_LOST.swap(false, Ordering::Relaxed)
+}
+
 fn describe_error(body: &str) -> String {
     match serde_json::from_str::<TokenError>(body) {
         Ok(err) => {

@@ -658,14 +658,26 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
     // Refreshes running on threads of their own; the chat list's brings back the copy of the
     // client it used, whose chat sync state is taken over.
     let mut chat_refresh: Background<(Teams, Result<Vec<crate::api::Chat>, String>)> = Default::default();
-    let mut upcoming_refresh: Background<Result<Vec<crate::calendar::CalendarEvent>, String>> = Default::default();
-    let mut activity_refresh: Background<Result<Vec<crate::feed::Activity>, String>> = Default::default();
+    let mut upcoming_refresh: Background<(Teams, Result<Vec<crate::calendar::CalendarEvent>, String>)> = Default::default();
+    let mut activity_refresh: Background<(Teams, Result<Vec<crate::feed::Activity>, String>)> = Default::default();
     // The incoming-call listener; restarted with fresh tokens when its connection drops.
     let mut listener: Option<(Arc<std::sync::atomic::AtomicBool>, Instant)> = None;
     // Set when a chat event is pushed, so the chat list is read again without waiting.
     let chats_changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     loop {
+        // Microsoft turned the saved sign-in down for good: sign out and ask for a new one,
+        // rather than showing the same error on every request.
+        if crate::auth::take_sign_in_lost() && teams.is_some() {
+            Auth::forget();
+            teams = None;
+            pending_code = None;
+            chat_refresh = Default::default();
+            upcoming_refresh = Default::default();
+            activity_refresh = Default::default();
+            emit(Event::Error("Your sign-in has expired. Sign in again.".into()));
+            emit(Event::NeedSignIn);
+        }
         if let Some(t) = teams.as_mut() {
             let listening = listener.as_ref().is_some_and(|(alive, _)| alive.load(std::sync::atomic::Ordering::Relaxed));
             let retry_due = listener.as_ref().is_none_or(|(_, at)| at.elapsed() >= LISTENER_RETRY);
@@ -710,6 +722,7 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 });
             }
             if let Some((copy, result)) = chat_refresh.done() {
+                t.adopt_tokens(&copy);
                 let read_meanwhile = t.adopt_chat_refresh(copy);
                 match result {
                     Ok(mut chats) => {
@@ -742,17 +755,27 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
             if due(watch.upcoming_at, UPCOMING_EVERY) && upcoming_refresh.idle() {
                 watch.upcoming_at = Some(Instant::now());
                 let mut copy = t.clone();
-                upcoming_refresh.start("refreshing upcoming meetings", move || guarded(|| copy.calendar(chrono::Local::now().date_naive(), 2)));
+                upcoming_refresh.start("refreshing upcoming meetings", move || {
+                    let result = guarded(|| copy.calendar(chrono::Local::now().date_naive(), 2));
+                    (copy, result)
+                });
             }
-            if let Some(Ok(events)) = upcoming_refresh.done() {
-                emit(Event::Upcoming(events));
+            if let Some((copy, result)) = upcoming_refresh.done() {
+                t.adopt_tokens(&copy);
+                if let Ok(events) = result {
+                    emit(Event::Upcoming(events));
+                }
             }
             if due(watch.activity_at, ACTIVITY_EVERY) && activity_refresh.idle() {
                 watch.activity_at = Some(Instant::now());
                 let mut copy = t.clone();
-                activity_refresh.start("refreshing activity", move || guarded(|| copy.activity()));
+                activity_refresh.start("refreshing activity", move || {
+                    let result = guarded(|| copy.activity());
+                    (copy, result)
+                });
             }
-            if let Some(result) = activity_refresh.done() {
+            if let Some((copy, result)) = activity_refresh.done() {
+                t.adopt_tokens(&copy);
                 if let Ok(items) = &result {
                     let news = watch.notifier.new_activity(items);
                     if !news.is_empty() {

@@ -63,6 +63,10 @@ pub struct TeamsApp {
     /// A short note at the bottom of the chat, e.g. where a download was saved.
     notice: Option<(String, Option<std::path::PathBuf>)>,
     conversation_rect: Option<egui::Rect>,
+    /// How tall the compose box was when last drawn, in the chat view and beside a call: the
+    /// message list leaves that much room, so the box grows upward ("is typing", more lines)
+    /// rather than out of the window.
+    compose_heights: std::collections::HashMap<&'static str, f32>,
     settings: crate::settings_ui::SettingsUi,
     call: crate::call_ui::CallUi,
     /// Clicks on desktop notifications, and the incoming call's notification while it rings.
@@ -269,6 +273,7 @@ impl TeamsApp {
             pending: HashMap::new(),
             notice: None,
             conversation_rect: None,
+            compose_heights: Default::default(),
             settings: crate::settings_ui::SettingsUi::new(settings, activity),
             call: Default::default(),
             notes: std::sync::mpsc::channel(),
@@ -2019,6 +2024,8 @@ impl TeamsApp {
 
     fn chat_list(&mut self, ctx: &egui::Context) {
         let mut clicked: Option<String> = None;
+        // A chat whose X was clicked: (id, its newest message's time).
+        let mut hide: Option<(String, i64)> = None;
         let mut open_config: Option<crate::channel_config::Page> = None;
         egui::SidePanel::left("chats")
             .exact_width(LIST_W)
@@ -2135,11 +2142,14 @@ impl TeamsApp {
                         }
                         if show_chats {
                             let unread_only = self.unread_only;
+                            let settings = &self.settings.settings;
+                            // Hidden chats stay out, except in a search, which finds them.
                             let chats: Vec<&Chat> = self
                                 .chats
                                 .iter()
                                 .filter(|c| c.id != crate::api::SELF_CHAT_ID)
                                 .filter(|c| c.team.is_none() && (!unread_only || c.unread))
+                                .filter(|c| !needle.is_empty() || !settings.chat_hidden(c))
                                 .filter(matches)
                                 .collect();
                             if show_channels {
@@ -2150,7 +2160,10 @@ impl TeamsApp {
                             let count = if all { chats.len() } else { chats.len().min(limit) };
                             for chat in &chats[..count] {
                                 let selected = self.selected.as_deref() == Some(chat.id.as_str());
-                                if chat_row(ui, &mut self.media, chat, selected).clicked() {
+                                let row = chat_row(ui, &mut self.media, chat, selected);
+                                if hide_button(ui, &row, selected) {
+                                    hide = Some((chat.id.clone(), chat.last_time_ms.unwrap_or(0)));
+                                } else if row.clicked() {
                                     clicked = Some(chat.id.clone());
                                 }
                             }
@@ -2230,7 +2243,15 @@ impl TeamsApp {
                         ui.add_space(8.0);
                     });
             });
+        if let Some((id, newest)) = hide {
+            self.settings.settings.hidden_chats.insert(id, newest);
+            let _ = self.settings.settings.save();
+        }
         if let Some(id) = clicked {
+            // Opening a hidden chat (found by searching) brings it back.
+            if self.settings.settings.hidden_chats.remove(&id).is_some() {
+                let _ = self.settings.settings.save();
+            }
             self.new_chat = None;
             self.channel_config = None;
             self.select(&id);
@@ -2348,16 +2369,18 @@ impl TeamsApp {
                 let pending = self.pending.get(&chat_id);
                 let has_picture = pending.is_some_and(|p| p.iter().any(|f| crate::attachments::is_picture(f)));
                 let has_other = pending.is_some_and(|p| p.iter().any(|f| !crate::attachments::is_picture(f)));
-                let compose_h = 76.0
+                // Until it's been drawn once: a guess from what it holds.
+                let guess = 76.0
                     + if has_picture { crate::media_ui::PREVIEW_ROW_H } else { 0.0 }
                     + if has_other { 40.0 } else { 0.0 }
                     + if self.notice.is_some() { 30.0 } else { 0.0 }
                     + if self.reply_to.as_ref().is_some_and(|(c, _, _)| *c == chat_id) { 26.0 } else { 0.0 };
+                let compose_h = self.compose_heights.get("chat").copied().unwrap_or(guess);
                 let list_h = (ui.available_height() - compose_h).max(80.0);
                 ui.allocate_ui(Vec2::new(ui.available_width(), list_h), |ui| {
                     self.message_list(ui, &chat_id);
                 });
-                self.compose(ui, &chat_id, &title);
+                self.compose_measured(ui, "chat", &chat_id, &title);
             });
     }
 
@@ -2428,12 +2451,13 @@ impl TeamsApp {
                     });
                 });
                 self.conversation_rect = Some(ui.max_rect());
-                let compose_h = 76.0 + if self.reply_to.as_ref().is_some_and(|(c, _, _)| *c == chat_id) { 26.0 } else { 0.0 };
+                let guess = 76.0 + if self.reply_to.as_ref().is_some_and(|(c, _, _)| *c == chat_id) { 26.0 } else { 0.0 };
+                let compose_h = self.compose_heights.get("call").copied().unwrap_or(guess);
                 let list_h = (ui.available_height() - compose_h).max(80.0);
                 ui.allocate_ui(Vec2::new(ui.available_width(), list_h), |ui| {
                     self.message_list(ui, &chat_id);
                 });
-                self.compose(ui, &chat_id, &title);
+                self.compose_measured(ui, "call", &chat_id, &title);
             });
     }
 
@@ -2600,6 +2624,16 @@ impl TeamsApp {
         self.send(Command::SendTyping { chat_id: chat_id.to_string() });
     }
 
+    /// The compose box, remembering how tall it came out under `place`; when that changed, the
+    /// next frame lays the message list out again to fit.
+    fn compose_measured(&mut self, ui: &mut egui::Ui, place: &'static str, chat_id: &str, title: &str) {
+        let height = ui.scope(|ui| self.compose(ui, chat_id, title)).response.rect.height();
+        if self.compose_heights.get(place).is_none_or(|h| (h - height).abs() > 0.5) {
+            self.compose_heights.insert(place, height);
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn compose(&mut self, ui: &mut egui::Ui, chat_id: &str, title: &str) {
         let is_channel = self.chats.iter().any(|c| c.id == chat_id && c.team.is_some());
         let mut submit = false;
@@ -2686,6 +2720,12 @@ impl TeamsApp {
                         ui.add_space(6.0);
                     }
                     ui.horizontal(|ui| {
+                        let text_w = ui.available_width() - 68.0;
+                        // The height the text takes, laid out as the field lays it out (the field
+                        // adds 2 px above and below).
+                        let font = egui::TextStyle::Body.resolve(ui.style());
+                        let lines = if draft.is_empty() { " ".to_string() } else { draft.clone() };
+                        let text_h = ui.fonts_mut(|f| f.layout(lines, font, Color32::WHITE, text_w - 8.0)).size().y + 4.0;
                         let edit = TextEdit::multiline(draft)
                             .hint_text(match (&replying, is_channel) {
                                 (Some(_), _) => "Reply".to_string(),
@@ -2694,10 +2734,25 @@ impl TeamsApp {
                             })
                             .frame(false)
                             .desired_rows(1)
-                            .desired_width(ui.available_width() - 68.0)
+                            .desired_width(text_w)
                             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
                             .id_salt(("compose", chat_id));
-                        let resp = ui.add(edit);
+                        // Grows with what's typed up to about ten lines, then scrolls. The text
+                        // gets room for all of that whatever is left this frame: a scroll area is
+                        // never taller than its room, and the room here is the box's height last
+                        // frame, so it couldn't grow. The message list makes way the next frame.
+                        let resp = ui
+                            .allocate_ui(Vec2::new(text_w, text_h.min(COMPOSE_MAX_H)), |ui| {
+                                egui::ScrollArea::vertical()
+                                    .id_salt(("compose-scroll", chat_id))
+                                    .max_height(COMPOSE_MAX_H)
+                                    // egui keeps a scrolling area at least 64 px tall by default;
+                                    // one line would sit in a box twice its height.
+                                    .min_scrolled_height(0.0)
+                                    .show(ui, |ui| ui.add(edit))
+                                    .inner
+                            })
+                            .inner;
                         if resp.changed() && !draft.trim().is_empty() {
                             typed = true;
                         }
@@ -2770,6 +2825,9 @@ const FOCUS_SCROLL: Duration = Duration::from_millis(1500);
 const FOCUS_MARK: Duration = Duration::from_secs(4);
 /// Behind a found message: not the brand tint, which my own messages already use.
 const FOUND_BG: Color32 = Color32::from_rgb(0xFF, 0xF4, 0xCE);
+
+/// The tallest the message being typed gets before it scrolls.
+const COMPOSE_MAX_H: f32 = 200.0;
 
 /// How long "X is typing" stays without a new typing message: Teams repeats it every few
 /// seconds while someone types.
@@ -3002,6 +3060,24 @@ pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, ch
         );
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The X that hides a chat from the list, shown over the time on a hovered row. True when
+/// clicked.
+fn hide_button(ui: &mut egui::Ui, row: &egui::Response, selected: bool) -> bool {
+    let area = egui::Rect::from_center_size(egui::pos2(row.rect.right() - 8.0 - 12.0 - 10.0, row.rect.top() + 16.0), Vec2::splat(22.0));
+    let resp = ui.interact(area, row.id.with("hide"), Sense::click());
+    if !(row.hovered() || resp.hovered()) {
+        return false;
+    }
+    let base = if selected { crate::unicorn::selected_row(ui.ctx()).unwrap_or(BG_SELECTED) } else { LIST_HOVER };
+    // Covers the time beneath it.
+    ui.painter().rect_filled(area.expand2(Vec2::new(10.0, 0.0)), CornerRadius::same(RADIUS), base);
+    if resp.hovered() {
+        ui.painter().circle_filled(area.center(), 11.0, BG_4);
+    }
+    crate::icons::paint(ui, egui::Rect::from_center_size(area.center(), Vec2::splat(14.0)), Icon::Dismiss, if resp.hovered() { FG_1 } else { FG_3 });
+    resp.on_hover_text("Hide this chat until someone writes in it").on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 pub fn paint_team_tile(p: &egui::Painter, rect: egui::Rect, team: &str) {
@@ -3696,4 +3772,73 @@ fn meeting_details(ui: &mut egui::Ui, chat: &Chat, info: &crate::api::MeetingInf
     }
     ui.add_space(4.0);
     ui.label(RichText::new("Who's in shows once you join. Click to open its chat.").font(theme::caption()).color(FG_3));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_chat_comes_back_with_a_new_message() {
+        let mut settings = crate::settings::Settings::default();
+        let mut chat = Chat {
+            id: "19:meeting_x@thread.v2".into(),
+            title: String::new(),
+            preview: String::new(),
+            last_time_ms: Some(100),
+            unread: false,
+            partner: None,
+            team: None,
+            team_id: None,
+            shown_in_teams: false,
+            meetup: None,
+        };
+        assert!(!settings.chat_hidden(&chat));
+        settings.hidden_chats.insert(chat.id.clone(), 100);
+        assert!(settings.chat_hidden(&chat));
+        chat.last_time_ms = Some(101);
+        assert!(!settings.chat_hidden(&chat), "someone wrote in it");
+    }
+
+    #[test]
+    fn the_x_on_a_chat_row_hides_it_without_opening_it() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let chat = Chat {
+            id: "19:meeting_x@thread.v2".into(),
+            title: "Meeting with someone".into(),
+            preview: String::new(),
+            last_time_ms: Some(1),
+            unread: false,
+            partner: None,
+            team: None,
+            team_id: None,
+            shown_in_teams: false,
+            meetup: None,
+        };
+        let mut media = crate::media_ui::Media::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(300.0, 200.0));
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut result = (false, false);
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let row = chat_row(ui, &mut media, &chat, false);
+                    let hidden = hide_button(ui, &row, false);
+                    result = (hidden, row.clicked());
+                });
+            });
+            result
+        };
+        // Where the X sits: over the time, at the row's right.
+        let x = egui::pos2(300.0 - 8.0 - 8.0 - 12.0 - 10.0, 8.0 + 16.0);
+        for _ in 0..3 {
+            frame(vec![egui::Event::PointerMoved(x)]);
+        }
+        let press = |pressed| egui::Event::PointerButton { pos: x, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(vec![press(true)]);
+        let (hidden, opened) = frame(vec![press(false)]);
+        assert!(hidden, "the X was clicked");
+        assert!(!opened, "the row wasn't opened");
+    }
 }
