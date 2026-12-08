@@ -67,6 +67,17 @@
   </content_rating>
 
   <releases>
+    <release version="0.3.2" date="2026-12-08T18:53:54Z">
+      <description>
+        <ul>
+          <li>The search in the title bar now also looks up people in your organization's directory. People you don't have a chat with yet appear under "People".</li>
+          <li>Search ignores case and accents and matches the start of each word in a name, so "roda" finds Roman Datle and "rd" finds him by his initials.</li>
+          <li>While the search box has focus, the arrow keys select a result and Enter opens it. Opening a result clears the search.</li>
+          <li>On Linux, when you drag files over the window, the chat they will be dropped on is outlined and the other chats fade. If the app can't tell where the drop will land, every chat gets a dashed outline as before. ### Fixes</li>
+          <li>The New chat search no longer keeps showing its spinner when you change the text back to something you already searched for.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-12-08T15:41:40Z">
       <description>
         <ul>
