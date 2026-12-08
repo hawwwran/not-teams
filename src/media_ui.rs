@@ -32,6 +32,16 @@ pub enum MediaAction {
     DeleteMessage { message_id: String },
     Open(FileRef),
     Download(FileRef),
+    /// Save a chat picture at full size to Downloads: (id, the chat copy's address).
+    SavePicture(String, String),
+    /// Open the folder holding this file.
+    ShowFolder(PathBuf),
+}
+
+/// A chat picture saved on this computer (to Downloads, or kept when it was opened).
+pub enum Saved {
+    Saving,
+    At(PathBuf),
 }
 
 /// What message drawing needs about pictures, and what it asks the app to do.
@@ -53,6 +63,8 @@ pub struct Media {
     /// Previews of pictures waiting to be sent, and those still to be made.
     pub thumbs: HashMap<PathBuf, Thumb>,
     pub wanted_thumbs: Vec<PathBuf>,
+    /// Chat pictures saved on this computer, by picture id.
+    pub saved: HashMap<String, Saved>,
 }
 
 /// Teams shows chat pictures at most this big in the conversation.
@@ -73,22 +85,59 @@ pub fn picture(ui: &mut egui::Ui, media: &mut Media, img: &ImageRef, max_w: f32)
             if resp.clicked() {
                 media.actions.push(MediaAction::View(img.id.clone(), img.url.clone()));
             }
+            let rect = resp.rect;
             resp.on_hover_text("Open the full-size picture in your picture viewer").on_hover_cursor(egui::CursorIcon::PointingHand);
+            save_button(ui, media, &img.id, rect, || MediaAction::SavePicture(img.id.clone(), img.url.clone()));
         }
         Shown::Unknown => media.wanted.push(img.clone()),
         Shown::Waiting => {}
     }
 }
 
-/// A picture sent as a file, shown above its card; a click opens the file.
-fn file_preview(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f32) {
+/// The button on a picture's corner while the pointer is over it: download it (`download`),
+/// or, once it's on this computer, open the folder it's in. `key` is the picture's entry in
+/// `Media::saved`.
+fn save_button(ui: &mut egui::Ui, media: &mut Media, key: &str, picture: egui::Rect, download: impl FnOnce() -> MediaAction) {
+    const SIZE: f32 = 28.0;
+    let saving = matches!(media.saved.get(key), Some(Saved::Saving));
+    if !saving && !ui.rect_contains_pointer(picture) {
+        return;
+    }
+    let rect = egui::Rect::from_min_size(picture.right_top() + egui::vec2(-SIZE - 6.0, 6.0), Vec2::splat(SIZE));
+    let resp = ui.interact(rect, ui.id().with(("save-picture", key)), Sense::click());
+    let shade = if resp.hovered() { 200 } else { 140 };
+    ui.painter().circle_filled(rect.center(), SIZE / 2.0, Color32::from_black_alpha(shade));
+    let icon_rect = egui::Rect::from_center_size(rect.center(), Vec2::splat(18.0));
+    match media.saved.get(key) {
+        Some(Saved::Saving) => {
+            egui::Spinner::new().size(14.0).color(Color32::WHITE).paint_at(ui, icon_rect);
+        }
+        Some(Saved::At(path)) => {
+            crate::icons::paint(ui, icon_rect, crate::icons::Icon::FolderOpen, Color32::WHITE);
+            if resp.on_hover_text("Open the folder it's saved in").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                media.actions.push(MediaAction::ShowFolder(path.clone()));
+            }
+        }
+        None => {
+            crate::icons::paint(ui, icon_rect, crate::icons::Icon::Download, Color32::WHITE);
+            if resp.on_hover_text("Save to your Downloads folder").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                media.actions.push(download());
+            }
+        }
+    }
+}
+
+/// A picture sent as a file, shown as chat pictures are; a click opens the file.
+fn file_picture(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f32) {
     let id = file.preview_id();
     match cached_picture(ui, media, &id, (0.0, 0.0), max_w) {
         Shown::Picture(resp) => {
             if resp.clicked() {
                 media.actions.push(MediaAction::Open(file.clone()));
             }
-            resp.on_hover_text("Open with the app for this file type").on_hover_cursor(egui::CursorIcon::PointingHand);
+            let rect = resp.rect;
+            resp.on_hover_text(format!("{}\nOpen it in your picture viewer", file.name)).on_hover_cursor(egui::CursorIcon::PointingHand);
+            save_button(ui, media, &id, rect, || MediaAction::Download(file.clone()));
         }
         Shown::Unknown => media.wanted_previews.push((id, file.open_url.clone())),
         Shown::Waiting => {}
@@ -192,6 +241,12 @@ fn link_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 }
 
 pub fn file_card(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f32) {
+    // A picture looks like the pictures pasted into messages, unless its preview can't be had.
+    let no_preview = matches!(media.images.get(&file.preview_id()), Some(ImgState::Failed(_)));
+    if file.is_picture() && !file.open_url.is_empty() && !no_preview {
+        file_picture(ui, media, file, max_w);
+        return;
+    }
     Frame::new()
         .fill(BG_1)
         .stroke(Stroke::new(1.0_f32, STROKE_2))
@@ -199,10 +254,6 @@ pub fn file_card(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f3
         .inner_margin(Margin::symmetric(12, 10))
         .show(ui, |ui| {
             ui.set_max_width(max_w.min(380.0));
-            if file.is_picture() {
-                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| file_preview(ui, media, file, max_w.min(380.0) - 24.0));
-                ui.add_space(8.0);
-            }
             // Explicit left-to-right: inside my own (right-aligned) messages the parent layout
             // would otherwise mirror the card.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {

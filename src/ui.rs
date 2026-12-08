@@ -63,6 +63,11 @@ pub struct TeamsApp {
     /// A short note at the bottom of the chat, e.g. where a download was saved.
     notice: Option<(String, Option<std::path::PathBuf>)>,
     conversation_rect: Option<egui::Rect>,
+    /// Where the chat list showed each chat this frame, for files dropped on one.
+    chat_rows: Vec<(String, egui::Rect)>,
+    /// Files just dropped, waiting for the pointer's position to say where they landed, and
+    /// when they were dropped.
+    unplaced_drop: Option<(Vec<std::path::PathBuf>, f64)>,
     /// How tall the compose box was when last drawn, in the chat view and beside a call: the
     /// message list leaves that much room, so the box grows upward ("is typing", more lines)
     /// rather than out of the window.
@@ -273,6 +278,8 @@ impl TeamsApp {
             pending: HashMap::new(),
             notice: None,
             conversation_rect: None,
+            chat_rows: Vec::new(),
+            unplaced_drop: None,
             compose_heights: Default::default(),
             settings: crate::settings_ui::SettingsUi::new(settings, activity),
             call: Default::default(),
@@ -528,11 +535,28 @@ impl TeamsApp {
                     self.call.ring(*ring)
                 }
                 Event::RingStopped(id) => self.call.ring_stopped(&id),
-                Event::PictureOpened => {
+                Event::PictureOpened { id, path } => {
                     if self.notice.as_ref().is_some_and(|(t, _)| t.starts_with("Opening the full-size picture")) {
                         self.notice = None;
                     }
+                    // A copy saved to Downloads stays the one its folder button shows.
+                    if !matches!(self.media.saved.get(&id), Some(crate::media_ui::Saved::At(_))) {
+                        self.media.saved.insert(id, crate::media_ui::Saved::At(path));
+                    }
                 }
+                Event::PictureSaved { id, result } => match result {
+                    Ok(path) => {
+                        self.notice = Some((format!("Saved the picture to {}", path.display()), Some(path.clone())));
+                        self.media.saved.insert(id, crate::media_ui::Saved::At(path));
+                    }
+                    Err(e) => {
+                        // Opened meanwhile, it's still on this computer.
+                        if matches!(self.media.saved.get(&id), Some(crate::media_ui::Saved::Saving)) {
+                            self.media.saved.remove(&id);
+                        }
+                        self.notice = Some((format!("Couldn't save the picture: {e}"), None));
+                    }
+                },
                 Event::MeetingInfo { thread_id, info } => {
                     self.meeting_info.insert(thread_id, info);
                 }
@@ -601,7 +625,21 @@ impl TeamsApp {
                         }
                     }
                 }
-                Event::Downloaded { name, opened, result } => {
+                Event::Downloaded { id, name, opened, result } => {
+                    use crate::media_ui::Saved;
+                    match &result {
+                        // A copy in Downloads stays the one a picture's folder button shows.
+                        Ok(path) if !opened || !matches!(self.media.saved.get(&id), Some(Saved::At(_))) => {
+                            self.media.saved.insert(id, Saved::At(path.clone()));
+                        }
+                        Ok(_) => {}
+                        Err(_) if !opened => {
+                            if matches!(self.media.saved.get(&id), Some(Saved::Saving)) {
+                                self.media.saved.remove(&id);
+                            }
+                        }
+                        Err(_) => {}
+                    }
                     self.notice = match (result, opened) {
                         (Ok(_), true) => None,
                         (Ok(path), false) => Some((format!("Saved {name} to {}", path.display()), Some(path))),
@@ -979,7 +1017,7 @@ impl TeamsApp {
                 self.send(Command::FetchPicture { mri });
             }
         }
-        use crate::media_ui::{ImgState, MediaAction};
+        use crate::media_ui::{ImgState, MediaAction, Saved};
         for img in std::mem::take(&mut self.media.wanted) {
             if !self.media.images.contains_key(&img.id) {
                 self.media.images.insert(img.id.clone(), ImgState::Loading);
@@ -1039,8 +1077,18 @@ impl TeamsApp {
                     self.send(Command::Download { file: f, open: true });
                 }
                 MediaAction::Download(f) => {
+                    self.media.saved.insert(f.preview_id(), crate::media_ui::Saved::Saving);
                     self.notice = Some((format!("Downloading {}…", f.name), None));
                     self.send(Command::Download { file: f, open: false });
+                }
+                MediaAction::SavePicture(id, url) => {
+                    self.media.saved.insert(id.clone(), Saved::Saving);
+                    self.send(Command::SaveFullSize { id, url });
+                }
+                MediaAction::ShowFolder(path) => {
+                    if let Err(e) = crate::worker::show_in_folder(&path) {
+                        self.notice = Some((e, None));
+                    }
                 }
             }
         }
@@ -1083,15 +1131,37 @@ impl TeamsApp {
         }
     }
 
-    /// Files dropped on the window join the open chat's attachments; while files hover, the
-    /// conversation shows where they'll go.
+    /// Files dropped on a chat in the list open it and join its attachments; dropped anywhere
+    /// else, they join the open chat's. While files hover, the conversation shows where they'll
+    /// go.
     fn file_drops(&mut self, ctx: &egui::Context) {
-        let Some(chat_id) = self.selected.clone() else { return };
-        let dropped: Vec<std::path::PathBuf> =
-            ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let (dropped, now) = ctx.input(|i| (i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>(), i.time));
+        // Only rows drawn this frame count: other views leave the chat list undrawn.
+        let rows = std::mem::take(&mut self.chat_rows);
         if !dropped.is_empty() {
-            self.pending.entry(chat_id.clone()).or_default().extend(dropped);
+            match &mut self.unplaced_drop {
+                Some((files, _)) => files.extend(dropped),
+                None => self.unplaced_drop = Some((dropped, now)),
+            }
         }
+        if let Some((_, since)) = &self.unplaced_drop {
+            // The desktop tells where the pointer is only once it moves after the drop.
+            let moved = ctx.input(|i| i.events.iter().rev().find_map(|e| if let egui::Event::PointerMoved(p) = e { Some(*p) } else { None }));
+            let on_chat = moved.and_then(|at| rows.iter().find(|(_, r)| r.contains(at)).map(|(id, _)| id.clone()));
+            if moved.is_some() || now - since >= DROP_PLACE_WAIT {
+                let files = self.unplaced_drop.take().map(|(f, _)| f).unwrap_or_default();
+                if let Some(id) = &on_chat {
+                    self.open_from_list(id);
+                    self.focus_compose = true;
+                }
+                if let Some(chat_id) = self.selected.clone() {
+                    self.pending.entry(chat_id).or_default().extend(files);
+                }
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+        }
+        let Some(chat_id) = self.selected.clone() else { return };
         let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
         if let (true, Some(rect)) = (hovering, self.conversation_rect) {
             let title = self
@@ -1111,7 +1181,7 @@ impl TeamsApp {
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
-                format!("Drop files to send to {title}"),
+                if rows.is_empty() { format!("Drop files to send to {title}") } else { format!("Drop files to send to {title}, or on a chat in the list") },
                 theme::strong(18.0),
                 BRAND_PRESSED_TEXT,
             );
@@ -1397,9 +1467,7 @@ impl TeamsApp {
                                                                 )
                                                                 .clicked()
                                                             {
-                                                                ui.ctx().copy_text(
-                                                                    c.user_code.clone(),
-                                                                );
+                                                                crate::clipboard::copy_text(ui.ctx(), &c.user_code);
                                                             }
                                                         },
                                                     );
@@ -1724,6 +1792,10 @@ impl TeamsApp {
                 // Where the logo ends, the search box sits and the buttons on the right begin,
                 // for unicorn mode's friends.
                 let (logo_right, search, tools_left) = ui.horizontal_centered(|ui| {
+                    if own_chrome && crate::chrome::ON_LEFT {
+                        crate::chrome::buttons(ui);
+                        ui.add_space(10.0);
+                    }
                     logo(ui);
                     let logo_right = ui.min_rect().right();
                     let search_w = (ui.available_width() - 120.0).clamp(160.0, 680.0);
@@ -1777,7 +1849,7 @@ impl TeamsApp {
                         .response
                         .rect;
                     let tools_left = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if own_chrome {
+                        if own_chrome && !crate::chrome::ON_LEFT {
                             crate::chrome::buttons(ui);
                             ui.add_space(10.0);
                         }
@@ -2024,6 +2096,7 @@ impl TeamsApp {
 
     fn chat_list(&mut self, ctx: &egui::Context) {
         let mut clicked: Option<String> = None;
+        let mut rows: Vec<(String, egui::Rect)> = Vec::new();
         // A chat whose X was clicked: (id, its newest message's time).
         let mut hide: Option<(String, i64)> = None;
         let mut open_config: Option<crate::channel_config::Page> = None;
@@ -2135,7 +2208,9 @@ impl TeamsApp {
                         // My own chat (notes) stays on top, whatever the search or filter.
                         if let Some(own) = self.chats.iter().find(|c| c.id == crate::api::SELF_CHAT_ID).cloned() {
                             let selected = self.selected.as_deref() == Some(own.id.as_str());
-                            if chat_row(ui, &mut self.media, &own, selected).clicked() {
+                            let row = chat_row(ui, &mut self.media, &own, selected);
+                            rows.push((own.id.clone(), ui.clip_rect().intersect(row.rect)));
+                            if row.clicked() {
                                 clicked = Some(own.id.clone());
                             }
                             pinned_separator(ui);
@@ -2161,6 +2236,7 @@ impl TeamsApp {
                             for chat in &chats[..count] {
                                 let selected = self.selected.as_deref() == Some(chat.id.as_str());
                                 let row = chat_row(ui, &mut self.media, chat, selected);
+                                rows.push((chat.id.clone(), ui.clip_rect().intersect(row.rect)));
                                 if hide_button(ui, &row, selected) {
                                     hide = Some((chat.id.clone(), chat.last_time_ms.unwrap_or(0)));
                                 } else if row.clicked() {
@@ -2229,7 +2305,9 @@ impl TeamsApp {
                                     });
                                 }
                                 let selected = self.selected.as_deref() == Some(chat.id.as_str());
-                                if chat_row(ui, &mut self.media, chat, selected).clicked() {
+                                let row = chat_row(ui, &mut self.media, chat, selected);
+                                rows.push((chat.id.clone(), ui.clip_rect().intersect(row.rect)));
+                                if row.clicked() {
                                     clicked = Some(chat.id.clone());
                                 }
                             }
@@ -2247,19 +2325,25 @@ impl TeamsApp {
             self.settings.settings.hidden_chats.insert(id, newest);
             let _ = self.settings.settings.save();
         }
+        self.chat_rows = rows;
         if let Some(id) = clicked {
-            // Opening a hidden chat (found by searching) brings it back.
-            if self.settings.settings.hidden_chats.remove(&id).is_some() {
-                let _ = self.settings.settings.save();
-            }
-            self.new_chat = None;
-            self.channel_config = None;
-            self.select(&id);
+            self.open_from_list(&id);
         }
         if open_config.is_some() {
             self.new_chat = None;
             self.channel_config = open_config;
         }
+    }
+
+    /// Opens a chat picked in the list (clicked, or files dropped on it).
+    fn open_from_list(&mut self, id: &str) {
+        // Opening a hidden chat (found by searching) brings it back.
+        if self.settings.settings.hidden_chats.remove(id).is_some() {
+            let _ = self.settings.settings.save();
+        }
+        self.new_chat = None;
+        self.channel_config = None;
+        self.select(id);
     }
 
     fn conversation(&mut self, ctx: &egui::Context) {
@@ -2828,6 +2912,9 @@ const FOUND_BG: Color32 = Color32::from_rgb(0xFF, 0xF4, 0xCE);
 
 /// The tallest the message being typed gets before it scrolls.
 const COMPOSE_MAX_H: f32 = 200.0;
+/// How long dropped files wait for the pointer to say whether they landed on a chat in the
+/// list, in seconds; without word by then they join the open chat.
+const DROP_PLACE_WAIT: f64 = 0.6;
 
 /// How long "X is typing" stays without a new typing message: Teams repeats it every few
 /// seconds while someone types.
@@ -2855,7 +2942,7 @@ fn send_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
 }
 
 fn ui_open_and_copy(ctx: &egui::Context, code: &DeviceCode) {
-    ctx.copy_text(code.user_code.clone());
+    crate::clipboard::copy_text(ctx, &code.user_code);
     let _ = open::that_detached(&code.verification_uri);
 }
 

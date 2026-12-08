@@ -559,6 +559,14 @@ fn urlencode_path(s: &str) -> String {
     out
 }
 
+/// Writes `bytes` to `folder` as `name`, or "name (1).ext" when that's taken.
+pub fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(folder).map_err(|e| format!("Couldn't save it: {e}"))?;
+    let path = free_path(folder, name);
+    std::fs::write(&path, bytes).map_err(|e| format!("Couldn't save it: {e}"))?;
+    Ok(path)
+}
+
 fn free_path(folder: &Path, name: &str) -> PathBuf {
     let first = folder.join(name);
     if !first.exists() {

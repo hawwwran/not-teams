@@ -57,14 +57,19 @@ enum Control {
     Close,
 }
 
-/// Close, maximise and minimise, for a right-to-left layout at the bar's right end: round
-/// pastel buttons with their sign in a darker shade of the same colour.
+/// Where the window buttons go, as the desktop has them: at the left end of the bar on macOS
+/// (close, minimise, maximise), at the right end elsewhere (minimise, maximise, close).
+pub const ON_LEFT: bool = cfg!(target_os = "macos");
+
+/// The window buttons, for a left-to-right layout at the bar's left end when `ON_LEFT`, else
+/// a right-to-left one at its right end: round pastel buttons with their sign in a darker
+/// shade of the same colour.
 pub fn buttons(ui: &mut egui::Ui) {
-    let controls = [
-        (Control::Close, Color32::from_rgb(255, 160, 175), Color32::from_rgb(190, 40, 80), "Close"),
-        (Control::Maximise, Color32::from_rgb(170, 235, 185), Color32::from_rgb(30, 130, 70), if maximized(ui.ctx()) { "Restore" } else { "Maximise" }),
-        (Control::Minimise, Color32::from_rgb(255, 225, 140), Color32::from_rgb(170, 110, 0), "Minimise"),
-    ];
+    let close = (Control::Close, Color32::from_rgb(255, 160, 175), Color32::from_rgb(190, 40, 80), "Close");
+    let maximise = (Control::Maximise, Color32::from_rgb(170, 235, 185), Color32::from_rgb(30, 130, 70), if maximized(ui.ctx()) { "Restore" } else { "Maximise" });
+    let minimise = (Control::Minimise, Color32::from_rgb(255, 225, 140), Color32::from_rgb(170, 110, 0), "Minimise");
+    // Both orders start at the bar's end: close is outermost.
+    let controls = if ON_LEFT { [close, minimise, maximise] } else { [close, maximise, minimise] };
     for (control, fill, sign, tip) in controls {
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
         let c = rect.center();
@@ -161,13 +166,18 @@ pub fn resize_edges(ctx: &egui::Context) {
     }
 }
 
-/// The window buttons floating at the top right, for screens without the top bar to hold
+/// The window buttons floating at the top corner, for screens without the top bar to hold
 /// them (sign-in, a shared screen filling the window).
 pub fn floating_buttons(ctx: &egui::Context) {
-    let corner = ctx.content_rect().right_top() + Vec2::new(-8.0, 8.0);
-    egui::Area::new(egui::Id::new("window-buttons")).order(egui::Order::Foreground).pivot(egui::Align2::RIGHT_TOP).fixed_pos(corner).show(ctx, |ui| {
+    let window = ctx.content_rect();
+    let (corner, pivot, layout) = if ON_LEFT {
+        (window.left_top() + Vec2::new(8.0, 8.0), egui::Align2::LEFT_TOP, egui::Layout::left_to_right(egui::Align::Center))
+    } else {
+        (window.right_top() + Vec2::new(-8.0, 8.0), egui::Align2::RIGHT_TOP, egui::Layout::right_to_left(egui::Align::Center))
+    };
+    egui::Area::new(egui::Id::new("window-buttons")).order(egui::Order::Foreground).pivot(pivot).fixed_pos(corner).show(ctx, |ui| {
         egui::Frame::new().fill(Color32::from_white_alpha(200)).corner_radius(16).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+            ui.with_layout(layout, buttons);
         });
     });
 }

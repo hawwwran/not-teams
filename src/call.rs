@@ -387,8 +387,15 @@ fn call(
     let (mic_tx, mic_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
 
     // Outgoing calls offer Opus, which the media processor takes; incoming calls get its
-    // desktop-client offer, where G.711 is the codec we can share.
-    let codec = if setup.incoming.is_some() { Codec::Pcmu } else { Codec::Opus };
+    // desktop-client offer, where G.711 is the codec we can share. A call from another
+    // NotTeams brings its own offer with Opus only.
+    let codec = match &setup.incoming {
+        None => Codec::Opus,
+        Some(notice) => match notice["callNotification"]["mediaContent"]["blob"].as_str() {
+            Some(offer) if direct_offer_in(notice) && !crate::sdp_ngc::offers_pcmu(offer) => Codec::Opus,
+            _ => Codec::Pcmu,
+        },
+    };
     // A person's direct call brings their own offer, which soon renegotiates to add camera,
     // data and screen-share sections: answering those needs the video codec and the share
     // section, as an outgoing call has them.

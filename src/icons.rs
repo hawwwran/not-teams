@@ -55,6 +55,8 @@ pub enum Icon {
     Description,
     Edit,
     Delete,
+    Download,
+    FolderOpen,
 }
 
 impl Icon {
@@ -106,6 +108,8 @@ impl Icon {
             Icon::Description => include_bytes!("../assets/icons/text_description.svg"),
             Icon::Edit => include_bytes!("../assets/icons/edit.svg"),
             Icon::Delete => include_bytes!("../assets/icons/delete.svg"),
+            Icon::Download => include_bytes!("../assets/icons/arrow_download.svg"),
+            Icon::FolderOpen => include_bytes!("../assets/icons/folder_open.svg"),
         }
     }
 }

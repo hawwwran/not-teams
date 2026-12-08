@@ -25,6 +25,8 @@ pub enum Command {
     FetchFilePreview { id: String, url: String },
     /// Download a chat picture at full size and open it in the system's viewer.
     OpenFullSize { id: String, url: String },
+    /// Save a chat picture at full size to the Downloads folder.
+    SaveFullSize { id: String, url: String },
     React { chat_id: String, message_id: String, key: String, add: bool },
     FetchPicture { mri: String },
     SearchPeople { query: String },
@@ -115,6 +117,7 @@ impl Command {
             Command::ReportActivity { .. } => "ReportActivity",
             Command::Shutdown(..) => "Shutdown",
             Command::Download { .. } => "Download",
+            Command::SaveFullSize { .. } => "SaveFullSize",
             Command::StartCall { .. } => "StartCall",
             Command::AnswerCall(..) => "AnswerCall",
             Command::JoinMeeting { .. } => "JoinMeeting",
@@ -251,7 +254,8 @@ pub enum Event {
     People { query: String, result: Result<Vec<crate::people::Person>, String> },
     Activity(Result<Vec<crate::feed::Activity>, String>),
     ChatOpened { person: crate::people::Person, result: Result<String, String> },
-    Downloaded { name: String, opened: bool, result: Result<PathBuf, String> },
+    /// `id`: the file's preview id (`FileRef::preview_id`), which a picture's button goes by.
+    Downloaded { id: String, name: String, opened: bool, result: Result<PathBuf, String> },
     /// A call began; its microphone and speaker levels can be read from here.
     /// `video`: the call's pictures, when it negotiated video.
     /// `commands` reach the call itself, not through this worker, which can be busy with a
@@ -270,8 +274,10 @@ pub enum Event {
     NewMessages(Vec<NewMessage>),
     /// That call (by id) stopped ringing here.
     RingStopped(String),
-    /// A full-size picture was opened in the viewer.
-    PictureOpened,
+    /// A full-size picture was opened in the viewer; `path` is where it was kept.
+    PictureOpened { id: String, path: PathBuf },
+    /// A full-size picture was saved to the Downloads folder.
+    PictureSaved { id: String, result: Result<PathBuf, String> },
     /// About a meeting going on.
     MeetingInfo { thread_id: String, info: crate::api::MeetingInfo },
     /// Messages found by a search (`from` is where this page starts).
@@ -467,7 +473,7 @@ pub fn open_folder(kind: &str) -> PathBuf {
 
 /// Downloads a picture at full size (kept in the pictures folder, so a second click opens it at
 /// once) and opens it in the system's viewer.
-fn open_full_size(http: &reqwest::blocking::Client, token: &str, id: &str, url: &str) -> Result<(), String> {
+fn open_full_size(http: &reqwest::blocking::Client, token: &str, id: &str, url: &str) -> Result<PathBuf, String> {
     let name: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let name: String = if name.len() > 160 { name[name.len() - 160..].to_string() } else { name };
     let folder = open_folder("pictures");
@@ -478,14 +484,34 @@ fn open_full_size(http: &reqwest::blocking::Client, token: &str, id: &str, url: 
     let path = match existing {
         Some(p) => p,
         None => {
-            let source = attachments::full_size_url(url).unwrap_or_else(|| url.to_string());
-            let bytes = attachments::fetch_image_with(http, token, &source)?;
+            let bytes = full_size_bytes(http, token, url)?;
             let path = folder.join(format!("{name}-full.{}", crate::media_ui::picture_extension(&bytes)));
             std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't save the picture: {e}"))?;
             path
         }
     };
-    open_locally(&path)
+    open_locally(&path).map(|()| path)
+}
+
+fn full_size_bytes(http: &reqwest::blocking::Client, token: &str, url: &str) -> Result<Vec<u8>, String> {
+    let source = attachments::full_size_url(url).unwrap_or_else(|| url.to_string());
+    attachments::fetch_image_with(http, token, &source)
+}
+
+/// Saves a picture at full size to the Downloads folder, named for when it was saved.
+fn save_full_size(http: &reqwest::blocking::Client, token: &str, url: &str) -> Result<PathBuf, String> {
+    let bytes = full_size_bytes(http, token, url)?;
+    let name = format!(
+        "Picture {}.{}",
+        chrono::Local::now().format("%Y-%m-%d %H.%M.%S"),
+        crate::media_ui::picture_extension(&bytes)
+    );
+    attachments::write_new(&download_folder(), &name, &bytes)
+}
+
+/// Opens the folder holding `path` in the file manager.
+pub fn show_in_folder(path: &std::path::Path) -> Result<(), String> {
+    open::that_detached(path.parent().unwrap_or(path)).map_err(|e| format!("Couldn't open the folder: {e}"))
 }
 
 /// Opens a file with the app the system uses for its type.
@@ -1162,13 +1188,28 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                             // A full photo is megabytes: downloaded beside the worker, not in its way.
                             thread::spawn(move || {
                                 let _ = events.send(match open_full_size(&http, &token, &id, &url) {
-                                    Ok(()) => Event::PictureOpened,
+                                    Ok(path) => Event::PictureOpened { id, path },
                                     Err(e) => Event::Error(e),
                                 });
                                 ctx.request_repaint();
                             });
                         }
                         Err(e) => emit(Event::Error(e)),
+                    }
+                }
+            }
+            Ok(Command::SaveFullSize { id, url }) => {
+                if let Some(t) = teams.as_mut() {
+                    match t.skype_token() {
+                        Ok(token) => {
+                            let (http, events, ctx) = (http.clone(), events.clone(), ctx.clone());
+                            thread::spawn(move || {
+                                let result = save_full_size(&http, &token, &url);
+                                let _ = events.send(Event::PictureSaved { id, result });
+                                ctx.request_repaint();
+                            });
+                        }
+                        Err(e) => emit(Event::PictureSaved { id, result: Err(e) }),
                     }
                 }
             }
@@ -1186,11 +1227,11 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                                 } else {
                                     attachments::download_with(&http, &token, &file, &download_folder(), false)
                                 };
-                                let _ = events.send(Event::Downloaded { name: file.name, opened: open, result });
+                                let _ = events.send(Event::Downloaded { id: file.preview_id(), name: file.name, opened: open, result });
                                 ctx.request_repaint();
                             });
                         }
-                        Err(e) => emit(Event::Downloaded { name: file.name, opened: open, result: Err(e) }),
+                        Err(e) => emit(Event::Downloaded { id: file.preview_id(), name: file.name, opened: open, result: Err(e) }),
                     }
                 }
             }

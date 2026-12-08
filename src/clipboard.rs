@@ -1,4 +1,4 @@
-//! Pasting pictures and files into the message box.
+//! Pasting pictures and files into the message box, and copying text.
 //!
 //! egui only pastes text: when the clipboard holds a picture, Ctrl+V reaches the app as
 //! nothing at all (egui-winit swallows the shortcut when there's no text). So we notice
@@ -8,6 +8,23 @@
 //! attachments before the text box can paste them as text.
 
 use std::path::PathBuf;
+
+/// Puts `text` on the clipboard. On macOS egui's copy didn't reach the clipboard (the
+/// sign-in code), so the system's own `pbcopy` gets it too.
+pub fn copy_text(ctx: &eframe::egui::Context, text: &str) {
+    ctx.copy_text(text.to_string());
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        let child = std::process::Command::new("pbcopy").stdin(std::process::Stdio::piped()).spawn();
+        if let Ok(mut child) = child {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
+        }
+    }
+}
 
 #[cfg(target_os = "linux")]
 use x11_dl::xlib;

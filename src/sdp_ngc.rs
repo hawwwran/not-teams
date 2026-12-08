@@ -331,6 +331,24 @@ pub fn offer_from_mp(sdp: &str) -> OfferConversion {
     offer_to_std(sdp, false)
 }
 
+/// Whether an offer's audio section has G.711 µ-law (static payload type 0, or named in an
+/// rtpmap). Teams clients offer it; another NotTeams offers only Opus.
+pub fn offers_pcmu(sdp: &str) -> bool {
+    let mut in_audio = false;
+    for line in sdp.lines() {
+        let line = line.trim_end();
+        if let Some(rest) = line.strip_prefix("m=") {
+            in_audio = rest.starts_with("audio ");
+            if in_audio && rest.split_whitespace().skip(3).any(|pt| pt == "0") {
+                return true;
+            }
+        } else if in_audio && line.starts_with("a=rtpmap:") && line.to_ascii_uppercase().contains(" PCMU/8000") {
+            return true;
+        }
+    }
+    false
+}
+
 /// An offer from the other side of a one-to-one call (renegotiation: the other person turned
 /// video on...) → standard SDP: its audio and video sections kept, Teams-only ones declined.
 pub fn peer_offer(sdp: &str) -> OfferConversion {
@@ -801,6 +819,16 @@ pub fn reoffer_answer(ngc_answer: &str, offered: &Layout, std_offer: &str) -> St
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn g711_is_found_in_teams_offers_but_not_in_ours() {
+        let teams = "v=0\r\nm=audio 3480 RTP/SAVP 109 108 104 102 9 111 18 0 8 103 97 13\r\na=rtpmap:111 opus/48000/2\r\n";
+        let ours = "v=0\r\nm=audio 52581 RTP/SAVP 111\r\na=rtpmap:111 opus/48000/2\r\nm=video 52581 RTP/SAVP 107 0\r\n";
+        let named = "m=audio 9 UDP/TLS/RTP/SAVPF 111 96\r\na=rtpmap:96 PCMU/8000\r\n";
+        assert!(super::offers_pcmu(teams));
+        assert!(!super::offers_pcmu(ours), "a 0 on the video line isn't G.711");
+        assert!(super::offers_pcmu(named));
+    }
+
     use super::*;
 
     #[test]
