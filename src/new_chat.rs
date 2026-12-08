@@ -100,12 +100,15 @@ impl NewChat {
 
             let q = self.query.trim().to_string();
             if let Some(t) = self.edited {
-                if t.elapsed() >= DEBOUNCE && q.chars().count() >= 2 && q != self.searched {
-                    self.edited = None;
-                    self.searching = true;
-                    outcome = Outcome::Search(q.clone());
-                } else {
+                if t.elapsed() < DEBOUNCE {
                     ui.ctx().request_repaint_after(Duration::from_millis(60));
+                } else {
+                    self.edited = None;
+                    // Back to what was already answered: a search still out is for other text.
+                    self.searching = q.chars().count() >= 2 && q != self.searched;
+                    if self.searching {
+                        outcome = Outcome::Search(q.clone());
+                    }
                 }
             }
 
@@ -144,7 +147,52 @@ impl NewChat {
     }
 }
 
-fn person_row(ui: &mut egui::Ui, media: &mut Media, p: &Person) -> egui::Response {
+/// The people the title bar's search finds in the directory, shown under the chats it
+/// filters, for people I have no chat with yet.
+#[derive(Default)]
+pub struct DirectorySearch {
+    /// The search text as last seen, when it last changed, and the query the results are for.
+    typed: String,
+    edited: Option<Instant>,
+    searched: String,
+    pub found: Vec<Person>,
+    pub searching: bool,
+}
+
+impl DirectorySearch {
+    /// Call each frame with the search text: gives the query to send once typing pauses.
+    pub fn tick(&mut self, ctx: &egui::Context, text: &str) -> Option<String> {
+        let q = text.trim();
+        if q != self.typed {
+            self.typed = q.to_string();
+            self.edited = Some(Instant::now());
+            if q.chars().count() < 2 {
+                *self = DirectorySearch::default();
+                return None;
+            }
+        }
+        let edited = self.edited?;
+        if edited.elapsed() < DEBOUNCE {
+            ctx.request_repaint_after(Duration::from_millis(60));
+            return None;
+        }
+        self.edited = None;
+        // Back to what was already answered: a search still out is for other text.
+        self.searching = q != self.searched;
+        self.searching.then(|| q.to_string())
+    }
+
+    pub fn got_results(&mut self, query: &str, result: &Result<Vec<Person>, String>) {
+        if query != self.typed {
+            return; // an answer to something already retyped
+        }
+        self.searching = false;
+        self.searched = query.to_string();
+        self.found = result.clone().unwrap_or_default();
+    }
+}
+
+pub fn person_row(ui: &mut egui::Ui, media: &mut Media, p: &Person) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), BG_4);

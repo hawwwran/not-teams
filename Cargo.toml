@@ -35,6 +35,8 @@ notify-rust = { version = "4", default-features = false, features = ["z"] }
 tract-onnx = "0.21"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"] }
 tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+# Already in the build through another crate; used to fold accents in searches.
+unicode-normalization = "=0.1.26"
 webrtc = "0.21"
 
 # Linux only: the tray (StatusNotifierItem over D-Bus), the desktop portal for screen sharing,

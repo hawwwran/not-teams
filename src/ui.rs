@@ -63,6 +63,15 @@ pub struct TeamsApp {
     /// A short note at the bottom of the chat, e.g. where a download was saved.
     notice: Option<(String, Option<std::path::PathBuf>)>,
     conversation_rect: Option<egui::Rect>,
+    /// People the title bar's search finds beyond my chats.
+    directory: crate::new_chat::DirectorySearch,
+    /// The search result picked with the arrow keys (chats, then people, then channels, as
+    /// listed), whether it just moved (the list scrolls to it), and whether Enter opens it.
+    search_pick: Option<String>,
+    search_pick_moved: bool,
+    /// The search's results as last listed (`SearchHit::key`), for moving the pick.
+    search_hits: Vec<String>,
+    open_search_pick: bool,
     /// Where the chat list showed each chat this frame, for files dropped on one.
     chat_rows: Vec<(String, egui::Rect)>,
     /// Files just dropped, waiting for the pointer's position to say where they landed, and
@@ -94,6 +103,12 @@ pub struct TeamsApp {
     tray: Option<crate::tray::TrayHandle>,
     owns_instance: bool,
     paste_key: crate::clipboard::PasteKey,
+    /// Where the pointer is while files are dragged over the window.
+    screen_pointer: crate::pointer::ScreenPointer,
+    /// The X server's pointer position when the drag came over the window, and whether it has
+    /// moved since. Dragged from a Wayland app, XWayland keeps the position from before the
+    /// drag, so only a position that moves is the drag's.
+    drag_pointer: Option<(egui::Pos2, bool)>,
     new_chat: Option<crate::new_chat::NewChat>,
     chats_expanded: bool,
     /// The unread button: list only chats and channels with unread messages.
@@ -220,6 +235,8 @@ impl TeamsApp {
             tray,
             owns_instance,
             paste_key: crate::clipboard::PasteKey::new(),
+            screen_pointer: crate::pointer::ScreenPointer::new(),
+            drag_pointer: None,
             new_chat: None,
             chats_expanded: false,
             unread_only: false,
@@ -278,6 +295,11 @@ impl TeamsApp {
             pending: HashMap::new(),
             notice: None,
             conversation_rect: None,
+            directory: Default::default(),
+            search_pick: None,
+            search_pick_moved: false,
+            search_hits: Vec::new(),
+            open_search_pick: false,
             chat_rows: Vec::new(),
             unplaced_drop: None,
             compose_heights: Default::default(),
@@ -467,6 +489,7 @@ impl TeamsApp {
                     }
                 }
                 Event::People { query, result } => {
+                    self.directory.got_results(&query, &result);
                     if let Some(nc) = self.new_chat.as_mut() {
                         nc.got_results(&query, result);
                     }
@@ -493,12 +516,13 @@ impl TeamsApp {
                         self.select(&id);
                         self.focus_compose = true;
                     }
-                    Err(e) => {
-                        if let Some(nc) = self.new_chat.as_mut() {
+                    Err(e) => match self.new_chat.as_mut() {
+                        Some(nc) => {
                             nc.opening = false;
                             nc.error = Some(e);
                         }
-                    }
+                        None => self.error = Some(e),
+                    },
                 },
                 Event::Image { id, result } => {
                     let state = match result {
@@ -1135,9 +1159,26 @@ impl TeamsApp {
     /// else, they join the open chat's. While files hover, the conversation shows where they'll
     /// go.
     fn file_drops(&mut self, ctx: &egui::Context) {
-        let (dropped, now) = ctx.input(|i| (i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>(), i.time));
+        let (dropped, now, hovering) = ctx.input(|i| {
+            (i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>(), i.time, !i.raw.hovered_files.is_empty())
+        });
         // Only rows drawn this frame count: other views leave the chat list undrawn.
         let rows = std::mem::take(&mut self.chat_rows);
+        // winit doesn't say where dragged files are; the X server does, where there is one.
+        let busy = hovering || !dropped.is_empty() || self.unplaced_drop.is_some();
+        let pointer = if busy { self.pointer_in_window(ctx) } else { None };
+        let pointer = match (pointer, &mut self.drag_pointer) {
+            (Some(at), Some((first, live))) => {
+                *live |= at != *first;
+                live.then_some(at)
+            }
+            (Some(at), slot @ None) => {
+                *slot = Some((at, false));
+                None
+            }
+            (None, _) => None,
+        };
+        let row_at = |at: egui::Pos2| rows.iter().find(|(_, r)| r.contains(at)).map(|(id, _)| id.clone());
         if !dropped.is_empty() {
             match &mut self.unplaced_drop {
                 Some((files, _)) => files.extend(dropped),
@@ -1145,47 +1186,84 @@ impl TeamsApp {
             }
         }
         if let Some((_, since)) = &self.unplaced_drop {
-            // The desktop tells where the pointer is only once it moves after the drop.
+            // Without the X server, the pointer's place is known once it moves after the drop.
             let moved = ctx.input(|i| i.events.iter().rev().find_map(|e| if let egui::Event::PointerMoved(p) = e { Some(*p) } else { None }));
-            let on_chat = moved.and_then(|at| rows.iter().find(|(_, r)| r.contains(at)).map(|(id, _)| id.clone()));
-            if moved.is_some() || now - since >= DROP_PLACE_WAIT {
+            let at = pointer.or(moved);
+            if at.is_some() || now - since >= DROP_PLACE_WAIT {
                 let files = self.unplaced_drop.take().map(|(f, _)| f).unwrap_or_default();
-                if let Some(id) = &on_chat {
-                    self.open_from_list(id);
+                if let Some(id) = at.and_then(row_at) {
+                    self.open_from_list(&id);
                     self.focus_compose = true;
                 }
                 if let Some(chat_id) = self.selected.clone() {
                     self.pending.entry(chat_id).or_default().extend(files);
                 }
+                self.drag_pointer = None;
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
             }
         }
-        let Some(chat_id) = self.selected.clone() else { return };
-        let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
-        if let (true, Some(rect)) = (hovering, self.conversation_rect) {
-            let title = self
-                .chats
-                .iter()
-                .find(|c| c.id == chat_id)
-                .map(|c| c.title.clone())
-                .unwrap_or_default();
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop")));
-            painter.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(232, 235, 250, 230));
-            painter.rect_stroke(
-                rect.shrink(12.0),
-                CornerRadius::same(RADIUS_L),
-                Stroke::new(2.0_f32, BRAND),
-                egui::StrokeKind::Inside,
-            );
-            painter.text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                if rows.is_empty() { format!("Drop files to send to {title}") } else { format!("Drop files to send to {title}, or on a chat in the list") },
-                theme::strong(18.0),
-                BRAND_PRESSED_TEXT,
-            );
+        if !hovering {
+            if self.unplaced_drop.is_none() {
+                self.drag_pointer = None;
+            }
+            return;
         }
+        let dim = Color32::from_rgba_unmultiplied(255, 255, 255, 170);
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop")));
+        let target = pointer.and_then(row_at);
+        let visible = rows.iter().filter(|(_, r)| r.is_positive());
+        match pointer {
+            // The chat under the pointer stands out, the others fade.
+            Some(_) => {
+                for (id, r) in visible {
+                    if target.as_ref() == Some(id) {
+                        let r = r.shrink2(Vec2::new(6.0, 1.0));
+                        painter.rect_filled(r, CornerRadius::same(RADIUS), BRAND.gamma_multiply(0.12));
+                        painter.rect_stroke(r, CornerRadius::same(RADIUS), Stroke::new(2.0_f32, BRAND), egui::StrokeKind::Inside);
+                    } else {
+                        painter.rect_filled(*r, CornerRadius::ZERO, dim);
+                    }
+                }
+                // Keep the highlight following the pointer, which sends no events meanwhile.
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            // Where is unknown (yet): every chat is marked as a place to drop.
+            None => {
+                if self.drag_pointer.is_some() {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                }
+                for (_, r) in visible {
+                    let r = r.shrink2(Vec2::new(6.0, 2.0));
+                    let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+                    painter.extend(egui::Shape::dashed_line(&corners, Stroke::new(1.5_f32, BRAND), 6.0, 4.0));
+                }
+            }
+        }
+        let Some(rect) = self.conversation_rect else { return };
+        if target.is_some() {
+            painter.rect_filled(rect, CornerRadius::ZERO, dim);
+            return;
+        }
+        let Some(chat_id) = self.selected.clone() else { return };
+        let title = self.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+        painter.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(232, 235, 250, 230));
+        painter.rect_stroke(rect.shrink(12.0), CornerRadius::same(RADIUS_L), Stroke::new(2.0_f32, BRAND), egui::StrokeKind::Inside);
+        let text = if pointer.is_none() && !rows.is_empty() {
+            format!("Drop files to send to {title}, or on a chat in the list")
+        } else {
+            format!("Drop files to send to {title}")
+        };
+        painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::strong(18.0), BRAND_PRESSED_TEXT);
+    }
+
+    /// Where the pointer is in the window, from the X server (egui doesn't know while files are
+    /// dragged over it).
+    fn pointer_in_window(&self, ctx: &egui::Context) -> Option<egui::Pos2> {
+        let (x, y) = self.screen_pointer.position()?;
+        let window = ctx.input(|i| i.viewport().inner_rect)?;
+        let ppp = ctx.pixels_per_point();
+        Some(egui::pos2(x / ppp, y / ppp) - window.min.to_vec2())
     }
 }
 
@@ -1810,12 +1888,31 @@ impl TeamsApp {
                             ui.horizontal(|ui| {
                                 crate::icons::show(ui, crate::icons::Icon::Search, 16.0, FG_3);
                                 let text_w = ui.available_width() - if self.filter.is_empty() { 0.0 } else { 24.0 };
+                                // The arrows pick a result in the list; Enter then opens it
+                                // instead of searching messages. Taken before the field sees
+                                // them, which would move its cursor.
+                                let search_id = ui.make_persistent_id("title-search");
+                                let in_chats = self.view == View::Chat;
+                                if in_chats && !self.filter.trim().is_empty() && ui.memory(|m| m.has_focus(search_id)) {
+                                    let (down, up) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowDown), i.consume_key(Modifiers::NONE, Key::ArrowUp)));
+                                    let at = self.search_pick.as_ref().and_then(|k| self.search_hits.iter().position(|h| h == k));
+                                    let next = match (down, up, at) {
+                                        (true, _, None) => Some(0),
+                                        (true, _, Some(n)) => Some((n + 1).min(self.search_hits.len().saturating_sub(1))),
+                                        (_, true, Some(n)) => n.checked_sub(1),
+                                        _ => at,
+                                    };
+                                    if down || up {
+                                        self.search_pick = next.and_then(|n| self.search_hits.get(n)).cloned();
+                                        self.search_pick_moved = true;
+                                    }
+                                }
                                 let box_ = ui.add(
                                     TextEdit::singleline(&mut self.filter)
                                         .hint_text("Search (Ctrl+Alt+E) · Enter searches messages")
                                         .frame(false)
                                         .desired_width(text_w)
-                                        .id_salt("title-search"),
+                                        .id(search_id),
                                 );
                                 if !self.filter.is_empty() && theme::close_button(ui, 18.0, FG_3).on_hover_text("Clear the search").clicked() {
                                     self.filter.clear();
@@ -1840,9 +1937,16 @@ impl TeamsApp {
                                 if box_.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                                     box_.surrender_focus();
                                 }
+                                if box_.changed() {
+                                    self.search_pick = None;
+                                }
                                 let box_ = box_.on_hover_text("Ctrl+Alt+E or Ctrl+E to search");
                                 if box_.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                    search_now = true;
+                                    if self.search_pick.is_some() && in_chats {
+                                        self.open_search_pick = true;
+                                    } else {
+                                        search_now = true;
+                                    }
                                 }
                             });
                         })
@@ -2097,6 +2201,12 @@ impl TeamsApp {
     fn chat_list(&mut self, ctx: &egui::Context) {
         let mut clicked: Option<String> = None;
         let mut rows: Vec<(String, egui::Rect)> = Vec::new();
+        let mut person_clicked: Option<crate::people::Person> = None;
+        // The search's results in the order listed, for the arrow keys.
+        let mut hits: Vec<SearchHit> = Vec::new();
+        let pick = if self.filter.trim().is_empty() { None } else { self.search_pick.clone() };
+        let picked = |hit: &SearchHit| pick.as_deref() == Some(hit.key().as_str());
+        let scroll_to_pick = std::mem::take(&mut self.search_pick_moved);
         // A chat whose X was clicked: (id, its newest message's time).
         let mut hide: Option<(String, i64)> = None;
         let mut open_config: Option<crate::channel_config::Page> = None;
@@ -2169,12 +2279,13 @@ impl TeamsApp {
                     ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(BRAND)));
                     return;
                 }
-                let needle = self.filter.to_lowercase();
+                let needle = self.filter.trim().to_string();
                 let matches = |c: &&Chat| {
-                    needle.is_empty()
-                        || c.title.to_lowercase().contains(&needle)
-                        || c.team.as_ref().is_some_and(|t| t.to_lowercase().contains(&needle))
+                    needle.is_empty() || crate::name_match::matches(&needle, &[&c.title]) || c.team.as_ref().is_some_and(|t| crate::name_match::matches(&needle, &[t]))
                 };
+                if let Some(query) = self.directory.tick(ctx, &needle) {
+                    let _ = self.worker.tx.send(Command::SearchPeople { query });
+                }
                 let limit = self.settings.settings.chats_shown.max(1) as usize;
                 ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -2210,6 +2321,11 @@ impl TeamsApp {
                             let selected = self.selected.as_deref() == Some(own.id.as_str());
                             let row = chat_row(ui, &mut self.media, &own, selected);
                             rows.push((own.id.clone(), ui.clip_rect().intersect(row.rect)));
+                            if !needle.is_empty() && matches(&&own) {
+                                let hit = SearchHit::Chat(own.id.clone());
+                                mark_pick(ui, &row, picked(&hit), scroll_to_pick);
+                                hits.push(hit);
+                            }
                             if row.clicked() {
                                 clicked = Some(own.id.clone());
                             }
@@ -2237,18 +2353,55 @@ impl TeamsApp {
                                 let selected = self.selected.as_deref() == Some(chat.id.as_str());
                                 let row = chat_row(ui, &mut self.media, chat, selected);
                                 rows.push((chat.id.clone(), ui.clip_rect().intersect(row.rect)));
+                                if !needle.is_empty() {
+                                    let hit = SearchHit::Chat(chat.id.clone());
+                                    mark_pick(ui, &row, picked(&hit), scroll_to_pick);
+                                    hits.push(hit);
+                                }
                                 if hide_button(ui, &row, selected) {
                                     hide = Some((chat.id.clone(), chat.last_time_ms.unwrap_or(0)));
                                 } else if row.clicked() {
                                     clicked = Some(chat.id.clone());
                                 }
                             }
-                            if chats.is_empty() {
+                            // People found in the directory, with whom I have no chat in the list.
+                            let people: Vec<crate::people::Person> = if needle.is_empty() {
+                                Vec::new()
+                            } else {
+                                self.directory
+                                    .found
+                                    .iter()
+                                    .filter(|p| !chats.iter().any(|c| c.partner.as_deref() == Some(p.mri.as_str())))
+                                    // Found for earlier text while the next search is out.
+                                    .filter(|p| crate::name_match::matches(&needle.replace('"', ""), &[&p.name, &p.email]))
+                                    .cloned()
+                                    .collect()
+                            };
+                            if chats.is_empty() && people.is_empty() && !self.directory.searching {
                                 ui.horizontal(|ui| {
                                     ui.add_space(20.0);
                                     ui.label(RichText::new("No chats").color(FG_3));
                                 });
-                            } else if needle.is_empty() && !unread_only && chats.len() > limit {
+                            }
+                            if !people.is_empty() || (!needle.is_empty() && self.directory.searching) {
+                                section_caption(ui, "People");
+                                if people.is_empty() {
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(20.0);
+                                        ui.add(egui::Spinner::new().color(BRAND));
+                                    });
+                                }
+                                for p in people {
+                                    let row = crate::new_chat::person_row(ui, &mut self.media, &p);
+                                    let hit = SearchHit::Person(p.clone());
+                                    mark_pick(ui, &row, picked(&hit), scroll_to_pick);
+                                    hits.push(hit);
+                                    if row.on_hover_text("Open a chat").clicked() {
+                                        person_clicked = Some(p);
+                                    }
+                                }
+                            }
+                            if needle.is_empty() && !unread_only && chats.len() > limit {
                                 ui.horizontal(|ui| {
                                     ui.add_space(14.0);
                                     let label = if self.chats_expanded {
@@ -2307,6 +2460,11 @@ impl TeamsApp {
                                 let selected = self.selected.as_deref() == Some(chat.id.as_str());
                                 let row = chat_row(ui, &mut self.media, chat, selected);
                                 rows.push((chat.id.clone(), ui.clip_rect().intersect(row.rect)));
+                                if !needle.is_empty() {
+                                    let hit = SearchHit::Chat(chat.id.clone());
+                                    mark_pick(ui, &row, picked(&hit), scroll_to_pick);
+                                    hits.push(hit);
+                                }
                                 if row.clicked() {
                                     clicked = Some(chat.id.clone());
                                 }
@@ -2326,8 +2484,29 @@ impl TeamsApp {
             let _ = self.settings.settings.save();
         }
         self.chat_rows = rows;
+        // The pick is a result, not a place in the list, so results arriving above it don't
+        // move it; it goes when its result leaves the list.
+        self.search_hits = hits.iter().map(SearchHit::key).collect();
+        if self.search_pick.as_ref().is_some_and(|k| !self.search_hits.contains(k)) {
+            self.search_pick = None;
+        }
+        if std::mem::take(&mut self.open_search_pick) {
+            match hits.iter().find(|h| picked(h)).cloned() {
+                Some(SearchHit::Chat(id)) => clicked = Some(id),
+                Some(SearchHit::Person(p)) => person_clicked = Some(p),
+                None => {}
+            }
+        }
+        // Opening something found ends the search.
+        if (clicked.is_some() || person_clicked.is_some()) && !self.filter.trim().is_empty() {
+            self.filter.clear();
+            self.search_pick = None;
+        }
         if let Some(id) = clicked {
             self.open_from_list(&id);
+        }
+        if let Some(person) = person_clicked {
+            self.open_person(person);
         }
         if open_config.is_some() {
             self.new_chat = None;
@@ -2480,26 +2659,29 @@ impl TeamsApp {
             Outcome::Nothing => {}
             Outcome::Close => self.new_chat = None,
             Outcome::Search(query) => self.send(Command::SearchPeople { query }),
-            Outcome::Open(person) => {
-                // A chat I already have opens at once; otherwise ask Teams for it.
-                let existing = self
-                    .chats
-                    .iter()
-                    .find(|c| c.partner.as_deref() == Some(person.mri.as_str()) && c.id != crate::api::SELF_CHAT_ID)
-                    .map(|c| c.id.clone());
-                match existing {
-                    Some(id) => {
-                        self.new_chat = None;
-                        self.select(&id);
-                        self.focus_compose = true;
-                    }
-                    None => {
-                        if let Some(nc) = self.new_chat.as_mut() {
-                            nc.opening = true;
-                        }
-                        self.send(Command::OpenChatWith { person });
-                    }
+            Outcome::Open(person) => self.open_person(person),
+        }
+    }
+
+    /// Opens the one-to-one chat with `person`: a chat I already have at once, otherwise Teams
+    /// is asked for it.
+    fn open_person(&mut self, person: crate::people::Person) {
+        let existing = self
+            .chats
+            .iter()
+            .find(|c| c.partner.as_deref() == Some(person.mri.as_str()) && c.id != crate::api::SELF_CHAT_ID)
+            .map(|c| c.id.clone());
+        match existing {
+            Some(id) => {
+                self.new_chat = None;
+                self.open_from_list(&id);
+                self.focus_compose = true;
+            }
+            None => {
+                if let Some(nc) = self.new_chat.as_mut() {
+                    nc.opening = true;
                 }
+                self.send(Command::OpenChatWith { person });
             }
         }
     }
@@ -3234,6 +3416,34 @@ fn unread_button(ui: &mut egui::Ui, n: usize, active: bool) -> egui::Response {
     p.text(c, Align2::CENTER_CENTER, text, theme::strong(12.0), colour);
     let tip = if active { "Showing unread only. Click to show everything." } else { "Show unread only" };
     resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// One result of the title bar's search in the chat list.
+#[derive(Clone)]
+enum SearchHit {
+    Chat(String),
+    Person(crate::people::Person),
+}
+
+impl SearchHit {
+    fn key(&self) -> String {
+        match self {
+            SearchHit::Chat(id) => format!("chat:{id}"),
+            SearchHit::Person(p) => format!("person:{}", p.mri),
+        }
+    }
+}
+
+/// Outlines the search result picked with the arrow keys, and brings it into view when the
+/// pick just moved.
+fn mark_pick(ui: &egui::Ui, row: &egui::Response, picked: bool, scroll: bool) {
+    if !picked {
+        return;
+    }
+    ui.painter().rect_stroke(row.rect.shrink2(Vec2::new(6.0, 1.0)), CornerRadius::same(RADIUS), Stroke::new(2.0_f32, BRAND), egui::StrokeKind::Inside);
+    if scroll {
+        row.scroll_to_me(None);
+    }
 }
 
 fn section_caption(ui: &mut egui::Ui, text: &str) {

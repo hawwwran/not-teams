@@ -271,15 +271,17 @@ pub struct Person {
 }
 
 impl Teams {
-    /// People in my organisation whose name or address starts with `query`, through Microsoft
-    /// Graph's directory search (people I work with most come first via /me/people).
+    /// People in my organisation that `query` finds (`name_match::matches`: by name or the
+    /// address's name part, any case or accents, or by the starts of their names, "jano" for
+    /// Jana Nováková), through Microsoft Graph: the people I work with most first
+    /// (/me/people), then the directory (the searches `directory_searches` makes).
     pub fn search_people(&mut self, query: &str) -> Result<Vec<Person>, String> {
         let token = self.auth.token(crate::attachments::SCOPE_GRAPH)?;
         let q = query.replace('"', "");
         let mut found: Vec<Person> = Vec::new();
-        let mut add = |v: &Value, id_key: &str, mail_key: &str| {
+        let mut add = |v: &Value, mail_key: &str| {
             for p in v["value"].as_array().into_iter().flatten() {
-                let Some(id) = p[id_key].as_str() else { continue };
+                let Some(id) = p["id"].as_str() else { continue };
                 let mri = format!("8:orgid:{id}");
                 if found.iter().any(|f| f.mri == mri) {
                     continue;
@@ -298,43 +300,57 @@ impl Teams {
                 });
             }
         };
-        // Relevant people first; it only knows people I've worked with.
-        if let Ok(resp) = self
-            .http
-            .get("https://graph.microsoft.com/v1.0/me/people")
-            .query(&[("$search", format!("\"{q}\"")), ("$top", "10".into()), ("$filter", "personType/subclass eq 'OrganizationUser'".into())])
-            .bearer_auth(&token)
-            .send()
-        {
-            if resp.status().is_success() {
-                if let Ok(v) = resp.json::<Value>() {
-                    add(&v, "id", "userPrincipalName");
-                }
+        let http = &self.http;
+        let relevant = || {
+            http.get("https://graph.microsoft.com/v1.0/me/people")
+                .query(&[("$search", format!("\"{q}\"")), ("$top", "10".into()), ("$filter", "personType/subclass eq 'OrganizationUser'".into())])
+                .bearer_auth(&token)
+                .send()
+                .ok()
+                .filter(|r| r.status().is_success())
+                .and_then(|r| r.json::<Value>().ok())
+        };
+        let directory = |search: &str| -> Result<Value, String> {
+            let resp = http
+                .get("https://graph.microsoft.com/v1.0/users")
+                .query(&[
+                    ("$search", search.to_string()),
+                    ("$select", "id,displayName,mail,userPrincipalName,jobTitle".into()),
+                    ("$top", "15".into()),
+                ])
+                .header("ConsistencyLevel", "eventual")
+                .bearer_auth(&token)
+                .send()
+                .map_err(crate::api::unreachable("Microsoft"))?;
+            let status = resp.status();
+            let text = resp.text().unwrap_or_default();
+            if !status.is_success() {
+                return Err(format!("Searching people failed ({status}). {}", text.chars().take(160).collect::<String>()));
+            }
+            serde_json::from_str(&text).map_err(|e| e.to_string())
+        };
+        let searches = directory_searches(&q);
+        // Several questions at once: one each, side by side.
+        let (relevant, answers) = std::thread::scope(|scope| {
+            let relevant = scope.spawn(relevant);
+            let answers: Vec<_> = searches.iter().map(|s| scope.spawn(|| directory(s))).collect();
+            (relevant.join().ok().flatten(), answers.into_iter().map(|a| a.join().unwrap_or_else(|_| Err("Searching people failed.".into()))).collect::<Vec<_>>())
+        });
+        if let Some(v) = relevant {
+            add(&v, "userPrincipalName");
+        }
+        let mut error = None;
+        for answer in answers {
+            match answer {
+                Ok(v) => add(&v, "mail"),
+                Err(e) => error = Some(e),
             }
         }
-        // Then everyone in the directory.
-        let resp = self
-            .http
-            .get("https://graph.microsoft.com/v1.0/users")
-            .query(&[
-                ("$search", format!("\"displayName:{q}\" OR \"mail:{q}\"")),
-                ("$select", "id,displayName,mail,userPrincipalName,jobTitle".into()),
-                ("$top", "15".into()),
-            ])
-            .header("ConsistencyLevel", "eventual")
-            .bearer_auth(&token)
-            .send()
-            .map_err(crate::api::unreachable("Microsoft"))?;
-        let status = resp.status();
-        let text = resp.text().unwrap_or_default();
-        if status.is_success() {
-            let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-            add(&v, "id", "mail");
-        } else if found.is_empty() {
-            return Err(format!("Searching people failed ({status}). {}", text.chars().take(160).collect::<String>()));
+        found.retain(|p| p.mri != self.my_mri && !p.name.is_empty() && crate::name_match::matches(&q, &[&p.name, &p.email]));
+        match error {
+            Some(e) if found.is_empty() => Err(e),
+            _ => Ok(found),
         }
-        found.retain(|p| p.mri != self.my_mri && !p.name.is_empty());
-        Ok(found)
     }
 
     /// The one-to-one chat with `mri`: the existing one if there is one, otherwise a new,
@@ -367,5 +383,41 @@ impl Teams {
             .or(from_body)
             .map(|id| crate::api::urldecode(&id))
             .ok_or_else(|| "Teams didn't say which chat it opened.".into())
+    }
+}
+
+/// The directory searches that find what `query` could mean: its words at the start of a
+/// name or an address, and for a short single word each split into two starts of names
+/// ("jano": "ja" and "no"). Graph's search matches the starts of words.
+fn directory_searches(query: &str) -> Vec<String> {
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let mut searches = Vec::new();
+    match words.as_slice() {
+        [] => {}
+        [word] => {
+            searches.push(format!("\"displayName:{word}\" OR \"mail:{word}\""));
+            let chars: Vec<(usize, char)> = word.char_indices().collect();
+            if chars.len() <= 6 {
+                for &(at, _) in chars.iter().skip(1) {
+                    searches.push(format!("\"displayName:{}\" AND \"displayName:{}\"", &word[..at], &word[at..]));
+                }
+            }
+        }
+        words => {
+            searches.push(words.iter().map(|w| format!("\"displayName:{w}\"")).collect::<Vec<_>>().join(" AND "));
+        }
+    }
+    searches
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_short_word_is_also_asked_as_two_starts_of_names() {
+        let searches = super::directory_searches("jno");
+        assert_eq!(searches[0], "\"displayName:jno\" OR \"mail:jno\"");
+        assert!(searches.contains(&"\"displayName:j\" AND \"displayName:no\"".to_string()));
+        assert!(searches.contains(&"\"displayName:jn\" AND \"displayName:o\"".to_string()));
+        assert_eq!(super::directory_searches("jana nov"), ["\"displayName:jana\" AND \"displayName:nov\""]);
     }
 }
