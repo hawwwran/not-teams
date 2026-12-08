@@ -67,6 +67,18 @@
   </content_rating>
 
   <releases>
+    <release version="0.3.1" date="2026-12-08T15:41:40Z">
+      <description>
+        <ul>
+          <li>Pictures sent as file attachments now show in the conversation the same way as pasted pictures.</li>
+          <li>When you hover over a picture, a button in its corner saves it to your Downloads folder. Once the picture has been saved or opened on this computer, the same button opens the folder it is in.</li>
+          <li>Dropping files onto a chat in the chat list opens that chat and attaches the files to the message you are writing. ### Fixes</li>
+          <li>Answering a call from another NotTeams user no longer fails with "RTPSender created with no codecs".</li>
+          <li>On macOS, copying the sign-in code now puts it on the clipboard.</li>
+          <li>On macOS, the window buttons shown in unicorn mode are now on the left, in the usual macOS order.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-08T13:16:06Z">
       <description>
         <ul>
