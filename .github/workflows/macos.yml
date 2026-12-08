@@ -1,7 +1,7 @@
 # The macOS app for each release: built on GitHub's Mac when a release is published (the
 # release script publishes it), for Apple silicon and Intel Macs in one app, and attached to
 # the release as NotTeams-<version>-macos.zip. It can be run by hand for an existing tag that
-# includes it (older tags still have Linux-only dependencies).
+# includes it (older tags still have Linux-only dependencies), or on a branch to test the build.
 #
 # Only commands, no third-party actions, so nothing outside this repository and the runner
 # image runs here. The app is signed ad hoc, not with an Apple developer ID: macOS asks once
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to build and attach the app to (one made after the macOS build was added; older tags don't build on macOS)
+        description: Release tag to build and attach the app to (one made after the macOS build was added; older tags don't build on macOS), or a branch to only test the build
         required: true
 
 permissions:
@@ -91,4 +91,10 @@ jobs:
 
       - name: Attach it to the release
         working-directory: src
-        run: gh release upload "$TAG" "NotTeams-$VERSION-macos.zip" --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          # A run by hand on a branch only tests the build: there is no release to attach to.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::notice::$TAG is not a release; the app was built but not attached anywhere."
+            exit 0
+          fi
+          gh release upload "$TAG" "NotTeams-$VERSION-macos.zip" --clobber --repo "$GITHUB_REPOSITORY"

@@ -102,7 +102,8 @@ Added 2026-12-08. `.github/workflows/macos.yml` builds the macOS app on GitHub's
 (`macos-latest`, Apple silicon) whenever a release is published, which the release script does, and attaches
 `NotTeams-<version>-macos.zip` to the release. Running the workflow by hand with a tag
 builds and attaches it for an existing release, from the first release made with this
-workflow on (older tags still have Linux-only dependencies and don't build on macOS). One `NotTeams.app` holds both builds, Apple
+workflow on (older tags still have Linux-only dependencies and don't build on macOS). Run
+by hand on a branch (`main`), it only tests the build and attaches nothing. One `NotTeams.app` holds both builds, Apple
 silicon and Intel (`lipo`), for macOS 11 and later.
 
 The app is signed ad hoc (`codesign --sign -`), which Apple silicon needs to run it at all,
