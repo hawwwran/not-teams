@@ -23,7 +23,9 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    # GitHub's Intel Macs: its Apple silicon ones were often too busy to take the job at
+    # all ("not acquired by Runner"), and an Intel Mac builds both kinds just the same.
+    runs-on: macos-15-intel
     timeout-minutes: 120
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}

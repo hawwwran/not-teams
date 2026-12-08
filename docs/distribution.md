@@ -99,7 +99,7 @@ named after the app it was first installed with), then GNOME Software needs a re
 ## macOS
 
 Added 2026-12-08. `.github/workflows/macos.yml` builds the macOS app on GitHub's Mac
-(`macos-latest`, Apple silicon) whenever a release is published, which the release script does, and attaches
+(`macos-15-intel`: GitHub's Apple silicon Macs were often too busy to take the job) whenever a release is published, which the release script does, and attaches
 `NotTeams-<version>-macos.zip` to the release. Running the workflow by hand with a tag
 builds and attaches it for an existing release, from the first release made with this
 workflow on (older tags still have Linux-only dependencies and don't build on macOS). Run

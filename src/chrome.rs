@@ -74,8 +74,8 @@ pub fn buttons(ui: &mut egui::Ui) {
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
         let c = rect.center();
         let radius = if resp.hovered() { 11.0 } else { 9.5 };
-        ui.painter().circle(c, radius, fill, Stroke::new(1.0, sign.gamma_multiply(0.35)));
-        let stroke = Stroke::new(1.6, sign);
+        ui.painter().circle(c, radius, fill, Stroke::new(1.0_f32, sign.gamma_multiply(0.35)));
+        let stroke = Stroke::new(1.6_f32, sign);
         let p = ui.painter();
         match control {
             Control::Minimise => {

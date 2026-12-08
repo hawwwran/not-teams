@@ -337,7 +337,7 @@ pub fn ink(ctx: &egui::Context, key: &str) -> Option<Color32> {
 /// A ring round a chat's round picture in the list, its colour picked by the chat's id.
 pub fn avatar_ring(painter: &Painter, ctx: &egui::Context, avatar: Rect, chat_id: &str) {
     if let Some(colour) = ink(ctx, chat_id) {
-        painter.circle_stroke(avatar.center(), avatar.width() / 2.0 + 2.0, Stroke::new(2.0, colour));
+        painter.circle_stroke(avatar.center(), avatar.width() / 2.0 + 2.0, Stroke::new(2.0_f32, colour));
     }
 }
 
@@ -369,7 +369,7 @@ pub fn outline(painter: &Painter, rect: Rect, radius: f32) {
         let along = (points[i].x - rect.left()) / rect.width().max(1.0) * (RAINBOW.len() - 1) as f32;
         let (lo, hi) = (along.floor() as usize, (along.ceil() as usize).min(RAINBOW.len() - 1));
         let colour = rgb(lo).lerp_to_gamma(rgb(hi), along.fract());
-        painter.line_segment([points[i], points[(i + 1) % n]], Stroke::new(2.0, colour));
+        painter.line_segment([points[i], points[(i + 1) % n]], Stroke::new(2.0_f32, colour));
     }
 }
 
