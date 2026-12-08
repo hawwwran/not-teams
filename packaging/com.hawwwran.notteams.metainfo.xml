@@ -67,6 +67,15 @@
   </content_rating>
 
   <releases>
+    <release version="0.3.0" date="2026-12-08T13:16:06Z">
+      <description>
+        <ul>
+          <li>NotTeams now runs on macOS. Each release includes <code>NotTeams-&lt;version&gt;-macos.zip</code>, a single app for Apple silicon and Intel Macs that needs macOS 11 or later.</li>
+          <li>The macOS app isn't signed with an Apple developer ID, so macOS won't open it the first time you double-click it. Right-click the app, choose Open and confirm. You only need to do this once.</li>
+          <li>On macOS you can sign in and use chats, channels, the calendar, activity, audio calls and meetings, and you can see other people's video. Still missing on macOS: your camera, screen sharing, the tray icon, buttons in notifications and pasting pictures with Cmd+V. Closing the window quits the app.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-05T17:42:50Z">
       <description>
         <ul>
