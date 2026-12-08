@@ -16,6 +16,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use cpal::traits::{DeviceTrait, HostTrait};
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use v4l::video::Capture;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -277,6 +278,7 @@ fn alsa_devices(input: bool) -> Vec<Device> {
         })
         .unwrap_or_default();
     // ALSA also lists its plugins (rate converters, JACK, OSS...); offer the hardware.
+    #[cfg(target_os = "linux")]
     out.retain(|d| d.id.contains(":hw:") || d.id.contains("plughw:"));
     let mut seen = std::collections::HashSet::new();
     out.retain(|d| seen.insert(d.name.clone()));
@@ -284,6 +286,7 @@ fn alsa_devices(input: bool) -> Vec<Device> {
 }
 
 /// Cameras that deliver pictures; a webcam also exposes metadata nodes with no formats.
+#[cfg(target_os = "linux")]
 fn cameras() -> Vec<Device> {
     v4l::context::enum_devices()
         .into_iter()
@@ -296,6 +299,12 @@ fn cameras() -> Vec<Device> {
             Some(Device { id: node.path().display().to_string(), name })
         })
         .collect()
+}
+
+/// No cameras outside Linux yet (`camera` can't open one).
+#[cfg(not(target_os = "linux"))]
+fn cameras() -> Vec<Device> {
+    Vec::new()
 }
 
 /// All three lists now, on this thread (for `--list-devices`).

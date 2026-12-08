@@ -1,14 +1,19 @@
-//! The camera for video calls, through video4linux. A thread keeps the latest frame as
-//! RGBA; the preview and the encoder each take it when they're ready, so neither can hold
-//! up the other.
+//! The camera for video calls, through video4linux (Linux only so far: other systems have
+//! no camera yet). A thread keeps the latest frame as RGBA; the preview and the encoder each
+//! take it when they're ready, so neither can hold up the other.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "linux")]
 use v4l::buffer::Type;
+#[cfg(target_os = "linux")]
 use v4l::io::mmap::Stream;
+#[cfg(target_os = "linux")]
 use v4l::io::traits::CaptureStream;
+#[cfg(target_os = "linux")]
 use v4l::video::Capture;
+#[cfg(target_os = "linux")]
 use v4l::{Device, FourCC};
 
 pub const WIDTH: u32 = 640;
@@ -47,6 +52,16 @@ pub fn open(latest: Latest, path: &str) -> Result<Camera, String> {
     if crate::brand::env("FAKE_CAMERA").is_some() {
         return Ok(test_pattern(latest));
     }
+    open_device(latest, path)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn open_device(_latest: Latest, _path: &str) -> Result<Camera, String> {
+    Err("Cameras aren't supported on this system yet.".into())
+}
+
+#[cfg(target_os = "linux")]
+fn open_device(latest: Latest, path: &str) -> Result<Camera, String> {
     let dev = if path.is_empty() { Device::new(0) } else { Device::with_path(path).or_else(|_| Device::new(0)) }
         .map_err(|e| format!("No camera found ({e})."))?;
     let mut fmt = dev.format().map_err(|e| format!("Camera: {e}"))?;
@@ -148,6 +163,7 @@ fn test_pattern(latest: Latest) -> Camera {
     Camera { latest, stop }
 }
 
+#[cfg(target_os = "linux")]
 fn yuyv_to_rgba(buf: &[u8], width: usize, height: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(width * height * 4);
     for px in buf.chunks_exact(4).take(width * height / 2) {
@@ -172,6 +188,7 @@ mod tests {
         assert_eq!((w, h), (1280, 720), "already 16:9");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn grey_yuyv_is_grey() {
         let rgba = super::yuyv_to_rgba(&[128, 128, 128, 128], 2, 1);

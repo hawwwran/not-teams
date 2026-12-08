@@ -9,14 +9,32 @@
 
 use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
 use x11_dl::xlib;
 
-/// Watches for Ctrl+V while the clipboard holds no text.
+/// Watches for Ctrl+V while the clipboard holds no text. Linux only: elsewhere it never
+/// sees the key.
+#[cfg(not(target_os = "linux"))]
+pub struct PasteKey;
+
+#[cfg(not(target_os = "linux"))]
+impl PasteKey {
+    pub fn new() -> PasteKey {
+        PasteKey
+    }
+
+    pub fn pressed(&mut self, _command_held: bool) -> bool {
+        false
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub struct PasteKey {
     x: Option<(xlib::Xlib, *mut xlib::Display, u8)>,
     was_down: bool,
 }
 
+#[cfg(target_os = "linux")]
 impl PasteKey {
     pub fn new() -> PasteKey {
         let x = (|| {
@@ -50,6 +68,7 @@ impl PasteKey {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for PasteKey {
     fn drop(&mut self) {
         if let Some((lib, display, _)) = &self.x {

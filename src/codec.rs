@@ -12,18 +12,20 @@ use openh264::OpenH264API;
 
 const VERSION: &str = "2.7.0";
 
-/// Cisco's name for this machine's build; `None` where Cisco publishes none.
-const PLATFORM: Option<&str> = if cfg!(target_arch = "x86_64") {
-    Some("linux64")
-} else if cfg!(target_arch = "aarch64") {
-    Some("linux-arm64")
-} else if cfg!(target_arch = "x86") {
-    Some("linux32")
-} else if cfg!(target_arch = "arm") {
-    Some("linux-arm")
-} else {
-    None
-};
+/// Cisco's file for this machine; `None` where Cisco publishes none. The openh264 crate
+/// knows each one's hash.
+fn file_name() -> Option<String> {
+    let (platform, extension) = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => ("linux64", "8.so"),
+        ("linux", "aarch64") => ("linux-arm64", "8.so"),
+        ("linux", "x86") => ("linux32", "8.so"),
+        ("linux", "arm") => ("linux-arm", "8.so"),
+        ("macos", "aarch64") => ("mac-arm64", "dylib"),
+        ("macos", "x86_64") => ("mac-x64", "dylib"),
+        _ => return None,
+    };
+    Some(format!("libopenh264-{VERSION}-{platform}.{extension}"))
+}
 
 /// What Cisco's licence asks to be shown where the app credits others.
 pub const NOTICE: &str = "OpenH264 Video Codec provided by Cisco Systems, Inc.";
@@ -49,7 +51,7 @@ fn folder() -> PathBuf {
 }
 
 fn path() -> Option<PathBuf> {
-    Some(folder().join(format!("libopenh264-{VERSION}-{}.8.so", PLATFORM?)))
+    Some(folder().join(file_name()?))
 }
 
 fn set_status(status: Status) {

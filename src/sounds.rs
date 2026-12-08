@@ -2,7 +2,7 @@
 //! one of six the person picks in Settings. They're synthesised here (sine tones with
 //! envelopes), so there's no recording and no licence to respect; they're written once as WAV
 //! files in the cache and played with the desktop's player (PipeWire's `pw-play`, or
-//! `paplay`/`aplay`), without waiting.
+//! `paplay`/`aplay`; macOS's `afplay`), without waiting.
 
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
@@ -211,6 +211,9 @@ pub fn play_ringback() {
     });
 }
 
+/// The desktop's sound players, the first that works playing the file.
+const PLAYERS: &[&str] = if cfg!(target_os = "macos") { &["afplay"] } else { &["pw-play", "paplay", "aplay"] };
+
 fn play_file(name: &str, samples: impl FnOnce() -> Vec<f32>) {
     // Written once; the version in the name makes a changed sound be written again. Written
     // beside and renamed, so a second sound starting meanwhile never plays half a file.
@@ -225,7 +228,7 @@ fn play_file(name: &str, samples: impl FnOnce() -> Vec<f32>) {
             return;
         }
     }
-    for player in ["pw-play", "paplay", "aplay"] {
+    for player in PLAYERS {
         let played = std::process::Command::new(player)
             .arg(&path)
             .stdout(std::process::Stdio::null())

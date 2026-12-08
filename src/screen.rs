@@ -2,15 +2,22 @@
 //! GNOME its own dialog: a screen or a window) and hands over a PipeWire stream; GStreamer's
 //! `pipewiresrc` reads it and writes raw RGBA frames, scaled to one size, to a pipe this
 //! module reads. Works on Wayland and X11 alike, and needs no PipeWire development files.
+//! Linux only so far; elsewhere a share says it isn't supported.
 
+#[cfg(target_os = "linux")]
 use std::io::Read;
+#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, OwnedFd};
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
+#[cfg(target_os = "linux")]
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "linux")]
 use ashpd::desktop::PersistMode;
+#[cfg(target_os = "linux")]
 use ashpd::desktop::screencast::{CursorMode, Screencast, SourceType};
 
 use crate::camera::{Frame, Latest};
@@ -57,6 +64,7 @@ fn set(state: &State, s: ShareState) {
 /// connection per process, whose work runs on the runtime that opened it; with a runtime per
 /// share, the first share's went away with it and the next share's request was never sent
 /// (2026-11-30: the second share of a call never showed the desktop's dialog).
+#[cfg(target_os = "linux")]
 fn portal_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
     static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     if let Some(rt) = RT.get() {
@@ -81,6 +89,18 @@ pub fn start(latest: Latest, state: State) -> Share {
         test_pattern(latest, state, flag);
         return Share { stop };
     }
+    share_desktop(latest, state, flag);
+    Share { stop }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn share_desktop(_latest: Latest, state: State, _stop: Arc<AtomicBool>) {
+    set(&state, ShareState::Failed("Sharing your screen isn't supported on this system yet.".into()));
+}
+
+/// Asks the desktop's portal what to share and reads it until `flag` says stop.
+#[cfg(target_os = "linux")]
+fn share_desktop(latest: Latest, state: State, flag: Arc<AtomicBool>) {
     // SCREEN_NODE=<id>: capture that PipeWire node from the default remote instead of asking
     // the portal (a stream made with GNOME's own screencast service), for testing.
     if let Some(node) = crate::brand::env("SCREEN_NODE").and_then(|n| n.parse::<u32>().ok()) {
@@ -91,7 +111,7 @@ pub fn start(latest: Latest, state: State) -> Share {
                 set(&state, ShareState::Off);
             }
         });
-        return Share { stop };
+        return;
     }
     std::thread::Builder::new()
         .name("screen-share".into())
@@ -144,10 +164,10 @@ pub fn start(latest: Latest, state: State) -> Share {
             let _ = rt.block_on(session.close());
         })
         .expect("screen share thread");
-    Share { stop }
 }
 
 /// Reads frames from GStreamer until `stop` is set or the stream ends.
+#[cfg(target_os = "linux")]
 fn capture(fd: Option<OwnedFd>, node: u32, latest: &Latest, state: &State, stop: &AtomicBool) -> Result<(), String> {
     let caps = format!("video/x-raw,format=RGBA,width={WIDTH},height={HEIGHT},framerate={FPS}/1,pixel-aspect-ratio=1/1");
     let mut cmd = Command::new("gst-launch-1.0");
@@ -235,6 +255,7 @@ fn test_pattern(latest: Latest, state: State, stop: Arc<AtomicBool>) {
 
 /// GStreamer's own messages go to ~/.cache/notteams/screen-share.log, for when a share shows
 /// nothing.
+#[cfg(target_os = "linux")]
 fn gst_log() -> Stdio {
     std::fs::File::create(crate::brand::cache_dir().join("screen-share.log")).map(Stdio::from).unwrap_or_else(|_| Stdio::null())
 }

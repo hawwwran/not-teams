@@ -86,7 +86,7 @@ pub struct TeamsApp {
     activity: std::sync::Arc<crate::activity::Activity>,
     quit: std::sync::Arc<crate::tray::QuitFlag>,
     /// Kept so the tray icon lives as long as the app; `None` when the desktop has no tray.
-    tray: Option<ksni::blocking::Handle<crate::tray::Tray>>,
+    tray: Option<crate::tray::TrayHandle>,
     owns_instance: bool,
     paste_key: crate::clipboard::PasteKey,
     new_chat: Option<crate::new_chat::NewChat>,
@@ -200,7 +200,7 @@ impl TeamsApp {
             let tray_handle = tray.clone();
             let _ = worker.tx.send(Command::SetBadge(Box::new(move |n| {
                 if let Some(t) = &tray_handle {
-                    t.update(|t| t.unread = n);
+                    t.set_unread(n);
                 }
                 crate::notify::launcher_count(n);
             })));

@@ -969,6 +969,20 @@ fn main() -> eframe::Result<()> {
         }
         return Ok(());
     }
+    // --icon-png <size> <file>: the logo as a PNG, for packaging (the macOS app's icon).
+    if let Some(i) = args.iter().position(|a| a == "--icon-png") {
+        let size = args.get(i + 1).and_then(|s| s.parse::<u32>().ok()).unwrap_or(512);
+        let file = args.get(i + 2).cloned().unwrap_or_else(|| "icon.png".into());
+        let saved = brand::logo_rgba(size)
+            .and_then(|rgba| image::RgbaImage::from_raw(size, size, rgba))
+            .ok_or_else(|| "the logo couldn't be drawn".to_string())
+            .and_then(|img| img.save(&file).map_err(|e| e.to_string()));
+        if let Err(e) = saved {
+            eprintln!("icon: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--offer") {
         match call::direct_offer_for_inspection() {
             Ok(o) => print!("{o}"),

@@ -1,5 +1,5 @@
 //! The tray icon (StatusNotifierItem over D-Bus; Zorin and KDE show it, GNOME with its
-//! AppIndicator extension) and keeping a single running copy of the app.
+//! AppIndicator extension; Linux only so far) and keeping a single running copy of the app.
 //!
 //! Closing the window can hide it to the tray instead of quitting (a setting, on by
 //! default). Clicking the tray icon, "Open NotTeams" in its menu, or starting the app again
@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui::{self, ViewportCommand};
+#[cfg(target_os = "linux")]
 use ksni::blocking::TrayMethods;
 
 /// Set when the person chose Quit, so the close that follows isn't turned into "hide".
@@ -19,6 +20,8 @@ use ksni::blocking::TrayMethods;
 pub struct QuitFlag(AtomicBool);
 
 impl QuitFlag {
+    // Set from the tray's Quit, and there's no tray outside Linux yet.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn set(&self) {
         self.0.store(true, Ordering::Relaxed);
     }
@@ -34,6 +37,21 @@ pub fn show_window(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
+/// The running tray icon; dropping every copy removes it.
+#[derive(Clone)]
+pub struct TrayHandle(#[cfg(target_os = "linux")] ksni::blocking::Handle<Tray>);
+
+impl TrayHandle {
+    /// Shows `count` unread chats and activity on the icon.
+    pub fn set_unread(&self, count: usize) {
+        #[cfg(target_os = "linux")]
+        self.0.update(|t| t.unread = count);
+        #[cfg(not(target_os = "linux"))]
+        let _ = count;
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub struct Tray {
     ctx: egui::Context,
     quit: Arc<QuitFlag>,
@@ -42,6 +60,7 @@ pub struct Tray {
     pub unread: usize,
 }
 
+#[cfg(target_os = "linux")]
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
         crate::brand::APP_ID.into()
@@ -89,6 +108,7 @@ impl ksni::Tray for Tray {
 }
 
 /// The icon with a red unread dot in its top-right corner (soft-edged, with a white ring).
+#[cfg(target_os = "linux")]
 fn with_dot(icon: &ksni::Icon) -> ksni::Icon {
     let w = icon.width as f32;
     let r = w * 0.24;
@@ -117,6 +137,7 @@ fn with_dot(icon: &ksni::Icon) -> ksni::Icon {
 }
 
 /// The logo for the tray, as ARGB32 in network byte order.
+#[cfg(target_os = "linux")]
 fn tray_icon() -> Vec<ksni::Icon> {
     [22u32, 32, 48, 64]
         .into_iter()
@@ -129,13 +150,21 @@ fn tray_icon() -> Vec<ksni::Icon> {
 }
 
 /// Starts the tray icon. `None` when the desktop has no tray (then closing quits).
-pub fn start(ctx: egui::Context, quit: Arc<QuitFlag>) -> Option<ksni::blocking::Handle<Tray>> {
+#[cfg(target_os = "linux")]
+pub fn start(ctx: egui::Context, quit: Arc<QuitFlag>) -> Option<TrayHandle> {
     // A sandbox may only own names under the app's id, not the spec's StatusNotifierItem-PID-N.
     Tray { ctx, quit, icon: tray_icon(), unread: 0 }
         .disable_dbus_name(crate::desktop::in_flatpak())
         .spawn()
+        .map(TrayHandle)
         .map_err(|e| eprintln!("No tray: {e}"))
         .ok()
+}
+
+/// No tray outside Linux yet: closing the window quits.
+#[cfg(not(target_os = "linux"))]
+pub fn start(_ctx: egui::Context, _quit: Arc<QuitFlag>) -> Option<TrayHandle> {
+    None
 }
 
 /// Removes the single-copy socket when the copy that owns it quits.

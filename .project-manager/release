@@ -284,6 +284,7 @@ run_release() {
     echo "::step Creating the GitHub release"
     gh release create "$PM_TAG" --repo "$REPO" --title "$APP_NAME $PM_VERSION" --notes-file "$body"
     echo "::url $(gh release view "$PM_TAG" --repo "$REPO" --json url --jq .url)"
+    echo "The macOS app is built on GitHub (workflow \"macOS app\") and attached to the release in about half an hour."
 }
 
 run_hwnhub() {

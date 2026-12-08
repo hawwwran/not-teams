@@ -1,0 +1,94 @@
+# The macOS app for each release: built on GitHub's Mac when a release is published (the
+# release script publishes it), for Apple silicon and Intel Macs in one app, and attached to
+# the release as NotTeams-<version>-macos.zip. It can be run by hand for an existing tag that
+# includes it (older tags still have Linux-only dependencies).
+#
+# Only commands, no third-party actions, so nothing outside this repository and the runner
+# image runs here. The app is signed ad hoc, not with an Apple developer ID: macOS asks once
+# before opening it (docs/distribution.md says how).
+
+name: macOS app
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach the app to (one made after the macOS build was added; older tags don't build on macOS)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 120
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      # The oldest macOS the app runs on.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - name: Get the source at the tag
+        run: git clone --depth 1 --branch "$TAG" "https://github.com/$GITHUB_REPOSITORY" src
+
+      - name: Rust 1.91 for both kinds of Mac
+        run: rustup toolchain install 1.91.0 --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+
+      - name: Build for Apple silicon
+        working-directory: src
+        run: cargo +1.91.0 build --release --locked --target aarch64-apple-darwin
+
+      - name: Build for Intel
+        working-directory: src
+        run: cargo +1.91.0 build --release --locked --target x86_64-apple-darwin
+
+      - name: Make NotTeams.app
+        working-directory: src
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          APP=NotTeams.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create -output "$APP/Contents/MacOS/notteams" \
+            target/aarch64-apple-darwin/release/notteams target/x86_64-apple-darwin/release/notteams
+
+          # The icon, drawn by the app itself from its logo.
+          mkdir notteams.iconset
+          for size in 16 32 128 256 512; do
+            "$APP/Contents/MacOS/notteams" --icon-png "$size" "notteams.iconset/icon_${size}x${size}.png"
+            "$APP/Contents/MacOS/notteams" --icon-png "$((size * 2))" "notteams.iconset/icon_${size}x${size}@2x.png"
+          done
+          iconutil -c icns notteams.iconset -o "$APP/Contents/Resources/notteams.icns"
+
+          cat > "$APP/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>NotTeams</string>
+            <key>CFBundleDisplayName</key><string>NotTeams</string>
+            <key>CFBundleIdentifier</key><string>com.hawwwran.notteams</string>
+            <key>CFBundleExecutable</key><string>notteams</string>
+            <key>CFBundleIconFile</key><string>notteams</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSMicrophoneUsageDescription</key><string>NotTeams uses the microphone in calls and meetings.</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$APP/Contents/Info.plist"
+
+          # Apple silicon runs no unsigned code; an ad-hoc signature is enough for that.
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --keepParent "$APP" "NotTeams-$VERSION-macos.zip"
+
+      - name: Attach it to the release
+        working-directory: src
+        run: gh release upload "$TAG" "NotTeams-$VERSION-macos.zip" --clobber --repo "$GITHUB_REPOSITORY"

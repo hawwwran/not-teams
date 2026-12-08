@@ -95,3 +95,25 @@ lacks them, and before hwnhub 7c7a43c it was bare (NotTeams' first release).
 `flatpak update --appstream <remote>` refreshes the copy at once (hwnhub's remote may be
 named after the app it was first installed with), then GNOME Software needs a restart
 (`gnome-software --quit`).
+
+## macOS
+
+Added 2026-12-08. `.github/workflows/macos.yml` builds the macOS app on GitHub's Mac
+(`macos-14`) whenever a release is published, which the release script does, and attaches
+`NotTeams-<version>-macos.zip` to the release. Running the workflow by hand with a tag
+builds and attaches it for an existing release, from the first release made with this
+workflow on (older tags still have Linux-only dependencies and don't build on macOS). One `NotTeams.app` holds both builds, Apple
+silicon and Intel (`lipo`), for macOS 11 and later.
+
+The app is signed ad hoc (`codesign --sign -`), which Apple silicon needs to run it at all,
+not with an Apple developer ID. So macOS refuses to open it the first time it's double-clicked
+("cannot be opened because the developer cannot be verified"). Either right-click it, choose
+Open and confirm, or clear the download mark once:
+`xattr -dr com.apple.quarantine /Applications/NotTeams.app`.
+
+What works on a Mac: sign-in, chats and channels, the calendar, activity, audio calls and
+meetings (CoreAudio), video from others (Cisco's macOS codec, downloaded on first start like on
+Linux), and sounds (`afplay`). Not yet: the camera (Video4Linux only), sharing the screen (the
+desktop portal and PipeWire), the tray icon, buttons in notifications (macOS shows plain ones:
+a click brings NotTeams forward), and pasting pictures with Cmd+V (X11). Closing the window
+quits, since there's no tray to keep it in.
