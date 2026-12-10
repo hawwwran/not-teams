@@ -67,6 +67,14 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.0" date="2026-12-10T11:42:51Z">
+      <description>
+        <ul>
+          <li>A Light/Dark theme switch under Settings &gt; General &gt; Appearance. The new theme applies straight away, with no restart.</li>
+          <li>Unicorn mode changes when the dark theme is also on. It uses a blood, rust and bile palette, adds drips under the top bar and darkens the window edges. Embers follow the pointer and clicks leave blood. Skulls, bats and ghosts appear around the window, eyes in the rail follow the pointer, and a red-eyed nightmare moves across the window.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.3" date="2026-12-10T08:25:57Z">
       <description>
         <ul>
