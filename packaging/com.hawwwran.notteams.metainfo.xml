@@ -67,6 +67,13 @@
   </content_rating>
 
   <releases>
+    <release version="0.3.3" date="2026-12-10T08:25:57Z">
+      <description>
+        <ul>
+          <li>The macOS download (<code>NotTeams-0.3.3-macos.zip</code>, one app for both Apple silicon and Intel Macs) is attached to this release. Versions 0.3.1 and 0.3.2 had no Mac download because the Mac build never ran.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-12-08T18:53:54Z">
       <description>
         <ul>
