@@ -15,7 +15,9 @@ const GUTTER: f32 = 60.0;
 const HEADER_H: f32 = 52.0;
 /// The answer is read again after this long while the view stays open.
 const REFRESH_EVERY: Duration = Duration::from_secs(300);
-const OOF_FILL: Color32 = Color32::from_rgb(0xEF, 0xE4, 0xF7);
+fn oof_fill() -> Color32 {
+    theme::either(Color32::from_rgb(0xEF, 0xE4, 0xF7), Color32::from_rgb(0x3B, 0x2F, 0x4A))
+}
 const OOF_BAR: Color32 = Color32::from_rgb(0x87, 0x64, 0xB8);
 const NOW_RED: Color32 = Color32::from_rgb(0xC4, 0x31, 0x4B);
 const JOIN_GREEN: Color32 = Color32::from_rgb(0x13, 0xA1, 0x0E);
@@ -284,11 +286,11 @@ impl CalendarUi {
         // Minutes pass: the now-line moves.
         ctx.request_repaint_after(Duration::from_secs(30));
 
-        egui::CentralPanel::default().frame(Frame::new().fill(BG_1)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(Frame::new().fill(bg_1())).show(ctx, |ui| {
             self.toolbar(ui, from, days);
             if let Some(e) = &self.error {
                 Frame::new().inner_margin(Margin::symmetric(20, 6)).show(ui, |ui| {
-                    ui.label(RichText::new(format!("The calendar couldn't be loaded. {e}")).font(theme::caption()).color(FG_ERROR));
+                    ui.label(RichText::new(format!("The calendar couldn't be loaded. {e}")).font(theme::caption()).color(fg_error()));
                 });
             }
             let dates: Vec<NaiveDate> = (0..days).map(|i| from + chrono::Duration::days(i)).collect();
@@ -299,7 +301,7 @@ impl CalendarUi {
             self.day_headers(ui, &dates, col_w);
             self.all_day_strip(ui, &dates, &events, col_w);
             let line = ui.cursor().top();
-            ui.painter().hline(ui.max_rect().x_range(), line, Stroke::new(1.0_f32, STROKE_2));
+            ui.painter().hline(ui.max_rect().x_range(), line, Stroke::new(1.0_f32, stroke_2()));
             let mut scroll = egui::ScrollArea::vertical().id_salt("calendar-grid").auto_shrink([false, false]);
             if !self.scrolled {
                 scroll = scroll.vertical_scroll_offset(self.scroll_hour * HOUR_H - 8.0);
@@ -360,23 +362,23 @@ impl CalendarUi {
             .open(&mut open)
             .show(ctx, |ui| {
                 let field = |ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str| {
-                    ui.label(RichText::new(label).font(theme::caption()).color(FG_3));
+                    ui.label(RichText::new(label).font(theme::caption()).color(fg_3()));
                     ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY));
                     ui.add_space(6.0);
                 };
                 field(ui, "Title", &mut form.subject, "Add a title");
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("Date").font(theme::caption()).color(FG_3));
+                        ui.label(RichText::new("Date").font(theme::caption()).color(fg_3()));
                         ui.add(egui::TextEdit::singleline(&mut form.date).desired_width(110.0));
                     });
                     if !form.all_day {
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("Start").font(theme::caption()).color(FG_3));
+                            ui.label(RichText::new("Start").font(theme::caption()).color(fg_3()));
                             ui.add(egui::TextEdit::singleline(&mut form.start).desired_width(60.0));
                         });
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("End").font(theme::caption()).color(FG_3));
+                            ui.label(RichText::new("End").font(theme::caption()).color(fg_3()));
                             ui.add(egui::TextEdit::singleline(&mut form.end).desired_width(60.0));
                         });
                     }
@@ -390,17 +392,17 @@ impl CalendarUi {
                 ui.add_space(6.0);
                 field(ui, "Invite people", &mut form.invitees, "E-mail addresses, separated by commas");
                 field(ui, "Location", &mut form.location, "Add a location");
-                ui.label(RichText::new("Details").font(theme::caption()).color(FG_3));
+                ui.label(RichText::new("Details").font(theme::caption()).color(fg_3()));
                 ui.add(egui::TextEdit::multiline(&mut form.description).desired_rows(3).desired_width(f32::INFINITY));
                 if let Some(e) = &form.error {
                     ui.add_space(6.0);
-                    ui.label(RichText::new(e).font(theme::caption()).color(FG_ERROR));
+                    ui.label(RichText::new(e).font(theme::caption()).color(fg_error()));
                 }
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().button_padding = BUTTON_PADDING;
                     let label = if form.invitees.trim().is_empty() { "Save" } else { "Send" };
-                    let save = egui::Button::new(RichText::new(if saving { "Saving…" } else { label }).color(FG_ON_BRAND).strong()).fill(BRAND).corner_radius(CornerRadius::same(RADIUS));
+                    let save = egui::Button::new(RichText::new(if saving { "Saving…" } else { label }).color(fg_on_brand()).strong()).fill(brand()).corner_radius(CornerRadius::same(RADIUS));
                     if ui.add_enabled(!saving, save).clicked() {
                         match form.event() {
                             Ok(event) => {
@@ -428,10 +430,10 @@ impl CalendarUi {
         Frame::new().inner_margin(Margin::symmetric(20, 0)).show(ui, |ui| {
             ui.set_height(56.0);
             ui.horizontal_centered(|ui| {
-                crate::unicorn::heading(ui, "Calendar", theme::strong(20.0), FG_1);
+                crate::unicorn::heading(ui, "Calendar", theme::strong(20.0), fg_1());
                 ui.add_space(16.0);
                 ui.spacing_mut().button_padding = BUTTON_PADDING;
-                let new = egui::Button::new(RichText::new("+ New event").color(FG_ON_BRAND).strong()).fill(BRAND).corner_radius(CornerRadius::same(RADIUS));
+                let new = egui::Button::new(RichText::new("+ New event").color(fg_on_brand()).strong()).fill(brand()).corner_radius(CornerRadius::same(RADIUS));
                 if ui.add(new).clicked() {
                     self.new_event_form();
                 }
@@ -440,14 +442,14 @@ impl CalendarUi {
                     self.anchor = Local::now().date_naive();
                 }
                 let step = if self.mode == Mode::Day { 1 } else { 7 };
-                if crate::icons::button(ui, crate::icons::Icon::ChevronLeft, 20.0, FG_2).on_hover_text("Previous").clicked() {
+                if crate::icons::button(ui, crate::icons::Icon::ChevronLeft, 20.0, fg_2()).on_hover_text("Previous").clicked() {
                     self.anchor -= chrono::Duration::days(step);
                 }
-                if crate::icons::button(ui, crate::icons::Icon::ChevronRight, 20.0, FG_2).on_hover_text("Next").clicked() {
+                if crate::icons::button(ui, crate::icons::Icon::ChevronRight, 20.0, fg_2()).on_hover_text("Next").clicked() {
                     self.anchor += chrono::Duration::days(step);
                 }
                 ui.add_space(8.0);
-                ui.label(RichText::new(range_label(from, days)).font(theme::strong(15.0)).color(FG_1));
+                ui.label(RichText::new(range_label(from, days)).font(theme::strong(15.0)).color(fg_1()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (mode, label) in [(Mode::Week, "Week"), (Mode::WorkWeek, "Work week"), (Mode::Day, "Day")] {
                         if ui.selectable_label(self.mode == mode, label).clicked() {
@@ -458,7 +460,7 @@ impl CalendarUi {
             });
         });
         let y = ui.cursor().top();
-        ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0_f32, STROKE_2));
+        ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0_f32, stroke_2()));
     }
 
     fn day_headers(&self, ui: &mut egui::Ui, dates: &[NaiveDate], col_w: f32) {
@@ -471,11 +473,11 @@ impl CalendarUi {
             let day_no = egui::pos2(x + 10.0, row.center().y);
             let disc = day_no + Vec2::new(16.0, 0.0);
             if is_today {
-                p.circle_filled(disc, 16.0, BRAND);
+                p.circle_filled(disc, 16.0, brand());
             }
             // Centred on the disc whether the number has one digit or two.
-            p.text(disc, Align2::CENTER_CENTER, d.day().to_string(), theme::strong(18.0), if is_today { FG_ON_BRAND } else { FG_1 });
-            p.text(day_no + Vec2::new(38.0, 0.0), Align2::LEFT_CENTER, d.format("%A").to_string(), theme::body(), if is_today { BRAND } else { FG_3 });
+            p.text(disc, Align2::CENTER_CENTER, d.day().to_string(), theme::strong(18.0), if is_today { fg_on_brand() } else { fg_1() });
+            p.text(day_no + Vec2::new(38.0, 0.0), Align2::LEFT_CENTER, d.format("%A").to_string(), theme::body(), if is_today { brand() } else { fg_3() });
         }
     }
 
@@ -507,14 +509,14 @@ impl CalendarUi {
         let p = ui.painter();
         for h in 0..24 {
             let y = grid.top() + h as f32 * HOUR_H;
-            p.hline((grid.left() + GUTTER)..=grid.right(), y, Stroke::new(1.0_f32, STROKE_2));
+            p.hline((grid.left() + GUTTER)..=grid.right(), y, Stroke::new(1.0_f32, stroke_2()));
             if h > 0 {
-                p.text(egui::pos2(grid.left() + GUTTER - 8.0, y), Align2::RIGHT_CENTER, format!("{h:02}:00"), theme::caption(), FG_3);
+                p.text(egui::pos2(grid.left() + GUTTER - 8.0, y), Align2::RIGHT_CENTER, format!("{h:02}:00"), theme::caption(), fg_3());
             }
         }
         for i in 0..=dates.len() {
             let x = grid.left() + GUTTER + col_w * i as f32;
-            p.vline(x, grid.y_range(), Stroke::new(1.0_f32, STROKE_2));
+            p.vline(x, grid.y_range(), Stroke::new(1.0_f32, stroke_2()));
         }
     }
 
@@ -540,8 +542,8 @@ impl CalendarUi {
             .fixed_pos(egui::pos2(x, at.top().clamp(screen.top() + 8.0, (screen.bottom() - 360.0).max(screen.top() + 8.0))))
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(BG_1)
-                    .stroke(Stroke::new(1.0_f32, STROKE_2))
+                    .fill(bg_1())
+                    .stroke(Stroke::new(1.0_f32, stroke_2()))
                     .corner_radius(CornerRadius::same(RADIUS_L))
                     .shadow(egui::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(45) })
                     .inner_margin(Margin { left: 20, right: 16, top: 16, bottom: 16 })
@@ -553,9 +555,9 @@ impl CalendarUi {
                         let _ = fill;
                         ui.painter().hline((top.left() - 20.0)..=(top.right() + 16.0), top.top() - 16.0 + 2.0, Stroke::new(4.0_f32, bar));
                         ui.horizontal(|ui| {
-                            ui.add(egui::Label::new(RichText::new(&e.subject).font(theme::strong(18.0)).color(FG_1)).wrap());
+                            ui.add(egui::Label::new(RichText::new(&e.subject).font(theme::strong(18.0)).color(fg_1())).wrap());
                             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                                if crate::icons::button(ui, crate::icons::Icon::Dismiss, 16.0, FG_3).on_hover_text("Close").clicked() {
+                                if crate::icons::button(ui, crate::icons::Icon::Dismiss, 16.0, fg_3()).on_hover_text("Close").clicked() {
                                     close = true;
                                 }
                             });
@@ -575,21 +577,21 @@ impl CalendarUi {
                         ui.add_space(10.0);
                         separator(ui);
                         info_row(ui, crate::icons::Icon::Clock, |ui| {
-                            ui.label(RichText::new(when_label(&e)).font(theme::body()).color(FG_1));
+                            ui.label(RichText::new(when_label(&e)).font(theme::body()).color(fg_1()));
                             if e.series {
                                 ui.add_space(6.0);
-                                ui.label(RichText::new("Series").font(theme::caption()).color(FG_3));
-                                crate::icons::show(ui, crate::icons::Icon::Repeat, 14.0, FG_3);
+                                ui.label(RichText::new("Series").font(theme::caption()).color(fg_3()));
+                                crate::icons::show(ui, crate::icons::Icon::Repeat, 14.0, fg_3());
                             }
                         });
                         if !e.location.is_empty() {
                             info_row(ui, crate::icons::Icon::Location, |ui| {
-                                ui.add(egui::Label::new(RichText::new(&e.location).font(theme::body()).color(FG_1)).wrap());
+                                ui.add(egui::Label::new(RichText::new(&e.location).font(theme::body()).color(fg_1())).wrap());
                             });
                         }
                         if e.is_online() {
                             info_row(ui, crate::icons::Icon::Video, |ui| {
-                                ui.label(RichText::new("Microsoft Teams meeting").font(theme::body()).color(FG_1));
+                                ui.label(RichText::new("Microsoft Teams meeting").font(theme::body()).color(fg_1()));
                             });
                         }
                         separator(ui);
@@ -601,12 +603,12 @@ impl CalendarUi {
                             } else {
                                 format!("{} invited you.", e.organizer)
                             };
-                            ui.add(egui::Label::new(RichText::new(who).font(theme::body()).color(FG_1)).wrap());
+                            ui.add(egui::Label::new(RichText::new(who).font(theme::body()).color(fg_1())).wrap());
                         });
                         if !e.preview.is_empty() {
                             info_row(ui, crate::icons::Icon::Description, |ui| {
                                 let text: String = e.preview.chars().take(400).collect();
-                                ui.add(egui::Label::new(RichText::new(text).font(theme::caption()).color(FG_2)).wrap());
+                                ui.add(egui::Label::new(RichText::new(text).font(theme::caption()).color(fg_2())).wrap());
                             });
                         }
                         let can_delete = organizer;
@@ -615,7 +617,7 @@ impl CalendarUi {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().button_padding = BUTTON_PADDING;
                                 if let Some(meetup) = e.meeting.as_ref().filter(|_| !e.cancelled) {
-                                    let join = egui::Button::new(RichText::new("Join").color(FG_ON_BRAND).strong()).fill(JOIN_GREEN).corner_radius(CornerRadius::same(RADIUS)).min_size(Vec2::new(72.0, 30.0));
+                                    let join = egui::Button::new(RichText::new("Join").color(fg_on_brand()).strong()).fill(JOIN_GREEN).corner_radius(CornerRadius::same(RADIUS)).min_size(Vec2::new(72.0, 30.0));
                                     if ui.add(join).clicked() {
                                         action = Some(CalAction::Join { meetup: meetup.clone(), title: e.subject.clone() });
                                         close = true;
@@ -638,8 +640,8 @@ impl CalendarUi {
                                             (false, true) => "Cancel meeting",
                                             (false, false) => "Delete",
                                         };
-                                        let button = egui::Button::new(RichText::new(label).color(if asking { FG_ON_BRAND } else { FG_ERROR }))
-                                            .fill(if asking { FG_ERROR } else { Color32::TRANSPARENT })
+                                        let button = egui::Button::new(RichText::new(label).color(if asking { fg_on_brand() } else { fg_error() }))
+                                            .fill(if asking { fg_error() } else { Color32::TRANSPARENT })
                                             .corner_radius(CornerRadius::same(RADIUS))
                                             .min_size(Vec2::new(0.0, 30.0));
                                         if ui.add(button).clicked() {
@@ -670,14 +672,14 @@ impl CalendarUi {
 fn answer_badge(ui: &mut egui::Ui, e: &CalendarEvent) {
     use crate::icons::Icon;
     let (icon, text, colour) = if e.cancelled {
-        (Icon::DismissCircle, "Cancelled", FG_ERROR)
+        (Icon::DismissCircle, "Cancelled", fg_error())
     } else {
         match e.response.as_str() {
-            "Accepted" => (Icon::CheckCircle, "You accepted", ACCEPTED),
+            "Accepted" => (Icon::CheckCircle, "You accepted", accepted()),
             "TentativelyAccepted" | "Tentative" => (Icon::QuestionCircle, "You replied tentative", TENTATIVE),
-            "Declined" => (Icon::DismissCircle, "You declined", FG_ERROR),
-            "Organizer" => (Icon::Person, "Your event", BRAND),
-            _ => (Icon::QuestionCircle, "You haven't replied", FG_3),
+            "Declined" => (Icon::DismissCircle, "You declined", fg_error()),
+            "Organizer" => (Icon::Person, "Your event", brand()),
+            _ => (Icon::QuestionCircle, "You haven't replied", fg_3()),
         }
     };
     Frame::new().fill(colour.gamma_multiply(0.12)).corner_radius(CornerRadius::same(12)).inner_margin(Margin::symmetric(8, 3)).show(ui, |ui| {
@@ -696,20 +698,22 @@ fn rsvp_buttons(ui: &mut egui::Ui, response: &str) -> Option<crate::calendar::Rs
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        for (rsvp, icon, label, colour) in [
-            (Rsvp::Accept, Icon::CheckCircle, "Accept", ACCEPTED),
-            (Rsvp::Tentative, Icon::QuestionCircle, "Tentative", TENTATIVE),
-            (Rsvp::Decline, Icon::DismissCircle, "Decline", FG_ERROR),
+        // The picked answer is filled with its colour under white letters, so Accept keeps the
+        // deep green there in both themes; the lighter dark-theme green tints the unselected icon.
+        for (rsvp, icon, label, colour, filled) in [
+            (Rsvp::Accept, Icon::CheckCircle, "Accept", accepted(), Color32::from_rgb(0x10, 0x7C, 0x10)),
+            (Rsvp::Tentative, Icon::QuestionCircle, "Tentative", TENTATIVE, TENTATIVE),
+            (Rsvp::Decline, Icon::DismissCircle, "Decline", fg_error(), fg_error()),
         ] {
             let on = rsvp.is(response);
-            let (fg, fill, stroke) = if on { (FG_ON_BRAND, colour, colour) } else { (FG_1, Color32::TRANSPARENT, STROKE_1) };
+            let (fg, fill, stroke) = if on { (fg_on_brand(), filled, filled) } else { (fg_1(), Color32::TRANSPARENT, stroke_1()) };
             let text = ui.painter().layout_no_wrap(label.to_string(), theme::body(), fg);
             let size = Vec2::new(BUTTON_PADDING.x * 2.0 + 18.0 + 6.0 + text.size().x, 30.0);
             let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-            let fill = if !on && resp.hovered() { BG_HOVER } else { fill };
+            let fill = if !on && resp.hovered() { bg_hover() } else { fill };
             ui.painter().rect(rect, CornerRadius::same(RADIUS), fill, Stroke::new(1.0_f32, stroke), egui::StrokeKind::Inside);
             let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.left() + BUTTON_PADDING.x + 9.0, rect.center().y), Vec2::splat(18.0));
-            crate::icons::paint(ui, icon_rect, icon, if on { FG_ON_BRAND } else { colour });
+            crate::icons::paint(ui, icon_rect, icon, if on { fg_on_brand() } else { colour });
             ui.painter().galley(egui::pos2(icon_rect.right() + 6.0, rect.center().y - text.size().y / 2.0), text, fg);
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(match rsvp {
                 Rsvp::Accept => "Accept, and let the organizer know",
@@ -728,7 +732,7 @@ fn rsvp_buttons(ui: &mut egui::Ui, response: &str) -> Option<crate::calendar::Rs
 fn info_row(ui: &mut egui::Ui, icon: crate::icons::Icon, content: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(4.0);
     ui.horizontal_top(|ui| {
-        crate::icons::show(ui, icon, 18.0, FG_3);
+        crate::icons::show(ui, icon, 18.0, fg_3());
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| content(ui));
     });
@@ -738,25 +742,27 @@ fn info_row(ui: &mut egui::Ui, icon: crate::icons::Icon, content: impl FnOnce(&m
 fn separator(ui: &mut egui::Ui) {
     ui.add_space(4.0);
     let r = ui.available_rect_before_wrap();
-    ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, STROKE_2));
+    ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, stroke_2()));
     ui.add_space(6.0);
 }
 
 /// Room around a button's text: wider at the sides, as Teams' buttons have.
 const BUTTON_PADDING: Vec2 = Vec2::new(16.0, 5.0);
 
-const ACCEPTED: Color32 = Color32::from_rgb(0x10, 0x7C, 0x10);
+fn accepted() -> Color32 {
+    theme::either(Color32::from_rgb(0x10, 0x7C, 0x10), Color32::from_rgb(0x54, 0xB0, 0x54))
+}
 const TENTATIVE: Color32 = Color32::from_rgb(0xBC, 0x8A, 0x00);
 
 /// The event's fill and its accent colour.
 fn colours(e: &CalendarEvent) -> (Color32, Color32) {
     let declined = e.cancelled || e.response == "Declined";
     match (declined, e.show_as) {
-        (true, _) => (BG_3, STROKE_1),
-        (_, ShowAs::OutOfOffice) => (OOF_FILL, OOF_BAR),
-        (_, ShowAs::Free) => (BG_1, STROKE_1),
-        (_, ShowAs::Tentative) => (BG_1, BRAND),
-        _ => (BRAND_TINT, BRAND),
+        (true, _) => (bg_3(), stroke_1()),
+        (_, ShowAs::OutOfOffice) => (oof_fill(), OOF_BAR),
+        (_, ShowAs::Free) => (bg_1(), stroke_1()),
+        (_, ShowAs::Tentative) => (bg_1(), brand()),
+        _ => (brand_tint(), brand()),
     }
 }
 
@@ -822,11 +828,11 @@ fn paint_event(ui: &mut egui::Ui, e: &CalendarEvent, rect: egui::Rect) -> bool {
     let resp = ui.interact(rect, egui::Id::new(("cal-event", &e.id, rect.min.x as i32, rect.min.y as i32)), Sense::click());
     let declined = e.cancelled || e.response == "Declined";
     let (fill, bar) = match (declined, e.show_as) {
-        (true, _) => (BG_3, STROKE_1),
-        (_, ShowAs::OutOfOffice) => (OOF_FILL, OOF_BAR),
-        (_, ShowAs::Free) => (BG_1, STROKE_1),
-        (_, ShowAs::Tentative) => (BG_1, BRAND),
-        _ => (BRAND_TINT, BRAND),
+        (true, _) => (bg_3(), stroke_1()),
+        (_, ShowAs::OutOfOffice) => (oof_fill(), OOF_BAR),
+        (_, ShowAs::Free) => (bg_1(), stroke_1()),
+        (_, ShowAs::Tentative) => (bg_1(), brand()),
+        _ => (brand_tint(), brand()),
     };
     let p = ui.painter_at(rect);
     let fill = if resp.hovered() { fill.gamma_multiply(0.96) } else { fill };
@@ -835,22 +841,22 @@ fn paint_event(ui: &mut egui::Ui, e: &CalendarEvent, rect: egui::Rect) -> bool {
         // Tentative: stripes, as Teams draws it.
         let mut x = rect.left() - rect.height();
         while x < rect.right() {
-            p.line_segment([egui::pos2(x, rect.bottom()), egui::pos2(x + rect.height(), rect.top())], Stroke::new(3.0_f32, BRAND_TINT));
+            p.line_segment([egui::pos2(x, rect.bottom()), egui::pos2(x + rect.height(), rect.top())], Stroke::new(3.0_f32, brand_tint()));
             x += 10.0;
         }
     }
     if matches!(e.show_as, ShowAs::Free | ShowAs::Tentative) || declined {
-        p.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0_f32, STROKE_1), egui::StrokeKind::Inside);
+        p.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0_f32, stroke_1()), egui::StrokeKind::Inside);
     }
     p.rect_filled(egui::Rect::from_min_size(rect.min, Vec2::new(4.0, rect.height())), CornerRadius { nw: RADIUS, sw: RADIUS, ne: 0, se: 0 }, bar);
-    let colour = if declined { FG_3 } else { FG_1 };
+    let colour = if declined { fg_3() } else { fg_1() };
     // Short events (a 15-minute stand-up) get one compact line, title and time.
     if rect.height() < 30.0 {
         let line = if e.all_day { e.subject.clone() } else { format!("{}  {}", e.subject, e.start.format("%H:%M")) };
         let font = egui::FontId::proportional((rect.height() - 3.0).clamp(9.0, 12.5));
         p.text(egui::pos2(rect.left() + 9.0, rect.center().y), Align2::LEFT_CENTER, line, font, colour);
         if e.cancelled {
-            p.hline((rect.left() + 9.0)..=(rect.right() - 4.0), rect.center().y, Stroke::new(1.0_f32, FG_3));
+            p.hline((rect.left() + 9.0)..=(rect.right() - 4.0), rect.center().y, Stroke::new(1.0_f32, fg_3()));
         }
         return resp.on_hover_text(format!("{} · {}", e.subject, time_range(e))).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
     }
@@ -860,15 +866,15 @@ fn paint_event(ui: &mut egui::Ui, e: &CalendarEvent, rect: egui::Rect) -> bool {
     let subject_h = subject.size().y;
     p.galley(egui::pos2(rect.left() + 9.0, y), subject.clone(), colour);
     if e.cancelled {
-        p.hline((rect.left() + 9.0)..=(rect.left() + 9.0 + subject.size().x), y + subject_h / lines.max(1) as f32 / 2.0, Stroke::new(1.0_f32, FG_3));
+        p.hline((rect.left() + 9.0)..=(rect.left() + 9.0 + subject.size().x), y + subject_h / lines.max(1) as f32 / 2.0, Stroke::new(1.0_f32, fg_3()));
     }
     y += subject_h + 1.0;
     if !e.all_day && y + 14.0 < rect.bottom() {
         let detail = if e.location.is_empty() { time_range(e) } else { format!("{} · {}", time_range(e), e.location) };
-        p.text(egui::pos2(rect.left() + 9.0, y), Align2::LEFT_TOP, detail, theme::caption(), FG_3);
+        p.text(egui::pos2(rect.left() + 9.0, y), Align2::LEFT_TOP, detail, theme::caption(), fg_3());
     }
     if e.is_online() && rect.height() > 22.0 && rect.width() > 60.0 {
-        crate::icons::paint(ui, egui::Rect::from_min_size(egui::pos2(rect.right() - 20.0, rect.top() + 4.0), Vec2::splat(14.0)), crate::icons::Icon::Video, if declined { FG_3 } else { BRAND });
+        crate::icons::paint(ui, egui::Rect::from_min_size(egui::pos2(rect.right() - 20.0, rect.top() + 4.0), Vec2::splat(14.0)), crate::icons::Icon::Video, if declined { fg_3() } else { brand() });
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

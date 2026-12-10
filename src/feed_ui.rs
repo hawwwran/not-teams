@@ -58,13 +58,13 @@ fn badge(ui: &egui::Ui, media: &mut Media, a: &Activity, center: egui::Pos2) {
     let p = ui.painter();
     if a.is_reaction() {
         if let Some(tex) = media.emoji.get(ui.ctx(), &a.subtype) {
-            p.circle_filled(center, 10.0, BG_1);
+            p.circle_filled(center, 10.0, bg_1());
             egui::Image::new((tex.id(), Vec2::splat(16.0))).paint_at(ui, egui::Rect::from_center_size(center, Vec2::splat(16.0)));
             return;
         }
     }
-    p.circle_filled(center, 9.0, BG_1);
-    p.circle_filled(center, 7.5, BRAND);
+    p.circle_filled(center, 9.0, bg_1());
+    p.circle_filled(center, 7.5, brand());
     let icon = if a.meeting.is_some() {
         crate::icons::Icon::Calendar
     } else if a.is_mention() || a.is_tag_mention() {
@@ -78,23 +78,23 @@ fn badge(ui: &egui::Ui, media: &mut Media, a: &Activity, center: egui::Pos2) {
 fn row(ui: &mut egui::Ui, media: &mut Media, a: &Activity, chats: &[Chat], selected: bool) -> egui::Response {
     let width = ui.available_width();
     // The headline may take one or two lines; the row is as tall as its text.
-    let time_w = ui.painter().layout_no_wrap(crate::ui::short_time_pub(a.time_ms), theme::caption(), FG_3).size().x;
+    let time_w = ui.painter().layout_no_wrap(crate::ui::short_time_pub(a.time_ms), theme::caption(), fg_3()).size().x;
     let text_w = width - 16.0 - 12.0 - 36.0 - 12.0 - 12.0 - time_w - 8.0;
     let title_font = if a.read { theme::body() } else { theme::strong(14.0) };
-    let title_h = ui.painter().layout(a.headline(), title_font, FG_1, text_w).size().y.min(40.0);
+    let title_h = ui.painter().layout(a.headline(), title_font, fg_1(), text_w).size().y.min(40.0);
     let preview_lines = if a.preview.is_empty() { 0.0 } else { 1.0 };
     let h = (8.0 + title_h + 2.0 + 18.0 * preview_lines + 16.0 + 4.0).max(56.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, h), Sense::click());
     let row = egui::Rect::from_min_max(rect.min + egui::vec2(8.0, 0.0), rect.max - egui::vec2(8.0, 0.0));
-    let bg = if selected { BG_SELECTED } else if resp.hovered() { LIST_HOVER } else { LIST_BG };
-    if bg != LIST_BG {
+    let bg = if selected { bg_selected() } else if resp.hovered() { list_hover() } else { list_bg() };
+    if bg != list_bg() {
         ui.painter().rect_filled(row, CornerRadius::same(RADIUS), bg);
     }
     if !a.read {
         ui.painter().rect_filled(
             egui::Rect::from_min_size(row.min + egui::vec2(0.0, 8.0), egui::vec2(3.0, h - 16.0)),
             CornerRadius::same(2),
-            BRAND,
+            brand(),
         );
     }
     let av = egui::Rect::from_min_size(row.min + egui::vec2(12.0, 10.0), Vec2::splat(36.0));
@@ -105,22 +105,22 @@ fn row(ui: &mut egui::Ui, media: &mut Media, a: &Activity, chats: &[Chat], selec
     let left = av.right() + 12.0;
     let p = ui.painter();
     let time = crate::ui::short_time_pub(a.time_ms);
-    let time_g = p.layout_no_wrap(time, theme::caption(), FG_3);
+    let time_g = p.layout_no_wrap(time, theme::caption(), fg_3());
     let time_w = time_g.size().x;
-    p.galley(egui::pos2(row.right() - 12.0 - time_w, row.top() + 10.0), time_g, FG_3);
+    p.galley(egui::pos2(row.right() - 12.0 - time_w, row.top() + 10.0), time_g, fg_3());
     let text_w = row.right() - 12.0 - time_w - 8.0 - left;
     let title_font = if a.read { theme::body() } else { theme::strong(14.0) };
-    let title = p.layout(a.headline(), title_font, FG_1, text_w);
+    let title = p.layout(a.headline(), title_font, fg_1(), text_w);
     let title_h = title.size().y.min(40.0);
-    p.galley(egui::pos2(left, row.top() + 8.0), title, FG_1);
+    p.galley(egui::pos2(left, row.top() + 8.0), title, fg_1());
     let mut y = row.top() + 8.0 + title_h + 2.0;
     if !a.preview.is_empty() {
-        let pv = crate::ui::fit_pub(ui, &a.preview.replace('\n', " "), theme::caption(), FG_2, row.right() - 12.0 - left);
-        ui.painter().galley(egui::pos2(left, y), pv, FG_2);
+        let pv = crate::ui::fit_pub(ui, &a.preview.replace('\n', " "), theme::caption(), fg_2(), row.right() - 12.0 - left);
+        ui.painter().galley(egui::pos2(left, y), pv, fg_2());
         y += 18.0;
     }
-    let where_g = crate::ui::fit_pub(ui, &place(a, chats), theme::caption(), FG_3, row.right() - 12.0 - left);
-    ui.painter().galley(egui::pos2(left, y), where_g, FG_3);
+    let where_g = crate::ui::fit_pub(ui, &place(a, chats), theme::caption(), fg_3(), row.right() - 12.0 - left);
+    ui.painter().galley(egui::pos2(left, y), where_g, fg_3());
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -150,7 +150,7 @@ pub fn list(
     ui.add_space(8.0);
     if !loaded {
         ui.add_space(24.0);
-        ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(BRAND)));
+        ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(brand())));
         return None;
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("activity").show(ui, |ui| {
@@ -164,7 +164,7 @@ pub fn list(
         }
         if !any {
             ui.add_space(16.0);
-            ui.vertical_centered(|ui| ui.label(RichText::new("Nothing here").color(FG_3)));
+            ui.vertical_centered(|ui| ui.label(RichText::new("Nothing here").color(fg_3())));
         }
         ui.add_space(8.0);
     });

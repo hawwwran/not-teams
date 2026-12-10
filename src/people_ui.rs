@@ -135,20 +135,20 @@ pub fn status_menu(ui: &mut egui::Ui, current: Option<&crate::people::Presence>)
     if let Some(p) = current {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-            paint_presence(ui.painter(), r.center(), 6.0, p.availability, BG_1);
+            paint_presence(ui.painter(), r.center(), 6.0, p.availability, bg_1());
             let text = if p.activity.is_empty() || p.activity == p.availability.as_api() {
                 p.availability.label().to_string()
             } else {
                 activity_label(&p.activity)
             };
-            ui.label(egui::RichText::new(text).color(FG_2));
+            ui.label(egui::RichText::new(text).color(fg_2()));
         });
         ui.add_space(4.0);
     }
     for a in CHOICES {
         let resp = ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-            paint_presence(ui.painter(), r.center(), 6.0, a, BG_1);
+            paint_presence(ui.painter(), r.center(), 6.0, a, bg_1());
             ui.add(egui::Button::new(status_label(a)).frame(false))
         });
         if resp.inner.clicked() {

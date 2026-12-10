@@ -88,6 +88,7 @@ pub struct TeamsApp {
     /// Unicorn mode's animations (sparkles, the galloping unicorn).
     unicorn: crate::unicorn::Unicorn,
     unicorn_forced: bool,
+    dark_forced: bool,
     /// The OPEN_ACTIVITY dev switch has been applied.
     open_activity_done: bool,
     /// Our own window controls, while unicorn mode hides the desktop's title bar.
@@ -311,6 +312,7 @@ impl TeamsApp {
             chrome: Default::default(),
             // UNICORN: unicorn mode for this run only (never saved), for screenshots of it.
             unicorn_forced: crate::brand::env("UNICORN").is_some(),
+            dark_forced: crate::brand::env("DARK").is_some(),
             call_note: None,
             calendar: Default::default(),
             upcoming: Vec::new(),
@@ -883,7 +885,7 @@ impl TeamsApp {
 impl eframe::App for TeamsApp {
     /// eframe clears to near-black by default, which showed as dark seams between panels.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        BG_5.to_normalized_gamma_f32()
+        bg_5().to_normalized_gamma_f32()
     }
 
     /// Files copied in a file manager are pasted as "file://" text; take them out before the
@@ -965,6 +967,7 @@ impl eframe::App for TeamsApp {
         }
         self.handle_events(ctx);
         self.poll(ctx);
+        theme::set_dark(ctx, self.settings.settings.dark_mode || self.dark_forced);
         // Before any panel, which may ask `unicorn::on`. Only the main screen dresses up.
         let wanted = self.settings.settings.unicorn_mode || self.unicorn_forced;
         let top_bar = matches!(self.screen, Screen::Main) && !self.call.extended_shown();
@@ -1209,7 +1212,7 @@ impl TeamsApp {
             }
             return;
         }
-        let dim = Color32::from_rgba_unmultiplied(255, 255, 255, 170);
+        let dim = theme::either(Color32::from_rgba_unmultiplied(255, 255, 255, 170), Color32::from_rgba_unmultiplied(10, 10, 10, 170));
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop")));
         let target = pointer.and_then(row_at);
         let visible = rows.iter().filter(|(_, r)| r.is_positive());
@@ -1219,8 +1222,8 @@ impl TeamsApp {
                 for (id, r) in visible {
                     if target.as_ref() == Some(id) {
                         let r = r.shrink2(Vec2::new(6.0, 1.0));
-                        painter.rect_filled(r, CornerRadius::same(RADIUS), BRAND.gamma_multiply(0.12));
-                        painter.rect_stroke(r, CornerRadius::same(RADIUS), Stroke::new(2.0_f32, BRAND), egui::StrokeKind::Inside);
+                        painter.rect_filled(r, CornerRadius::same(RADIUS), brand().gamma_multiply(0.12));
+                        painter.rect_stroke(r, CornerRadius::same(RADIUS), Stroke::new(2.0_f32, brand()), egui::StrokeKind::Inside);
                     } else {
                         painter.rect_filled(*r, CornerRadius::ZERO, dim);
                     }
@@ -1236,7 +1239,7 @@ impl TeamsApp {
                 for (_, r) in visible {
                     let r = r.shrink2(Vec2::new(6.0, 2.0));
                     let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-                    painter.extend(egui::Shape::dashed_line(&corners, Stroke::new(1.5_f32, BRAND), 6.0, 4.0));
+                    painter.extend(egui::Shape::dashed_line(&corners, Stroke::new(1.5_f32, brand()), 6.0, 4.0));
                 }
             }
         }
@@ -1247,14 +1250,14 @@ impl TeamsApp {
         }
         let Some(chat_id) = self.selected.clone() else { return };
         let title = self.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
-        painter.rect_filled(rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(232, 235, 250, 230));
-        painter.rect_stroke(rect.shrink(12.0), CornerRadius::same(RADIUS_L), Stroke::new(2.0_f32, BRAND), egui::StrokeKind::Inside);
+        painter.rect_filled(rect, CornerRadius::ZERO, theme::either(Color32::from_rgba_unmultiplied(232, 235, 250, 230), Color32::from_rgba_unmultiplied(51, 51, 87, 230)));
+        painter.rect_stroke(rect.shrink(12.0), CornerRadius::same(RADIUS_L), Stroke::new(2.0_f32, brand()), egui::StrokeKind::Inside);
         let text = if pointer.is_none() && !rows.is_empty() {
             format!("Drop files to send to {title}, or on a chat in the list")
         } else {
             format!("Drop files to send to {title}")
         };
-        painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::strong(18.0), BRAND_PRESSED_TEXT);
+        painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::strong(18.0), brand_pressed_text());
     }
 
     /// Where the pointer is in the window, from the X server (egui doesn't know while files are
@@ -1321,7 +1324,9 @@ const REMIND_BEFORE_SECS: i64 = 5 * 60;
 /// How many seen activity ids are remembered; the feed holds far fewer.
 const ACTIVITY_SEEN_KEPT: usize = 500;
 
-const BRAND_PRESSED_TEXT: Color32 = Color32::from_rgb(0x44, 0x47, 0x91);
+fn brand_pressed_text() -> Color32 {
+    theme::either(Color32::from_rgb(0x44, 0x47, 0x91), Color32::from_rgb(0xC5, 0xCB, 0xFA))
+}
 
 impl TeamsApp {
     fn take_screenshot(&mut self, ctx: &egui::Context) {
@@ -1358,9 +1363,9 @@ impl TeamsApp {
 // Shared drawing helpers.
 
 fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
-    let text = RichText::new(label).font(theme::strong(14.0)).color(FG_ON_BRAND);
+    let text = RichText::new(label).font(theme::strong(14.0)).color(fg_on_brand());
     let button = egui::Button::new(text)
-        .fill(if enabled { BRAND } else { STROKE_1 })
+        .fill(if enabled { brand() } else { stroke_1() })
         .stroke(Stroke::NONE)
         .corner_radius(CornerRadius::same(RADIUS))
         .min_size(Vec2::new(96.0, 32.0));
@@ -1368,11 +1373,11 @@ fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Respon
 }
 
 fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let text = RichText::new(label).font(theme::strong(14.0)).color(FG_1);
+    let text = RichText::new(label).font(theme::strong(14.0)).color(fg_1());
     ui.add(
         egui::Button::new(text)
-            .fill(BG_1)
-            .stroke(Stroke::new(1.0_f32, STROKE_1))
+            .fill(bg_1())
+            .stroke(Stroke::new(1.0_f32, stroke_1()))
             .corner_radius(CornerRadius::same(RADIUS))
             .min_size(Vec2::new(96.0, 32.0)),
     )
@@ -1381,7 +1386,7 @@ fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 fn error_banner(ui: &mut egui::Ui, error: &mut Option<String>) {
     let Some(text) = error.clone() else { return };
     Frame::new()
-        .fill(BG_ERROR)
+        .fill(bg_error())
         .stroke(Stroke::new(1.0_f32, hex_stroke_error()))
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::symmetric(12, 8))
@@ -1389,11 +1394,11 @@ fn error_banner(ui: &mut egui::Ui, error: &mut Option<String>) {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if theme::close_button(ui, 20.0, FG_ERROR).clicked() {
+                    if theme::close_button(ui, 20.0, fg_error()).clicked() {
                         *error = None;
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(&text).color(FG_ERROR).font(theme::caption())).truncate())
+                        ui.add(egui::Label::new(RichText::new(&text).color(fg_error()).font(theme::caption())).truncate())
                             .on_hover_text(&text);
                     });
                 });
@@ -1402,7 +1407,7 @@ fn error_banner(ui: &mut egui::Ui, error: &mut Option<String>) {
 }
 
 fn hex_stroke_error() -> Color32 {
-    Color32::from_rgb(0xEE, 0xAC, 0xB2)
+    theme::either(Color32::from_rgb(0xEE, 0xAC, 0xB2), Color32::from_rgb(0x8C, 0x24, 0x30))
 }
 
 fn short_time(ms: i64) -> String {
@@ -1440,10 +1445,10 @@ fn message_time(ms: i64) -> String {
 impl TeamsApp {
     fn starting_screen(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG_3))
+            .frame(Frame::new().fill(bg_3()))
             .show(ctx, |ui| {
                 ui.centered_and_justified(|ui| {
-                    ui.add(egui::Spinner::new().size(32.0).color(BRAND));
+                    ui.add(egui::Spinner::new().size(32.0).color(brand()));
                 });
             });
     }
@@ -1457,7 +1462,7 @@ impl TeamsApp {
         let mut open_page = false;
         let mut cancel = false;
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG_3))
+            .frame(Frame::new().fill(bg_3()))
             .show(ctx, |ui| {
                 let card_w = 440.0_f32.min(ui.available_width() - 32.0);
                 let card_h = 420.0;
@@ -1465,9 +1470,9 @@ impl TeamsApp {
                 ui.add_space(top);
                 ui.vertical_centered(|ui| {
                     Frame::new()
-                        .fill(BG_1)
+                        .fill(bg_1())
                         .corner_radius(CornerRadius::same(RADIUS_L))
-                        .stroke(Stroke::new(1.0_f32, STROKE_2))
+                        .stroke(Stroke::new(1.0_f32, stroke_2()))
                         .shadow(egui::Shadow {
                             offset: [0, 2],
                             blur: 8,
@@ -1480,10 +1485,10 @@ impl TeamsApp {
                             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                                 ui.horizontal(|ui| {
                                     theme::logo(ui, 32.0);
-                                    ui.label(RichText::new(crate::brand::NAME).font(theme::strong(18.0)).color(FG_1));
+                                    ui.label(RichText::new(crate::brand::NAME).font(theme::strong(18.0)).color(fg_1()));
                                 });
                                 ui.add_space(20.0);
-                                ui.label(RichText::new(crate::brand::SLOGAN).font(theme::strong(22.0)).color(BRAND));
+                                ui.label(RichText::new(crate::brand::SLOGAN).font(theme::strong(22.0)).color(brand()));
                                 ui.add_space(24.0);
                                 ui.label(RichText::new("Sign in").font(theme::strong(20.0)));
                                 ui.add_space(8.0);
@@ -1493,13 +1498,13 @@ impl TeamsApp {
                                             RichText::new(
                                                 "Use your work or school account to see your chats.",
                                             )
-                                            .color(FG_2),
+                                            .color(fg_2()),
                                         );
                                         ui.add_space(24.0);
                                         if let Some(err) = &self.error {
                                             ui.label(
                                                 RichText::new(err)
-                                                    .color(FG_ERROR)
+                                                    .color(fg_error())
                                                     .font(theme::caption()),
                                             );
                                             ui.add_space(12.0);
@@ -1509,7 +1514,7 @@ impl TeamsApp {
                                                 start = true;
                                             }
                                             if *waiting {
-                                                ui.add(egui::Spinner::new().color(BRAND));
+                                                ui.add(egui::Spinner::new().color(brand()));
                                             }
                                         });
                                     }
@@ -1518,11 +1523,11 @@ impl TeamsApp {
                                             RichText::new(
                                                 "Open the Microsoft sign-in page in your browser and enter this code:",
                                             )
-                                            .color(FG_2),
+                                            .color(fg_2()),
                                         );
                                         ui.add_space(16.0);
                                         Frame::new()
-                                            .fill(BG_3)
+                                            .fill(bg_3())
                                             .corner_radius(CornerRadius::same(RADIUS))
                                             .inner_margin(Margin::symmetric(16, 12))
                                             .show(ui, |ui| {
@@ -1530,7 +1535,7 @@ impl TeamsApp {
                                                     ui.label(
                                                         RichText::new(&c.user_code)
                                                             .font(egui::FontId::monospace(26.0))
-                                                            .color(FG_1),
+                                                            .color(fg_1()),
                                                     );
                                                     ui.with_layout(
                                                         Layout::right_to_left(Align::Center),
@@ -1539,7 +1544,7 @@ impl TeamsApp {
                                                                 .add(
                                                                     egui::Button::new(
                                                                         RichText::new("Copy")
-                                                                            .color(BRAND),
+                                                                            .color(brand()),
                                                                     )
                                                                     .frame(false),
                                                                 )
@@ -1554,7 +1559,7 @@ impl TeamsApp {
                                         ui.add_space(8.0);
                                         ui.label(
                                             RichText::new(&c.verification_uri)
-                                                .color(FG_3)
+                                                .color(fg_3())
                                                 .font(theme::caption()),
                                         );
                                         ui.add_space(24.0);
@@ -1570,10 +1575,10 @@ impl TeamsApp {
                                         });
                                         ui.add_space(16.0);
                                         ui.horizontal(|ui| {
-                                            ui.add(egui::Spinner::new().size(14.0).color(BRAND));
+                                            ui.add(egui::Spinner::new().size(14.0).color(brand()));
                                             ui.label(
                                                 RichText::new("Waiting for you to finish in the browser…")
-                                                    .color(FG_3)
+                                                    .color(fg_3())
                                                     .font(theme::caption()),
                                             );
                                         });
@@ -1722,8 +1727,8 @@ impl TeamsApp {
             .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 70.0))
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(BG_1)
-                    .stroke(Stroke::new(2.0_f32, BRAND))
+                    .fill(bg_1())
+                    .stroke(Stroke::new(2.0_f32, brand()))
                     .corner_radius(CornerRadius::same(RADIUS_L))
                     .shadow(egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(70) })
                     .inner_margin(Margin::same(22))
@@ -1731,15 +1736,15 @@ impl TeamsApp {
                         ui.set_width(460.0);
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-                            ui.painter().circle_filled(r.center(), 24.0, BRAND);
+                            ui.painter().circle_filled(r.center(), 24.0, brand());
                             crate::icons::paint(ui, r.shrink(12.0), Icon::Video, Color32::WHITE);
                             ui.add_space(10.0);
                             ui.vertical(|ui| {
-                                ui.label(RichText::new("Meeting started").font(theme::strong(13.0)).color(BRAND));
-                                ui.add(egui::Label::new(RichText::new(&title).font(theme::strong(20.0)).color(FG_1)).truncate());
+                                ui.label(RichText::new("Meeting started").font(theme::strong(13.0)).color(brand()));
+                                ui.add(egui::Label::new(RichText::new(&title).font(theme::strong(20.0)).color(fg_1())).truncate());
                                 let who = info.as_ref().and_then(|i| i.started_by.clone().or_else(|| i.organizer.clone()));
                                 if let Some(who) = who {
-                                    ui.label(RichText::new(format!("Started by {who}")).font(theme::body()).color(FG_2));
+                                    ui.label(RichText::new(format!("Started by {who}")).font(theme::body()).color(fg_2()));
                                 }
                             });
                         });
@@ -1768,11 +1773,11 @@ impl TeamsApp {
     fn status_note_editor(&mut self, ui: &mut egui::Ui) {
         let current = self.media.presence.get(&self.me_mri).map(|p| crate::html::to_plain_text(&p.note)).unwrap_or_default();
         let current = current.trim().to_string();
-        ui.label(RichText::new("Status message").font(theme::caption()).color(FG_3));
+        ui.label(RichText::new("Status message").font(theme::caption()).color(fg_3()));
         let draft = self.note_draft.get_or_insert_with(|| current.clone());
         ui.add(egui::TextEdit::multiline(draft).hint_text("Let people know what you're up to").desired_rows(2).desired_width(260.0));
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Clear after").font(theme::caption()).color(FG_3));
+            ui.label(RichText::new("Clear after").font(theme::caption()).color(fg_3()));
             egui::ComboBox::from_id_salt("note-expiry")
                 .selected_text(NOTE_EXPIRY[self.note_expiry.min(NOTE_EXPIRY.len() - 1)].0)
                 .show_ui(ui, |ui| {
@@ -1785,7 +1790,7 @@ impl TeamsApp {
             ui.spacing_mut().button_padding = Vec2::new(14.0, 4.0);
             let text = self.note_draft.clone().unwrap_or_default();
             let changed = text.trim() != current;
-            let save = egui::Button::new(RichText::new("Save").color(FG_ON_BRAND)).fill(BRAND).corner_radius(CornerRadius::same(RADIUS));
+            let save = egui::Button::new(RichText::new("Save").color(fg_on_brand())).fill(brand()).corner_radius(CornerRadius::same(RADIUS));
             if ui.add_enabled(changed && !text.trim().is_empty(), save).clicked() {
                 let expiry = note_expiry_time(NOTE_EXPIRY[self.note_expiry].1);
                 if let Some(p) = self.media.presence.get_mut(&self.me_mri) {
@@ -1812,11 +1817,11 @@ impl TeamsApp {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.label(RichText::new("Everyone in the chat will see that a message was deleted.").color(FG_2));
+                ui.label(RichText::new("Everyone in the chat will see that a message was deleted.").color(fg_2()));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().button_padding = Vec2::new(16.0, 5.0);
-                    let delete = egui::Button::new(RichText::new("Delete").color(FG_ON_BRAND).strong()).fill(FG_ERROR).corner_radius(CornerRadius::same(RADIUS));
+                    let delete = egui::Button::new(RichText::new("Delete").color(fg_on_brand()).strong()).fill(fg_error()).corner_radius(CornerRadius::same(RADIUS));
                     if ui.add(delete).clicked() {
                         answer = Some(true);
                     }
@@ -1849,7 +1854,7 @@ impl TeamsApp {
             .exact_height(TITLE_BAR_H)
             // No vertical margin: the search box would make the content taller than the bar,
             // and egui then leaves the overflow as a gap under it.
-            .frame(Frame::new().fill(BG_5).inner_margin(Margin::symmetric(12, 0)))
+            .frame(Frame::new().fill(bg_5()).inner_margin(Margin::symmetric(12, 0)))
             .show_separator_line(false)
             .show(ctx, |ui| {
                 let bar = ui.max_rect();
@@ -1865,7 +1870,7 @@ impl TeamsApp {
                     let y = full.bottom() - crate::unicorn::DIVIDER / 2.0;
                     crate::unicorn::divider(ui.painter(), egui::pos2(full.left(), y), egui::pos2(full.right(), y));
                 } else {
-                    ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, STROKE_2));
+                    ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, stroke_2()));
                 }
                 // Where the logo ends, the search box sits and the buttons on the right begin,
                 // for unicorn mode's friends.
@@ -1880,13 +1885,13 @@ impl TeamsApp {
                     let pad = ((ui.available_width() - search_w) / 2.0 - 40.0).max(8.0);
                     ui.add_space(pad);
                     let search = Frame::new()
-                        .fill(BG_1)
+                        .fill(bg_1())
                         .corner_radius(CornerRadius::same(RADIUS))
                         .inner_margin(Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.set_width(search_w - 20.0);
                             ui.horizontal(|ui| {
-                                crate::icons::show(ui, crate::icons::Icon::Search, 16.0, FG_3);
+                                crate::icons::show(ui, crate::icons::Icon::Search, 16.0, fg_3());
                                 let text_w = ui.available_width() - if self.filter.is_empty() { 0.0 } else { 24.0 };
                                 // The arrows pick a result in the list; Enter then opens it
                                 // instead of searching messages. Taken before the field sees
@@ -1914,7 +1919,7 @@ impl TeamsApp {
                                         .desired_width(text_w)
                                         .id(search_id),
                                 );
-                                if !self.filter.is_empty() && theme::close_button(ui, 18.0, FG_3).on_hover_text("Clear the search").clicked() {
+                                if !self.filter.is_empty() && theme::close_button(ui, 18.0, fg_3()).on_hover_text("Clear the search").clicked() {
                                     self.filter.clear();
                                     // Leaving search results too, back to the chats.
                                     if self.view == View::Search {
@@ -1958,7 +1963,7 @@ impl TeamsApp {
                             ui.add_space(10.0);
                         }
                         let me = (!self.me_mri.is_empty()).then(|| self.me_mri.clone());
-                        let r = crate::people_ui::avatar(ui, &mut self.media, &self.me_name, me.as_deref(), 32.0, true, BG_5)
+                        let r = crate::people_ui::avatar(ui, &mut self.media, &self.me_name, me.as_deref(), 32.0, true, bg_5())
                             .interact(Sense::click());
                         let tip = format!("{}\n{}", self.me_name, self.me_account);
                         ui.add_space(4.0);
@@ -1966,7 +1971,7 @@ impl TeamsApp {
                         let r = r.on_hover_text(tip);
                         egui::Popup::menu(&r).show(|ui| {
                             ui.label(RichText::new(&self.me_name).font(theme::strong(14.0)));
-                            ui.label(RichText::new(&self.me_account).color(FG_3).font(theme::caption()));
+                            ui.label(RichText::new(&self.me_account).color(fg_3()).font(theme::caption()));
                             ui.separator();
                             if let Some(choice) = crate::people_ui::status_menu(ui, self.media.presence.get(&self.me_mri)) {
                                 // Show it at once; the service's answer follows.
@@ -2071,7 +2076,7 @@ impl TeamsApp {
             .exact_width(RAIL_W)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::new().fill(BG_5).inner_margin(Margin::symmetric(4, 4)))
+            .frame(Frame::new().fill(bg_5()).inner_margin(Margin::symmetric(4, 4)))
             .show(ctx, |ui| {
                 if crate::unicorn::on(ctx) {
                     let rail = ui.max_rect().expand(4.0);
@@ -2128,14 +2133,14 @@ impl TeamsApp {
             .exact_width(LIST_W)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::new().fill(LIST_BG))
+            .frame(Frame::new().fill(list_bg()))
             .show(ctx, |ui| {
                 let panel = ui.max_rect();
                 list_panel_backdrop(ui, panel);
                 Frame::new()
                     .inner_margin(Margin { left: 20, right: 12, top: 14, bottom: 10 })
                     .show(ui, |ui| {
-                        crate::unicorn::heading(ui, "Activity", theme::strong(20.0), FG_1);
+                        crate::unicorn::heading(ui, "Activity", theme::strong(20.0), fg_1());
                     });
                 clicked = crate::feed_ui::list(
                     ui,
@@ -2214,7 +2219,7 @@ impl TeamsApp {
             .exact_width(LIST_W)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::new().fill(LIST_BG))
+            .frame(Frame::new().fill(list_bg()))
             .show(ctx, |ui| {
                 let panel = ui.max_rect();
                 list_panel_backdrop(ui, panel);
@@ -2227,7 +2232,7 @@ impl TeamsApp {
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            crate::unicorn::heading(ui, "Chat", theme::strong(20.0), FG_1);
+                            crate::unicorn::heading(ui, "Chat", theme::strong(20.0), fg_1());
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if crate::new_chat::button(ui, self.new_chat.is_some()).clicked() {
                                     self.channel_config = None;
@@ -2237,7 +2242,7 @@ impl TeamsApp {
                                     };
                                 }
                                 if self.chats_in_flight {
-                                    ui.add(egui::Spinner::new().size(14.0).color(FG_3));
+                                    ui.add(egui::Spinner::new().size(14.0).color(fg_3()));
                                 }
                             });
                         });
@@ -2276,7 +2281,7 @@ impl TeamsApp {
                 ui.add_space(6.0);
                 if !self.chats_loaded {
                     ui.add_space(24.0);
-                    ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(BRAND)));
+                    ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(brand())));
                     return;
                 }
                 let needle = self.filter.trim().to_string();
@@ -2313,7 +2318,7 @@ impl TeamsApp {
                         if !show_chats && !show_channels {
                             ui.add_space(16.0);
                             ui.vertical_centered(|ui| {
-                                ui.label(RichText::new("Turn on Chats or Channels above.").color(FG_3));
+                                ui.label(RichText::new("Turn on Chats or Channels above.").color(fg_3()));
                             });
                         }
                         // My own chat (notes) stays on top, whatever the search or filter.
@@ -2380,7 +2385,7 @@ impl TeamsApp {
                             if chats.is_empty() && people.is_empty() && !self.directory.searching {
                                 ui.horizontal(|ui| {
                                     ui.add_space(20.0);
-                                    ui.label(RichText::new("No chats").color(FG_3));
+                                    ui.label(RichText::new("No chats").color(fg_3()));
                                 });
                             }
                             if !people.is_empty() || (!needle.is_empty() && self.directory.searching) {
@@ -2388,7 +2393,7 @@ impl TeamsApp {
                                 if people.is_empty() {
                                     ui.horizontal(|ui| {
                                         ui.add_space(20.0);
-                                        ui.add(egui::Spinner::new().color(BRAND));
+                                        ui.add(egui::Spinner::new().color(brand()));
                                     });
                                 }
                                 for p in people {
@@ -2410,7 +2415,7 @@ impl TeamsApp {
                                         format!("Show more ({})", chats.len() - limit)
                                     };
                                     if ui
-                                        .add(egui::Button::new(RichText::new(label).font(theme::caption()).color(BRAND)).frame(false))
+                                        .add(egui::Button::new(RichText::new(label).font(theme::caption()).color(brand())).frame(false))
                                         .clicked()
                                     {
                                         self.chats_expanded = !self.chats_expanded;
@@ -2429,7 +2434,7 @@ impl TeamsApp {
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 ui.add_space(20.0);
-                                crate::unicorn::heading(ui, "Channels", theme::strong(12.0), FG_3);
+                                crate::unicorn::heading(ui, "Channels", theme::strong(12.0), fg_3());
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.add_space(12.0);
                                     if crate::settings_ui::small_cog(ui, "Choose teams and channels").clicked() {
@@ -2446,7 +2451,7 @@ impl TeamsApp {
                                         ui.add_space(20.0);
                                         let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
                                         team_tile(ui.painter(), r, team.unwrap_or(""));
-                                        ui.label(RichText::new(team.unwrap_or("")).font(theme::strong(13.0)).color(FG_2));
+                                        ui.label(RichText::new(team.unwrap_or("")).font(theme::strong(13.0)).color(fg_2()));
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                             ui.add_space(12.0);
                                             if crate::settings_ui::small_cog(ui, "Choose this team's channels").clicked() {
@@ -2472,7 +2477,7 @@ impl TeamsApp {
                             if channels.is_empty() {
                                 ui.horizontal(|ui| {
                                     ui.add_space(20.0);
-                                    ui.label(RichText::new("No channels").color(FG_3));
+                                    ui.label(RichText::new("No channels").color(fg_3()));
                                 });
                             }
                         }
@@ -2529,7 +2534,7 @@ impl TeamsApp {
         if let Some(page) = self.channel_config.clone() {
             let mut changed = false;
             let outcome = egui::CentralPanel::default()
-                .frame(Frame::new().fill(BG_1))
+                .frame(Frame::new().fill(bg_1()))
                 .show(ctx, |ui| crate::channel_config::show(ui, &page, &self.chats, &mut self.settings.settings, &mut changed))
                 .inner;
             if changed {
@@ -2548,11 +2553,11 @@ impl TeamsApp {
         }
         let selected = self.selected.clone();
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG_1))
+            .frame(Frame::new().fill(bg_1()))
             .show(ctx, |ui| {
                 let Some(chat_id) = selected else {
                     ui.centered_and_justified(|ui| {
-                        ui.label(RichText::new("Select a chat to start messaging").color(FG_3));
+                        ui.label(RichText::new("Select a chat to start messaging").color(fg_3()));
                     });
                     return;
                 };
@@ -2573,15 +2578,15 @@ impl TeamsApp {
                                     team_tile(ui.painter(), r, t);
                                 }
                                 None => {
-                                    crate::people_ui::avatar(ui, &mut self.media, &title, partner.as_deref(), 32.0, true, BG_1);
+                                    crate::people_ui::avatar(ui, &mut self.media, &title, partner.as_deref(), 32.0, true, bg_1());
                                 }
                             }
                             ui.add_space(4.0);
                             ui.vertical(|ui| {
                                 ui.add_space(if team.is_some() { 8.0 } else { 18.0 });
-                                crate::unicorn::heading(ui, &title, theme::strong(16.0), FG_1);
+                                crate::unicorn::heading(ui, &title, theme::strong(16.0), fg_1());
                                 if let Some(t) = &team {
-                                    ui.label(RichText::new(t).font(theme::caption()).color(FG_3));
+                                    ui.label(RichText::new(t).font(theme::caption()).color(fg_3()));
                                 }
                             });
                             ui.add_space(16.0);
@@ -2618,7 +2623,7 @@ impl TeamsApp {
                 ui.painter().hline(
                     line.x_range(),
                     ui.cursor().top(),
-                    Stroke::new(1.0_f32, STROKE_2),
+                    Stroke::new(1.0_f32, stroke_2()),
                 );
 
                 if let Some(err) = self.error.as_ref() {
@@ -2652,7 +2657,7 @@ impl TeamsApp {
         let Some(nc) = self.new_chat.as_mut() else { return };
         let media = &mut self.media;
         let outcome = egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG_1))
+            .frame(Frame::new().fill(bg_1()))
             .show(ctx, |ui| nc.show(ui, media))
             .inner;
         match outcome {
@@ -2704,13 +2709,13 @@ impl TeamsApp {
         egui::SidePanel::right("call-chat-panel")
             .exact_width(380.0)
             .resizable(false)
-            .frame(Frame::new().fill(BG_1))
+            .frame(Frame::new().fill(bg_1()))
             .show(ctx, |ui| {
                 Frame::new().inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Chat").font(theme::strong(15.0)).color(FG_1));
+                        ui.label(RichText::new("Chat").font(theme::strong(15.0)).color(fg_1()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if crate::icons::button(ui, Icon::Dismiss, 18.0, FG_3).on_hover_text("Close").clicked() {
+                            if crate::icons::button(ui, Icon::Dismiss, 18.0, fg_3()).on_hover_text("Close").clicked() {
                                 self.call.side = crate::call_ui::Side::Nothing;
                             }
                         });
@@ -2749,7 +2754,7 @@ impl TeamsApp {
         if jump_to_end {
             ui.ctx().request_repaint();
         }
-        let content_h = Frame::new().fill(BG_3).show(ui, |ui| {
+        let content_h = Frame::new().fill(bg_3()).show(ui, |ui| {
             crate::unicorn::wallpaper(ui, &mut self.media.emoji);
             ui.set_min_size(ui.available_size());
             scroll.show(ui, |ui| {
@@ -2763,11 +2768,11 @@ impl TeamsApp {
                             ui.add_space(40.0);
                             ui.vertical_centered(|ui| match &load_error {
                                 Some(e) => {
-                                    ui.label(RichText::new("Couldn't load this chat. Trying again…").color(FG_2));
-                                    ui.label(RichText::new(e).font(theme::caption()).color(FG_3));
+                                    ui.label(RichText::new("Couldn't load this chat. Trying again…").color(fg_2()));
+                                    ui.label(RichText::new(e).font(theme::caption()).color(fg_3()));
                                 }
                                 None => {
-                                    ui.add(egui::Spinner::new().color(BRAND));
+                                    ui.add(egui::Spinner::new().color(brand()));
                                 }
                             });
                             return;
@@ -2775,7 +2780,7 @@ impl TeamsApp {
                         if messages.is_empty() && outgoing.is_none_or(|o| o.is_empty()) {
                             ui.add_space(40.0);
                             ui.vertical_centered(|ui| {
-                                ui.label(RichText::new("No messages yet").color(FG_3));
+                                ui.label(RichText::new("No messages yet").color(fg_3()));
                             });
                         }
                         if is_channel {
@@ -2812,7 +2817,7 @@ impl TeamsApp {
                                         ui.scroll_to_rect(rect, Some(Align::Center));
                                     }
                                     if since.elapsed() < FOCUS_MARK {
-                                        ui.painter().set(behind, egui::Shape::rect_filled(rect.expand2(Vec2::new(10.0, 4.0)), CornerRadius::same(RADIUS), FOUND_BG));
+                                        ui.painter().set(behind, egui::Shape::rect_filled(rect.expand2(Vec2::new(10.0, 4.0)), CornerRadius::same(RADIUS), found_bg()));
                                         ui.ctx().request_repaint_after(Duration::from_millis(200));
                                     }
                                 }
@@ -2908,12 +2913,12 @@ impl TeamsApp {
         let content_w = (full_w - 40.0).min(1000.0);
         let side = ((full_w - content_w) / 2.0).max(20.0);
         Frame::new()
-            .fill(BG_3)
+            .fill(bg_3())
             .inner_margin(Margin { left: 0, right: 0, top: 8, bottom: 16 })
             .show(ui, |ui| centered_column(ui, side, content_w, |ui| {
                 ui.set_width(content_w);
                 if let Some(text) = self.typing_line(chat_id) {
-                    ui.label(RichText::new(text).font(theme::caption()).color(FG_2));
+                    ui.label(RichText::new(text).font(theme::caption()).color(fg_2()));
                     ui.add_space(2.0);
                     ui.ctx().request_repaint_after(Duration::from_secs(1));
                 }
@@ -2925,9 +2930,9 @@ impl TeamsApp {
                 if self.editing.as_ref().is_some_and(|(c, _)| c == chat_id) {
                     let cancel = ui
                         .horizontal(|ui| {
-                            crate::icons::show(ui, crate::icons::Icon::Edit, 16.0, BRAND);
-                            ui.label(RichText::new("Editing your message · Enter saves, Esc cancels").font(theme::caption()).color(FG_2));
-                            theme::close_button(ui, 18.0, FG_3).on_hover_text("Stop editing").clicked()
+                            crate::icons::show(ui, crate::icons::Icon::Edit, 16.0, brand());
+                            ui.label(RichText::new("Editing your message · Enter saves, Esc cancels").font(theme::caption()).color(fg_2()));
+                            theme::close_button(ui, 18.0, fg_3()).on_hover_text("Stop editing").clicked()
                         })
                         .inner;
                     if cancel || ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -2938,8 +2943,8 @@ impl TeamsApp {
                 }
                 if let Some(who) = &replying {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Replying to {who}'s post")).font(theme::caption()).color(FG_2));
-                        if theme::close_button(ui, 18.0, FG_3).on_hover_text("Start a new post instead").clicked() {
+                        ui.label(RichText::new(format!("Replying to {who}'s post")).font(theme::caption()).color(fg_2()));
+                        if theme::close_button(ui, 18.0, fg_3()).on_hover_text("Start a new post instead").clicked() {
                             self.reply_to = None;
                         }
                     });
@@ -2950,18 +2955,18 @@ impl TeamsApp {
                         let max = (ui.available_width() - 80.0).max(60.0);
                         ui.scope(|ui| {
                             ui.set_max_width(max);
-                            ui.add(egui::Label::new(RichText::new(&text).font(theme::caption()).color(FG_2)).truncate())
+                            ui.add(egui::Label::new(RichText::new(&text).font(theme::caption()).color(fg_2())).truncate())
                                 .on_hover_text(&text);
                         });
                         if let Some(p) = path {
                             if ui
-                                .add(egui::Button::new(RichText::new("Show").font(theme::caption()).color(BRAND)).frame(false))
+                                .add(egui::Button::new(RichText::new("Show").font(theme::caption()).color(brand())).frame(false))
                                 .clicked()
                             {
                                 let _ = open::that_detached(p.parent().unwrap_or(&p));
                             }
                         }
-                        if theme::close_button(ui, 18.0, FG_3).clicked() {
+                        if theme::close_button(ui, 18.0, fg_3()).clicked() {
                             self.notice = None;
                         }
                     });
@@ -2971,9 +2976,9 @@ impl TeamsApp {
                 let has_pending = self.pending.get(chat_id).is_some_and(|p| !p.is_empty());
                 let draft = self.drafts.entry(chat_id.to_string()).or_default();
                 let frame = Frame::new()
-                    .fill(BG_1)
+                    .fill(bg_1())
                     .corner_radius(CornerRadius::same(RADIUS))
-                    .stroke(Stroke::new(1.0_f32, STROKE_2))
+                    .stroke(Stroke::new(1.0_f32, stroke_2()))
                     .inner_margin(Margin::symmetric(12, 10));
                 let pending = self.pending.entry(chat_id.to_string()).or_default();
                 let media = &mut self.media;
@@ -3051,7 +3056,7 @@ impl TeamsApp {
                     ui.painter().hline(
                         r.x_range().shrink(2.0),
                         r.bottom() - 1.0,
-                        Stroke::new(2.0_f32, BRAND),
+                        Stroke::new(2.0_f32, brand()),
                     );
                 }
                 if pick_files {
@@ -3090,7 +3095,9 @@ const MEETING_ALERT_REPEAT: Duration = Duration::from_secs(4);
 const FOCUS_SCROLL: Duration = Duration::from_millis(1500);
 const FOCUS_MARK: Duration = Duration::from_secs(4);
 /// Behind a found message: not the brand tint, which my own messages already use.
-const FOUND_BG: Color32 = Color32::from_rgb(0xFF, 0xF4, 0xCE);
+fn found_bg() -> Color32 {
+    theme::either(Color32::from_rgb(0xFF, 0xF4, 0xCE), Color32::from_rgb(0x4A, 0x40, 0x14))
+}
 
 /// The tallest the message being typed gets before it scrolls.
 const COMPOSE_MAX_H: f32 = 200.0;
@@ -3108,12 +3115,12 @@ fn send_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let resp = resp.on_hover_text("Send (Enter)");
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), BRAND_TINT);
+        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), brand_tint());
     }
     let (icon, colour) = if enabled {
-        (crate::icons::Icon::SendFilled, BRAND)
+        (crate::icons::Icon::SendFilled, brand())
     } else {
-        (crate::icons::Icon::Send, FG_4)
+        (crate::icons::Icon::Send, fg_4())
     };
     crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), icon, colour);
     if enabled {
@@ -3133,14 +3140,14 @@ fn logo(ui: &mut egui::Ui) {
 }
 
 /// The chat and activity lists' background and right edge: a grey line, or in unicorn mode
-/// a pastel glow and a rainbow line.
+/// a glow and a line in its colours.
 fn list_panel_backdrop(ui: &egui::Ui, panel: egui::Rect) {
     if crate::unicorn::on(ui.ctx()) {
         crate::unicorn::side_panel(ui.painter(), panel, 45);
         let x = panel.right() - crate::unicorn::DIVIDER / 2.0;
         crate::unicorn::divider(ui.painter(), egui::pos2(x, panel.top()), egui::pos2(x, panel.bottom()));
     } else {
-        ui.painter().vline(panel.right() - 0.5, panel.y_range(), Stroke::new(1.0_f32, STROKE_2));
+        ui.painter().vline(panel.right() - 0.5, panel.y_range(), Stroke::new(1.0_f32, stroke_2()));
     }
 }
 
@@ -3154,19 +3161,20 @@ fn rail_item(
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(60.0, 56.0), Sense::click());
     let p = ui.painter();
-    // Unicorn mode: each button its own colour, the chosen one on a white tile ringed in rainbow.
+    // Unicorn mode: each button its own colour, the chosen one on a white (by night black) tile
+    // ringed in rainbow.
     let ink = crate::unicorn::ink(ui.ctx(), label);
     if ink.is_some() && active {
-        p.rect_filled(rect.shrink(3.0), CornerRadius::same(RADIUS_L), Color32::from_white_alpha(220));
+        p.rect_filled(rect.shrink(3.0), CornerRadius::same(RADIUS_L), theme::either(Color32::from_white_alpha(220), Color32::from_black_alpha(200)));
         crate::unicorn::outline(p, rect.shrink(3.0), RADIUS_L as f32);
     } else if resp.hovered() && !active {
-        p.rect_filled(rect.shrink(2.0), CornerRadius::same(RADIUS), BG_4);
+        p.rect_filled(rect.shrink(2.0), CornerRadius::same(RADIUS), bg_4());
     }
     let colour = match ink {
         Some(c) if active => c,
         Some(c) => c.gamma_multiply(0.75),
-        None if active => BRAND,
-        None => FG_3,
+        None if active => brand(),
+        None => fg_3(),
     };
     if active {
         let bar = egui::Rect::from_min_size(
@@ -3192,7 +3200,7 @@ fn rail_item(
         let w = (g.size().x + 8.0).max(16.0);
         let c = rect.center() + Vec2::new(12.0, -16.0);
         let pill = egui::Rect::from_center_size(c, Vec2::new(w, 16.0));
-        p.rect(pill, CornerRadius::same(8), UNREAD_RED, Stroke::new(1.5_f32, BG_5), egui::StrokeKind::Outside);
+        p.rect(pill, CornerRadius::same(8), UNREAD_RED, Stroke::new(1.5_f32, bg_5()), egui::StrokeKind::Outside);
         p.galley(c - g.size() / 2.0, g, Color32::WHITE);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -3224,20 +3232,20 @@ fn tab(ui: &mut egui::Ui, label: &str, active: bool) {
     let galley = ui.painter().layout_no_wrap(
         label.to_string(),
         if active { theme::strong(14.0) } else { theme::body() },
-        if active { FG_1 } else { FG_3 },
+        if active { fg_1() } else { fg_3() },
     );
     let size = galley.size() + Vec2::new(8.0, 0.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(size.x, 56.0), Sense::hover());
     ui.painter().galley(
         egui::pos2(rect.left() + 4.0, rect.center().y - galley.size().y / 2.0),
         galley,
-        FG_1,
+        fg_1(),
     );
     if active {
         ui.painter().hline(
             rect.x_range().shrink(4.0),
             rect.bottom() - 2.0,
-            Stroke::new(3.0_f32, BRAND),
+            Stroke::new(3.0_f32, brand()),
         );
     }
 }
@@ -3264,7 +3272,7 @@ fn centered_column<R>(ui: &mut egui::Ui, side: f32, content_w: f32, add: impl Fn
 pub(crate) fn pinned_separator(ui: &mut egui::Ui) {
     ui.add_space(4.0);
     let r = ui.available_rect_before_wrap();
-    ui.painter().hline((r.left() + 20.0)..=(r.right() - 12.0), r.top(), Stroke::new(1.0_f32, STROKE_2));
+    ui.painter().hline((r.left() + 20.0)..=(r.right() - 12.0), r.top(), Stroke::new(1.0_f32, stroke_2()));
     ui.add_space(6.0);
 }
 
@@ -3276,14 +3284,14 @@ pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, ch
         egui::pos2(rect.right() - 8.0, rect.bottom()),
     );
     let p = ui.painter();
-    let selected_fill = crate::unicorn::selected_row(ui.ctx()).unwrap_or(BG_SELECTED);
+    let selected_fill = crate::unicorn::selected_row(ui.ctx()).unwrap_or(bg_selected());
     if selected {
         p.rect_filled(row, CornerRadius::same(RADIUS), selected_fill);
     } else if resp.hovered() {
-        p.rect_filled(row, CornerRadius::same(RADIUS), LIST_HOVER);
+        p.rect_filled(row, CornerRadius::same(RADIUS), list_hover());
     }
     let av_c = egui::pos2(row.left() + 12.0 + 16.0, row.center().y);
-    let ring = if selected { selected_fill } else if resp.hovered() { LIST_HOVER } else { LIST_BG };
+    let ring = if selected { selected_fill } else if resp.hovered() { list_hover() } else { list_bg() };
     let av_rect = egui::Rect::from_center_size(av_c, Vec2::splat(32.0));
     match &chat.team {
         // Channels get their team's square tile, as in Teams.
@@ -3298,26 +3306,26 @@ pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, ch
 
     let text_left = row.left() + 12.0 + 32.0 + 12.0;
     let time = chat.last_time_ms.map(short_time).unwrap_or_default();
-    let time_g = p.layout_no_wrap(time, theme::caption(), FG_3);
+    let time_g = p.layout_no_wrap(time, theme::caption(), fg_3());
     let time_w = time_g.size().x;
     p.galley(
         egui::pos2(row.right() - 12.0 - time_w, row.top() + 9.0),
         time_g,
-        FG_3,
+        fg_3(),
     );
     let name_w = (row.right() - 12.0 - time_w - 8.0 - text_left).max(20.0);
     let name_font = if chat.unread { theme::strong(14.0) } else { theme::body() };
     let name_g = p.layout(
         chat.title.clone(),
         name_font,
-        FG_1,
+        fg_1(),
         f32::INFINITY,
     );
     let name_g = truncate(ui, &chat.title, name_g, name_w, chat.unread, 14.0);
-    p.galley(egui::pos2(text_left, row.top() + 7.0), name_g, FG_1);
+    p.galley(egui::pos2(text_left, row.top() + 7.0), name_g, fg_1());
 
     let preview_w = (row.right() - 12.0 - text_left).max(20.0);
-    let preview_colour = if chat.unread { FG_1 } else { FG_3 };
+    let preview_colour = if chat.unread { fg_1() } else { fg_3() };
     let prev_font = if chat.unread { theme::strong(12.0) } else { theme::caption() };
     let preview = one_line(&chat.preview);
     rich_line(ui, media, &preview, egui::pos2(text_left, row.top() + 28.0), preview_w, prev_font, preview_colour);
@@ -3325,7 +3333,7 @@ pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, ch
         ui.painter().circle_filled(
             egui::pos2(row.right() - 16.0, row.top() + 34.0),
             4.0,
-            BRAND,
+            brand(),
         );
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -3339,13 +3347,13 @@ fn hide_button(ui: &mut egui::Ui, row: &egui::Response, selected: bool) -> bool 
     if !(row.hovered() || resp.hovered()) {
         return false;
     }
-    let base = if selected { crate::unicorn::selected_row(ui.ctx()).unwrap_or(BG_SELECTED) } else { LIST_HOVER };
+    let base = if selected { crate::unicorn::selected_row(ui.ctx()).unwrap_or(bg_selected()) } else { list_hover() };
     // Covers the time beneath it.
     ui.painter().rect_filled(area.expand2(Vec2::new(10.0, 0.0)), CornerRadius::same(RADIUS), base);
     if resp.hovered() {
-        ui.painter().circle_filled(area.center(), 11.0, BG_4);
+        ui.painter().circle_filled(area.center(), 11.0, bg_4());
     }
-    crate::icons::paint(ui, egui::Rect::from_center_size(area.center(), Vec2::splat(14.0)), Icon::Dismiss, if resp.hovered() { FG_1 } else { FG_3 });
+    crate::icons::paint(ui, egui::Rect::from_center_size(area.center(), Vec2::splat(14.0)), Icon::Dismiss, if resp.hovered() { fg_1() } else { fg_3() });
     resp.on_hover_text("Hide this chat until someone writes in it").on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -3369,10 +3377,13 @@ pub fn filter_chip(ui: &mut egui::Ui, label: &str, on: bool, unread_badge: usize
         .scope(|ui| {
             ui.spacing_mut().button_padding = Vec2::new(14.0, 4.0);
             let ink = crate::unicorn::ink(ui.ctx(), label);
-            let colour = ink.unwrap_or(BRAND);
-            let button = egui::Button::new(text.color(if on { Color32::WHITE } else { FG_2 }))
-                .fill(if on { colour } else { BG_1 })
-                .stroke(Stroke::new(if ink.is_some() { 2.0_f32 } else { 1.0_f32 }, if on || ink.is_some() { colour } else { STROKE_1 }))
+            let colour = ink.unwrap_or(brand());
+            // Some unicorn inks (lemon, bone) are too light for white letters.
+            let light_ink = ink.is_some_and(|c| 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32 > 150.0);
+            let on_text = if light_ink { Color32::from_gray(0x24) } else { Color32::WHITE };
+            let button = egui::Button::new(text.color(if on { on_text } else { fg_2() }))
+                .fill(if on { colour } else { bg_1() })
+                .stroke(Stroke::new(if ink.is_some() { 2.0_f32 } else { 1.0_f32 }, if on || ink.is_some() { colour } else { stroke_1() }))
                 .corner_radius(CornerRadius::same(14))
                 .min_size(Vec2::new(0.0, 28.0));
             ui.add(button)
@@ -3380,7 +3391,7 @@ pub fn filter_chip(ui: &mut egui::Ui, label: &str, on: bool, unread_badge: usize
         .inner;
     if !on && unread_badge > 0 {
         let c = resp.rect.right_top() + Vec2::new(-4.0, 3.0);
-        count_badge(ui.painter(), c, unread_badge, LIST_BG);
+        count_badge(ui.painter(), c, unread_badge, list_bg());
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -3403,16 +3414,16 @@ fn unread_button(ui: &mut egui::Ui, n: usize, active: bool) -> egui::Response {
     let p = ui.painter();
     let c = rect.center();
     if active {
-        p.circle_filled(c, 14.0, BRAND);
+        p.circle_filled(c, 14.0, brand());
         p.circle_filled(c, 11.5, UNREAD_RED);
     } else {
-        p.circle_filled(c, 12.0, if n > 0 { UNREAD_RED } else { BG_1 });
+        p.circle_filled(c, 12.0, if n > 0 { UNREAD_RED } else { bg_1() });
         if n == 0 {
-            p.circle_stroke(c, 12.0, Stroke::new(1.0_f32, STROKE_1));
+            p.circle_stroke(c, 12.0, Stroke::new(1.0_f32, stroke_1()));
         }
     }
     let text = if n > 99 { "99+".to_string() } else { n.to_string() };
-    let colour = if n > 0 || active { Color32::WHITE } else { FG_3 };
+    let colour = if n > 0 || active { Color32::WHITE } else { fg_3() };
     p.text(c, Align2::CENTER_CENTER, text, theme::strong(12.0), colour);
     let tip = if active { "Showing unread only. Click to show everything." } else { "Show unread only" };
     resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -3440,7 +3451,7 @@ fn mark_pick(ui: &egui::Ui, row: &egui::Response, picked: bool, scroll: bool) {
     if !picked {
         return;
     }
-    ui.painter().rect_stroke(row.rect.shrink2(Vec2::new(6.0, 1.0)), CornerRadius::same(RADIUS), Stroke::new(2.0_f32, BRAND), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(row.rect.shrink2(Vec2::new(6.0, 1.0)), CornerRadius::same(RADIUS), Stroke::new(2.0_f32, brand()), egui::StrokeKind::Inside);
     if scroll {
         row.scroll_to_me(None);
     }
@@ -3450,7 +3461,7 @@ fn section_caption(ui: &mut egui::Ui, text: &str) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.add_space(20.0);
-        crate::unicorn::heading(ui, text, theme::strong(12.0), FG_3);
+        crate::unicorn::heading(ui, text, theme::strong(12.0), fg_3());
     });
     ui.add_space(2.0);
 }
@@ -3529,7 +3540,7 @@ fn truncate(
         return galley;
     }
     let font = if bold { theme::strong(size) } else { egui::FontId::proportional(size) };
-    fit(ui, text, font, FG_1, width)
+    fit(ui, text, font, fg_1(), width)
 }
 
 /// Shortens a single line with an ellipsis so it fits `width`.
@@ -3570,13 +3581,13 @@ fn message_row(
         ui.with_layout(Layout::top_down(Align::Max), |ui| {
             if !grouped || m.edited {
                 let line = if m.edited { format!("{} · Edited", message_time(m.time_ms)) } else { message_time(m.time_ms) };
-                ui.label(RichText::new(line).font(theme::caption()).color(FG_3));
+                ui.label(RichText::new(line).font(theme::caption()).color(fg_3()));
                 ui.add_space(2.0);
             }
             body = ui
                 .scope(|ui| {
                     if !m.text.is_empty() {
-                        let fill = crate::unicorn::my_bubble(ui.ctx(), &m.id).unwrap_or(BRAND_TINT);
+                        let fill = crate::unicorn::my_bubble(ui.ctx(), &m.id).unwrap_or(brand_tint());
                         message_bubble(ui, media, m, fill, max_bubble);
                     }
                     crate::media_ui::attachments(ui, media, &m.images, &m.files, max_bubble);
@@ -3592,16 +3603,16 @@ fn message_row(
                 ui.add_space(32.0);
             } else {
                 let mri = (!m.sender_mri.is_empty()).then_some(m.sender_mri.as_str());
-                crate::people_ui::avatar(ui, media, &m.sender_name, mri, 32.0, false, BG_3);
+                crate::people_ui::avatar(ui, media, &m.sender_name, mri, 32.0, false, bg_3());
             }
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 if !grouped {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&m.sender_name).font(theme::caption()).color(FG_2));
-                        ui.label(RichText::new(message_time(m.time_ms)).font(theme::caption()).color(FG_3));
+                        ui.label(RichText::new(&m.sender_name).font(theme::caption()).color(fg_2()));
+                        ui.label(RichText::new(message_time(m.time_ms)).font(theme::caption()).color(fg_3()));
                         if m.edited {
-                            ui.label(RichText::new("Edited").font(theme::caption()).color(FG_3));
+                            ui.label(RichText::new("Edited").font(theme::caption()).color(fg_3()));
                         }
                     });
                     ui.add_space(2.0);
@@ -3609,7 +3620,7 @@ fn message_row(
                 body = ui
                     .scope(|ui| {
                         if !m.text.is_empty() {
-                            message_bubble(ui, media, m, BG_1, max_bubble);
+                            message_bubble(ui, media, m, bg_1(), max_bubble);
                         }
                         crate::media_ui::attachments(ui, media, &m.images, &m.files, max_bubble);
                     })
@@ -3691,8 +3702,8 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
     let mut reply = false;
     ui.add_space(12.0);
     Frame::new()
-        .fill(BG_1)
-        .stroke(Stroke::new(1.0_f32, STROKE_2))
+        .fill(bg_1())
+        .stroke(Stroke::new(1.0_f32, stroke_2()))
         .corner_radius(CornerRadius::same(RADIUS_L))
         .inner_margin(Margin { left: 16, right: 16, top: 2, bottom: 10 })
         .show(ui, |ui| {
@@ -3702,19 +3713,19 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
                 Some(root) => {
                     if !root.subject.trim().is_empty() {
                         ui.add_space(10.0);
-                        ui.label(RichText::new(root.subject.trim()).font(theme::strong(16.0)).color(FG_1));
+                        ui.label(RichText::new(root.subject.trim()).font(theme::strong(16.0)).color(fg_1()));
                     }
                     message_row(ui, media, root, false, inner_w, true);
                 }
                 None => {
                     ui.add_space(10.0);
-                    ui.label(RichText::new("Replies to an earlier post").font(theme::caption()).color(FG_3));
+                    ui.label(RichText::new("Replies to an earlier post").font(theme::caption()).color(fg_3()));
                 }
             }
             if !post.replies.is_empty() {
                 ui.add_space(8.0);
                 let r = ui.max_rect();
-                ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, STROKE_2));
+                ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, stroke_2()));
                 ui.add_space(2.0);
                 let mut prev: Option<&Message> = None;
                 for m in &post.replies {
@@ -3730,8 +3741,8 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
             let link = ui
                 .horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    crate::icons::show(ui, Icon::Reply, 14.0, BRAND);
-                    ui.add(egui::Button::new(RichText::new("Reply").font(theme::strong(13.0)).color(BRAND)).frame(false))
+                    crate::icons::show(ui, Icon::Reply, 14.0, brand());
+                    ui.add(egui::Button::new(RichText::new("Reply").font(theme::strong(13.0)).color(brand())).frame(false))
                 })
                 .inner;
             if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -3778,7 +3789,7 @@ const EMOJI_SIZE: f32 = 20.0;
 /// Text with emoji pictures in it, wrapping between words.
 fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, text: &str) {
     if !text.contains(crate::html::EMOJI_START) {
-        ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(FG_1)).wrap().selectable(true));
+        ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(fg_1())).wrap().selectable(true));
         return;
     }
     let line_h = ui.fonts_mut(|f| f.row_height(&theme::body())).max(EMOJI_SIZE);
@@ -3796,7 +3807,7 @@ fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, text: &str) 
                     match piece {
                         crate::html::Piece::Text(t) => {
                             for word in t.split_inclusive([' ', '\u{A0}']) {
-                                ui.add(egui::Label::new(RichText::new(word).font(theme::body()).color(FG_1)).extend().selectable(true));
+                                ui.add(egui::Label::new(RichText::new(word).font(theme::body()).color(fg_1())).extend().selectable(true));
                             }
                         }
                         crate::html::Piece::Emoji { id, alt } => emoji(ui, media, id, alt),
@@ -3824,7 +3835,7 @@ fn emoji(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, id: &str, alt: &
             if state.is_none() {
                 media.wanted.push(emoji_ref(id));
             }
-            ui.add(egui::Label::new(RichText::new(alt).font(theme::body()).color(FG_1)));
+            ui.add(egui::Label::new(RichText::new(alt).font(theme::body()).color(fg_1())));
         }
     }
 }
@@ -3833,22 +3844,22 @@ fn emoji(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, id: &str, alt: &
 /// and the start of it, as Teams shows it. Clicking it shows the quoted message.
 fn quote_box(ui: &mut egui::Ui, q: &crate::html::Quote) -> egui::Response {
     let inner = Frame::new()
-        .fill(BG_3)
-        .stroke(Stroke::new(1.0_f32, STROKE_2))
+        .fill(bg_3())
+        .stroke(Stroke::new(1.0_f32, stroke_2()))
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin { left: 14, right: 12, top: 6, bottom: 6 })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&q.author).font(theme::caption()).color(FG_2));
+                ui.label(RichText::new(&q.author).font(theme::caption()).color(fg_2()));
                 if let Some(t) = q.time_ms {
-                    ui.label(RichText::new(message_time(t)).font(theme::caption()).color(FG_3));
+                    ui.label(RichText::new(message_time(t)).font(theme::caption()).color(fg_3()));
                 }
             });
             let preview: String = q.preview.chars().take(300).collect();
-            ui.add(egui::Label::new(RichText::new(preview).font(theme::body()).color(FG_1)).wrap().selectable(false));
+            ui.add(egui::Label::new(RichText::new(preview).font(theme::body()).color(fg_1())).wrap().selectable(false));
         });
     let r = inner.response.rect;
-    ui.painter().vline(r.left() + 4.0, (r.top() + 6.0)..=(r.bottom() - 6.0), Stroke::new(3.0_f32, STROKE_1));
+    ui.painter().vline(r.left() + 4.0, (r.top() + 6.0)..=(r.bottom() - 6.0), Stroke::new(3.0_f32, stroke_1()));
     inner.response.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Show the quoted message")
 }
 
@@ -3856,11 +3867,11 @@ fn quote_box(ui: &mut egui::Ui, q: &crate::html::Quote) -> egui::Response {
 /// sideways when wider than the message.
 fn table(ui: &mut egui::Ui, t: &crate::html::Table, n: usize) {
     egui::ScrollArea::horizontal().id_salt(("table", n, ui.next_auto_id())).show(ui, |ui| {
-        Frame::new().stroke(Stroke::new(1.0_f32, STROKE_2)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
+        Frame::new().stroke(Stroke::new(1.0_f32, stroke_2())).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
             egui::Grid::new(("message-table", n, ui.next_auto_id())).striped(true).spacing(Vec2::new(18.0, 6.0)).show(ui, |ui| {
                 for (r, row) in t.rows.iter().enumerate() {
                     for cell in row {
-                        let text = RichText::new(cell).font(if r == 0 && t.header { theme::strong(13.5) } else { theme::body() }).color(FG_1);
+                        let text = RichText::new(cell).font(if r == 0 && t.header { theme::strong(13.5) } else { theme::body() }).color(fg_1());
                         ui.add(egui::Label::new(text).selectable(true).extend());
                     }
                     ui.end_row();
@@ -3875,7 +3886,7 @@ fn bubble_frame(fill: Color32) -> Frame {
         .fill(fill)
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::symmetric(16, 8))
-        .shadow(if fill == BG_1 {
+        .shadow(if fill == bg_1() {
             egui::Shadow { offset: [0, 1], blur: 2, spread: 0, color: Color32::from_black_alpha(20) }
         } else {
             egui::Shadow::NONE
@@ -3887,7 +3898,7 @@ fn bubble(ui: &mut egui::Ui, text: &str, fill: Color32, max_w: f32) {
         .fill(fill)
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::symmetric(16, 8))
-        .shadow(if fill == BG_1 {
+        .shadow(if fill == bg_1() {
             egui::Shadow {
                 offset: [0, 1],
                 blur: 2,
@@ -3899,7 +3910,7 @@ fn bubble(ui: &mut egui::Ui, text: &str, fill: Color32, max_w: f32) {
         })
         .show(ui, |ui| {
             ui.set_max_width(max_w - 32.0);
-            ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(FG_1)).wrap().selectable(true));
+            ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(fg_1())).wrap().selectable(true));
         });
 }
 
@@ -3910,17 +3921,17 @@ fn call_row(ui: &mut egui::Ui, m: &Message) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         let missed = call.duration_secs.is_none();
-        crate::icons::show(ui, if missed { Icon::CallEnd } else { Icon::Call }, 18.0, if missed { FG_ERROR } else { FG_2 });
+        crate::icons::show(ui, if missed { Icon::CallEnd } else { Icon::Call }, 18.0, if missed { fg_error() } else { fg_2() });
         ui.add_space(10.0);
-        ui.label(RichText::new(message_time(m.time_ms)).font(theme::caption()).color(FG_3));
+        ui.label(RichText::new(message_time(m.time_ms)).font(theme::caption()).color(fg_3()));
         ui.add_space(8.0);
         match call.duration_secs {
             Some(d) => {
-                ui.label(RichText::new("Call ended").font(theme::body()).color(FG_1));
-                ui.label(RichText::new(crate::api::call_length(d)).font(theme::strong(14.0)).color(FG_1));
+                ui.label(RichText::new("Call ended").font(theme::body()).color(fg_1()));
+                ui.label(RichText::new(crate::api::call_length(d)).font(theme::strong(14.0)).color(fg_1()));
             }
             None => {
-                ui.label(RichText::new("Missed call").font(theme::body()).color(FG_ERROR));
+                ui.label(RichText::new("Missed call").font(theme::body()).color(fg_error()));
             }
         }
     });
@@ -3929,7 +3940,7 @@ fn call_row(ui: &mut egui::Ui, m: &Message) {
 fn event_row(ui: &mut egui::Ui, m: &Message) {
     ui.add_space(10.0);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(&m.text).font(theme::caption()).color(FG_3));
+        ui.label(RichText::new(&m.text).font(theme::caption()).color(fg_3()));
     });
 }
 
@@ -3942,19 +3953,19 @@ fn outgoing_row(ui: &mut egui::Ui, o: &Outgoing, content_w: f32) {
                 ui.label(
                     RichText::new(format!("{}  Sending…", message_time(o.sent_ms)))
                         .font(theme::caption())
-                        .color(FG_3),
+                        .color(fg_3()),
                 );
             }
             SendState::Failed(e) => {
                 ui.label(
                     RichText::new(format!("Not sent: {e}"))
                         .font(theme::caption())
-                        .color(FG_ERROR),
+                        .color(fg_error()),
                 );
             }
         }
         ui.add_space(2.0);
-        let fill = if matches!(o.state, SendState::Failed(_)) { BG_ERROR } else { BRAND_TINT };
+        let fill = if matches!(o.state, SendState::Failed(_)) { bg_error() } else { brand_tint() };
         let mut text = o.text.clone();
         for name in &o.attachments {
             if !text.is_empty() {
@@ -4002,22 +4013,22 @@ fn running_for(since: chrono::DateTime<chrono::Local>) -> String {
 fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::MeetingInfo>, busy: bool) -> Option<StripAction> {
     let mut action = None;
     Frame::new()
-        .fill(BRAND_TINT)
+        .fill(brand_tint())
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::symmetric(10, 8))
         .outer_margin(Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                crate::icons::show(ui, Icon::Video, 18.0, BRAND);
+                crate::icons::show(ui, Icon::Video, 18.0, brand());
                 ui.add_space(4.0);
                 let join_w = 92.0;
                 let text = ui.vertical(|ui| {
                     ui.set_max_width((ui.available_width() - join_w).max(80.0));
                     let started = info.and_then(|i| i.started).map(|t| format!("In progress · {}", running_for(t))).unwrap_or_else(|| "Meeting in progress".into());
-                    ui.add(egui::Label::new(RichText::new(started).font(theme::caption()).color(BRAND)).truncate());
-                    ui.add(egui::Label::new(RichText::new(&chat.title).font(theme::strong(13.0)).color(FG_1)).truncate());
+                    ui.add(egui::Label::new(RichText::new(started).font(theme::caption()).color(brand())).truncate());
+                    ui.add(egui::Label::new(RichText::new(&chat.title).font(theme::strong(13.0)).color(fg_1())).truncate());
                     if let Some(who) = info.and_then(|i| i.started_by.clone().or_else(|| i.organizer.clone())) {
-                        ui.add(egui::Label::new(RichText::new(format!("Started by {who}")).font(theme::caption()).color(FG_2)).truncate());
+                        ui.add(egui::Label::new(RichText::new(format!("Started by {who}")).font(theme::caption()).color(fg_2())).truncate());
                     }
                 });
                 let resp = text.response.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -4041,12 +4052,12 @@ fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::Meeti
 /// Everything known about a meeting going on, in the strip's hover card.
 fn meeting_details(ui: &mut egui::Ui, chat: &Chat, info: &crate::api::MeetingInfo) {
     ui.set_max_width(320.0);
-    ui.label(RichText::new(&chat.title).font(theme::strong(14.0)).color(FG_1));
+    ui.label(RichText::new(&chat.title).font(theme::strong(14.0)).color(fg_1()));
     ui.add_space(4.0);
     let row = |ui: &mut egui::Ui, label: &str, value: String| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(label).font(theme::caption()).color(FG_3));
-            ui.label(RichText::new(value).font(theme::body()).color(FG_1));
+            ui.label(RichText::new(label).font(theme::caption()).color(fg_3()));
+            ui.label(RichText::new(value).font(theme::body()).color(fg_1()));
         });
     };
     let kind = match info.kind.as_str() {
@@ -4068,7 +4079,7 @@ fn meeting_details(ui: &mut egui::Ui, chat: &Chat, info: &crate::api::MeetingInf
         row(ui, "Started", format!("{} (running {})", t.format("%H:%M"), running_for(t)));
     }
     ui.add_space(4.0);
-    ui.label(RichText::new("Who's in shows once you join. Click to open its chat.").font(theme::caption()).color(FG_3));
+    ui.label(RichText::new("Who's in shows once you join. Click to open its chat.").font(theme::caption()).color(fg_3()));
 }
 
 #[cfg(test)]

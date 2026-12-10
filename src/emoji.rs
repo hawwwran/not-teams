@@ -25,6 +25,11 @@ icons!(
     "party", "smile", "wink", "cry", "thinking", "ok", "pray", "eyes", "hundred", "rofl",
     // Unicorn mode's friends (src/unicorn.rs).
     "unicorn", "rainbow", "sparkles", "rocket", "trex", "cat",
+    // ...and its friends after dark.
+    "skull", "ghost", "bat", "spider", "spider_web", "crescent_moon", "candle", "coffin", "eye",
+    "black_cat", "broken_heart", "wilted_flower",
+    // The unicorn recoloured, with red eyes.
+    "nightmare",
 );
 
 /// Which bundled icon a Teams reaction key uses. Keys are names ("like") or
@@ -135,6 +140,8 @@ mod tests {
             "like", "heart", "laugh", "surprised", "sad", "angry", "muscle", "check", "fire", "clap",
             "party", "smile", "wink", "cry", "thinking", "ok", "pray", "eyes", "hundred", "rofl",
             "unicorn", "rainbow", "sparkles", "rocket", "trex", "cat",
+            "skull", "ghost", "bat", "spider", "spider_web", "crescent_moon", "candle", "coffin", "eye",
+            "black_cat", "broken_heart", "wilted_flower", "nightmare",
         ] {
             let img = rasterise(svg(name).unwrap()).unwrap_or_else(|| panic!("{name} didn't render"));
             assert!(img.pixels.iter().any(|p| p.a() > 0), "{name} is empty");

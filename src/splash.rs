@@ -55,7 +55,7 @@ impl Splash {
                 // Swallows clicks so nothing underneath reacts while it's up.
                 let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
                 let p = ui.painter();
-                p.rect_filled(rect, 0.0, BG_3.gamma_multiply(opacity));
+                p.rect_filled(rect, 0.0, bg_3().gamma_multiply(opacity));
 
                 let c = rect.center();
                 let logo = egui::Rect::from_center_size(c - egui::vec2(0.0, 70.0), egui::Vec2::splat(96.0));
@@ -65,30 +65,30 @@ impl Splash {
                     Align2::CENTER_CENTER,
                     brand::SLOGAN,
                     theme::strong(28.0),
-                    BRAND.gamma_multiply(opacity),
+                    brand().gamma_multiply(opacity),
                 );
                 p.text(
                     c + egui::vec2(0.0, 50.0),
                     Align2::CENTER_CENTER,
                     brand::TAGLINE,
                     egui::FontId::proportional(15.0),
-                    FG_3.gamma_multiply(opacity),
+                    fg_3().gamma_multiply(opacity),
                 );
                 // The legal note, small, at the bottom.
                 let mut job = egui::text::LayoutJob::simple(
                     brand::DISCLAIMER.to_string(),
                     egui::FontId::proportional(11.0),
-                    FG_3.gamma_multiply(opacity * 0.85),
+                    fg_3().gamma_multiply(opacity * 0.85),
                     (rect.width() - 80.0).min(560.0),
                 );
                 job.halign = egui::Align::Center;
                 let note = ui.fonts_mut(|f| f.layout_job(job));
                 // A centred galley is laid out around x = 0, so it's placed at the centre line.
-                p.galley(egui::pos2(c.x, rect.bottom() - 24.0 - note.size().y), note, FG_3);
+                p.galley(egui::pos2(c.x, rect.bottom() - 24.0 - note.size().y), note, fg_3());
                 if self.ready_at.is_none() {
                     egui::Spinner::new()
                         .size(22.0)
-                        .color(BRAND.gamma_multiply(opacity))
+                        .color(brand().gamma_multiply(opacity))
                         .paint_at(ui, egui::Rect::from_center_size(c + egui::vec2(0.0, 100.0), egui::Vec2::splat(22.0)));
                 }
             });

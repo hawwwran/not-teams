@@ -46,7 +46,10 @@ pub struct Settings {
     pub sounds: crate::sounds::Choice,
     /// Download Cisco's OpenH264 codec for video in calls (src/codec.rs).
     pub cisco_h264: bool,
-    /// Rainbows and emoji friends around the window (src/unicorn.rs).
+    /// The dark theme instead of the light one (src/theme.rs).
+    pub dark_mode: bool,
+    /// Rainbows and emoji friends around the window (src/unicorn.rs); with the dark theme,
+    /// its darker side.
     pub unicorn_mode: bool,
     /// Chats hidden from the list (meeting chats nobody writes in again), by id, with the
     /// time of their newest message when hidden: a newer one brings the chat back, as in Teams.
@@ -74,6 +77,7 @@ impl Default for Settings {
             meeting_start_alerts: true,
             sounds: Default::default(),
             cisco_h264: true,
+            dark_mode: false,
             unicorn_mode: false,
             hidden_chats: Default::default(),
         }

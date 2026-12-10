@@ -32,15 +32,15 @@ pub fn panel(ctx: &egui::Context, search: &Search, media: &mut Media, chats: &[C
         .exact_width(LIST_W)
         .resizable(false)
         .show_separator_line(false)
-        .frame(egui::Frame::new().fill(LIST_BG))
+        .frame(egui::Frame::new().fill(list_bg()))
         .show(ctx, |ui| {
             let panel = ui.max_rect();
-            ui.painter().vline(panel.right() - 0.5, panel.y_range(), egui::Stroke::new(1.0_f32, STROKE_2));
+            ui.painter().vline(panel.right() - 0.5, panel.y_range(), egui::Stroke::new(1.0_f32, stroke_2()));
             egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 12, top: 14, bottom: 4 }).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Messages").font(theme::strong(20.0)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if theme::close_button(ui, 20.0, FG_3).on_hover_text("Close the search").clicked() {
+                        if theme::close_button(ui, 20.0, fg_3()).on_hover_text("Close the search").clicked() {
                             action = Some(SearchAction::Close);
                         }
                     });
@@ -52,7 +52,7 @@ pub fn panel(ctx: &egui::Context, search: &Search, media: &mut Media, chats: &[C
                     (false, 1) => format!("1 message with “{q}”"),
                     (false, n) => format!("{n} messages with “{q}”"),
                 };
-                ui.label(RichText::new(found).font(theme::caption()).color(FG_3));
+                ui.label(RichText::new(found).font(theme::caption()).color(fg_3()));
             });
             if let Some((chat, open)) = own {
                 if crate::ui::chat_row(ui, media, chat, open).clicked() {
@@ -62,7 +62,7 @@ pub fn panel(ctx: &egui::Context, search: &Search, media: &mut Media, chats: &[C
             }
             if let Some(e) = &search.error {
                 egui::Frame::new().inner_margin(egui::Margin::symmetric(20, 8)).show(ui, |ui| {
-                    ui.label(RichText::new(e).font(theme::caption()).color(FG_ERROR));
+                    ui.label(RichText::new(e).font(theme::caption()).color(fg_error()));
                 });
             }
             ui.add_space(4.0);
@@ -75,11 +75,11 @@ pub fn panel(ctx: &egui::Context, search: &Search, media: &mut Media, chats: &[C
                 }
                 if search.loading {
                     ui.add_space(16.0);
-                    ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(BRAND)));
+                    ui.vertical_centered(|ui| ui.add(egui::Spinner::new().color(brand())));
                 } else if search.page.more && search.page.hits.len() < search.page.total as usize {
                     ui.add_space(8.0);
                     ui.vertical_centered(|ui| {
-                        let more = egui::Button::new(RichText::new("Show more").color(BRAND)).min_size(Vec2::new(0.0, 28.0));
+                        let more = egui::Button::new(RichText::new("Show more").color(brand())).min_size(Vec2::new(0.0, 28.0));
                         if ui.add(more).clicked() {
                             action = Some(SearchAction::More);
                         }
@@ -116,8 +116,8 @@ fn row(ui: &mut egui::Ui, media: &mut Media, hit: &SearchHit, query: &str, chats
     let h = 8.0 + 18.0 + snippet.size().y + 2.0 + 16.0 + 10.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, h.max(60.0)), Sense::click());
     let row = egui::Rect::from_min_max(rect.min + egui::vec2(8.0, 0.0), rect.max - egui::vec2(8.0, 0.0));
-    let bg = if selected { BG_SELECTED } else if resp.hovered() { LIST_HOVER } else { LIST_BG };
-    if bg != LIST_BG {
+    let bg = if selected { bg_selected() } else if resp.hovered() { list_hover() } else { list_bg() };
+    if bg != list_bg() {
         ui.painter().rect_filled(row, CornerRadius::same(RADIUS), bg);
     }
     let av = egui::Rect::from_min_size(row.min + egui::vec2(12.0, 10.0), Vec2::splat(36.0));
@@ -127,17 +127,17 @@ fn row(ui: &mut egui::Ui, media: &mut Media, hit: &SearchHit, query: &str, chats
     let left = av.right() + 12.0;
     let p = ui.painter();
     let time = hit.time.map(|t| crate::ui::short_time_pub(t.timestamp_millis())).unwrap_or_default();
-    let time_g = p.layout_no_wrap(time, theme::caption(), FG_3);
+    let time_g = p.layout_no_wrap(time, theme::caption(), fg_3());
     let time_w = time_g.size().x;
-    p.galley(egui::pos2(row.right() - 12.0 - time_w, row.top() + 10.0), time_g, FG_3);
-    let name = crate::ui::fit_pub(ui, &hit.sender, theme::strong(14.0), FG_1, row.right() - 12.0 - time_w - 8.0 - left);
-    ui.painter().galley(egui::pos2(left, row.top() + 8.0), name, FG_1);
+    p.galley(egui::pos2(row.right() - 12.0 - time_w, row.top() + 10.0), time_g, fg_3());
+    let name = crate::ui::fit_pub(ui, &hit.sender, theme::strong(14.0), fg_1(), row.right() - 12.0 - time_w - 8.0 - left);
+    ui.painter().galley(egui::pos2(left, row.top() + 8.0), name, fg_1());
     let mut y = row.top() + 8.0 + 18.0;
     let snippet_h = snippet.size().y;
-    ui.painter().galley(egui::pos2(left, y), snippet, FG_2);
+    ui.painter().galley(egui::pos2(left, y), snippet, fg_2());
     y += snippet_h + 2.0;
-    let where_g = crate::ui::fit_pub(ui, &place(hit, chats), theme::caption(), FG_3, row.right() - 12.0 - left);
-    ui.painter().galley(egui::pos2(left, y), where_g, FG_3);
+    let where_g = crate::ui::fit_pub(ui, &place(hit, chats), theme::caption(), fg_3(), row.right() - 12.0 - left);
+    ui.painter().galley(egui::pos2(left, y), where_g, fg_3());
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -148,8 +148,8 @@ fn snippet_job(text: &str, query: &str, width: f32) -> LayoutJob {
     // Long messages: start near the first match rather than at the beginning.
     let start = marks.first().map(|r| r.start).filter(|s| *s > 60).map(|s| text[..s].char_indices().rev().nth(30).map(|(i, _)| i).unwrap_or(0)).unwrap_or(0);
     let mut job = LayoutJob::default();
-    let plain = egui::TextFormat { font_id: theme::caption(), color: FG_2, ..Default::default() };
-    let bold = egui::TextFormat { font_id: theme::strong(theme::caption().size), color: FG_1, ..Default::default() };
+    let plain = egui::TextFormat { font_id: theme::caption(), color: fg_2(), ..Default::default() };
+    let bold = egui::TextFormat { font_id: theme::strong(theme::caption().size), color: fg_1(), ..Default::default() };
     if start > 0 {
         job.append("…", 0.0, plain.clone());
     }

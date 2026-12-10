@@ -368,7 +368,7 @@ fn pick_all(ui: &mut eframe::egui::Ui, choice: &mut DeviceChoice, catalog: &mut 
     catalog.poll();
     if catalog.lists.is_none() {
         catalog.refresh(ui.ctx());
-        ui.label(eframe::egui::RichText::new("Looking for devices…").color(crate::theme::FG_3));
+        ui.label(eframe::egui::RichText::new("Looking for devices…").color(crate::theme::fg_3()));
         return false;
     }
     let lists = catalog.lists.clone().unwrap_or_default();
@@ -383,7 +383,7 @@ fn pick_all(ui: &mut eframe::egui::Ui, choice: &mut DeviceChoice, catalog: &mut 
     if dropdowns {
         eframe::egui::Grid::new("device-dropdowns").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
             for (label, value, devices) in rows {
-                ui.label(eframe::egui::RichText::new(label).color(crate::theme::FG_1));
+                ui.label(eframe::egui::RichText::new(label).color(crate::theme::fg_1()));
                 changed |= dropdown(ui, label, value, devices);
                 ui.end_row();
             }
@@ -411,7 +411,7 @@ fn picker(ui: &mut eframe::egui::Ui, label: &str, value: &mut String, devices: &
         ui.radio_value(value, d.id.clone(), &d.name);
     }
     if !value.is_empty() && !devices.iter().any(|d| d.id == *value) {
-        let _ = ui.radio(true, RichText::new(NOT_CONNECTED).color(crate::theme::FG_3));
+        let _ = ui.radio(true, RichText::new(NOT_CONNECTED).color(crate::theme::fg_3()));
     }
     *value != before
 }

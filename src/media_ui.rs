@@ -175,18 +175,18 @@ fn cached_picture(ui: &mut egui::Ui, media: &Media, id: &str, size: (f32, f32), 
             Shown::Picture(resp)
         }
         Some(ImgState::Failed(e)) => {
-            ui.painter().rect_filled(rect, radius, BG_4);
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Picture unavailable", theme::caption(), FG_3);
+            ui.painter().rect_filled(rect, radius, bg_4());
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Picture unavailable", theme::caption(), fg_3());
             resp.on_hover_text(e.as_str());
             Shown::Waiting
         }
         Some(ImgState::Loading) => {
-            ui.painter().rect_filled(rect, radius, BG_4);
-            egui::Spinner::new().size(20.0).color(FG_4).paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)));
+            ui.painter().rect_filled(rect, radius, bg_4());
+            egui::Spinner::new().size(20.0).color(fg_4()).paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)));
             Shown::Waiting
         }
         None => {
-            ui.painter().rect_filled(rect, radius, BG_4);
+            ui.painter().rect_filled(rect, radius, bg_4());
             Shown::Unknown
         }
     }
@@ -222,7 +222,7 @@ fn file_icon(ui: &mut egui::Ui, kind: &str, size: f32) {
         "pdf" => Color32::from_rgb(0xD1, 0x34, 0x38),
         "zip" | "7z" | "rar" | "gz" => Color32::from_rgb(0x8A, 0x6D, 0x3B),
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => Color32::from_rgb(0x00, 0x78, 0xA8),
-        _ => FG_3,
+        _ => fg_3(),
     };
     ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), colour);
     let label: String = if kind.is_empty() { "FILE".into() } else { kind.to_uppercase().chars().take(4).collect() };
@@ -236,7 +236,7 @@ fn file_icon(ui: &mut egui::Ui, kind: &str, size: f32) {
 }
 
 fn link_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(label).font(theme::caption()).color(BRAND)).frame(false))
+    ui.add(egui::Button::new(RichText::new(label).font(theme::caption()).color(brand())).frame(false))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -248,8 +248,8 @@ pub fn file_card(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f3
         return;
     }
     Frame::new()
-        .fill(BG_1)
-        .stroke(Stroke::new(1.0_f32, STROKE_2))
+        .fill(bg_1())
+        .stroke(Stroke::new(1.0_f32, stroke_2()))
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::symmetric(12, 10))
         .show(ui, |ui| {
@@ -260,10 +260,10 @@ pub fn file_card(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f3
                 file_icon(ui, &file.kind, 32.0);
                 ui.add_space(4.0);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&file.name).font(theme::strong(14.0)).color(FG_1)).truncate());
+                    ui.add(egui::Label::new(RichText::new(&file.name).font(theme::strong(14.0)).color(fg_1())).truncate());
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         if let Some(n) = file.size {
-                            ui.label(RichText::new(human_size(n)).font(theme::caption()).color(FG_3));
+                            ui.label(RichText::new(human_size(n)).font(theme::caption()).color(fg_3()));
                         }
                         if !file.open_url.is_empty() {
                             if link_button(ui, "Open").on_hover_text("Open with the app for this file type").clicked() {
@@ -330,17 +330,17 @@ pub fn pending_chips(ui: &mut egui::Ui, media: &mut Media, paths: &[PathBuf]) ->
                 match (&tex, media.thumbs.get(p)) {
                     (Some(t), _) => {
                         egui::Image::new((t.id(), size)).corner_radius(radius).paint_at(ui, rect);
-                        ui.painter().rect_stroke(rect, radius, Stroke::new(1.0_f32, STROKE_2), egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(rect, radius, Stroke::new(1.0_f32, stroke_2()), egui::StrokeKind::Inside);
                     }
                     (None, Some(Thumb::Failed)) => {
-                        ui.painter().rect_filled(rect, radius, BG_4);
-                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "No preview", theme::caption(), FG_3);
+                        ui.painter().rect_filled(rect, radius, bg_4());
+                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "No preview", theme::caption(), fg_3());
                     }
                     _ => {
-                        ui.painter().rect_filled(rect, radius, BG_4);
+                        ui.painter().rect_filled(rect, radius, bg_4());
                         egui::Spinner::new()
                             .size(18.0)
-                            .color(FG_4)
+                            .color(fg_4())
                             .paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(18.0)));
                     }
                 }
@@ -374,15 +374,15 @@ pub fn pending_chips(ui: &mut egui::Ui, media: &mut Media, paths: &[PathBuf]) ->
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");
             let kind = p.extension().and_then(|e| e.to_str()).unwrap_or("");
             Frame::new()
-                .fill(BG_3)
-                .stroke(Stroke::new(1.0_f32, STROKE_2))
+                .fill(bg_3())
+                .stroke(Stroke::new(1.0_f32, stroke_2()))
                 .corner_radius(CornerRadius::same(RADIUS))
                 .inner_margin(Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         file_icon(ui, kind, 20.0);
-                        ui.label(RichText::new(name).font(theme::caption()).color(FG_1));
-                        if theme::close_button(ui, 18.0, FG_3)
+                        ui.label(RichText::new(name).font(theme::caption()).color(fg_1()));
+                        if theme::close_button(ui, 18.0, fg_3())
                             .on_hover_text("Remove")
                             .clicked()
                         {
@@ -407,9 +407,9 @@ pub fn attach_button(ui: &mut egui::Ui) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let resp = resp.on_hover_text("Attach files (or drop them here)");
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), BG_4);
+        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), bg_4());
     }
-    let colour = if resp.hovered() { BRAND } else { FG_3 };
+    let colour = if resp.hovered() { brand() } else { fg_3() };
     crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), crate::icons::Icon::Attach, colour);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

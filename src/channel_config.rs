@@ -40,28 +40,28 @@ fn header(ui: &mut egui::Ui, title: &str, back: bool) -> Outcome {
         ui.horizontal_centered(|ui| {
             if back
                 && ui
-                    .add(egui::Button::new(RichText::new("‹ All teams").color(BRAND)).frame(false))
+                    .add(egui::Button::new(RichText::new("‹ All teams").color(brand())).frame(false))
                     .clicked()
             {
                 outcome = Outcome::Go(Page::Teams);
             }
             ui.label(RichText::new(title).font(theme::strong(16.0)));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::close_button(ui, 24.0, FG_3).on_hover_text("Done").clicked() {
+                if theme::close_button(ui, 24.0, fg_3()).on_hover_text("Done").clicked() {
                     outcome = Outcome::Close;
                 }
             });
         });
     });
     let r = ui.max_rect();
-    ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, STROKE_2));
+    ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, stroke_2()));
     outcome
 }
 
 fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     Frame::new()
-        .fill(BG_1)
-        .stroke(Stroke::new(1.0_f32, STROKE_2))
+        .fill(bg_1())
+        .stroke(Stroke::new(1.0_f32, stroke_2()))
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
@@ -87,11 +87,11 @@ pub fn show(ui: &mut egui::Ui, page: &Page, chats: &[Chat], settings: &mut Setti
             }
         }
     }
-    Frame::new().fill(BG_3).inner_margin(Margin::symmetric(20, 16)).show(ui, |ui| {
+    Frame::new().fill(bg_3()).inner_margin(Margin::symmetric(20, 16)).show(ui, |ui| {
         ui.set_min_size(ui.available_size());
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match page {
             Page::Teams => {
-                ui.label(RichText::new("Choose which teams the list shows. Use a team's cog to choose its channels.").color(FG_3));
+                ui.label(RichText::new("Choose which teams the list shows. Use a team's cog to choose its channels.").color(fg_3()));
                 ui.add_space(12.0);
                 for (id, name) in teams(chats) {
                     let channels: Vec<&Chat> = chats.iter().filter(|c| c.team_id.as_deref() == Some(id.as_str())).collect();
@@ -101,7 +101,7 @@ pub fn show(ui: &mut egui::Ui, page: &Page, chats: &[Chat], settings: &mut Setti
                         crate::ui::paint_team_tile(ui.painter(), r, &name);
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&name).font(theme::strong(14.0)));
-                            ui.label(RichText::new(format!("{shown} of {} channels shown", channels.len())).font(theme::caption()).color(FG_3));
+                            ui.label(RichText::new(format!("{shown} of {} channels shown", channels.len())).font(theme::caption()).color(fg_3()));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if crate::settings_ui::small_cog(ui, "Choose channels").clicked() {
@@ -121,7 +121,7 @@ pub fn show(ui: &mut egui::Ui, page: &Page, chats: &[Chat], settings: &mut Setti
             }
             Page::Team(id) => {
                 if settings.hidden_teams.contains(id) {
-                    ui.label(RichText::new("This team is hidden from the list, so none of its channels show until you show the team again.").color(FG_ERROR));
+                    ui.label(RichText::new("This team is hidden from the list, so none of its channels show until you show the team again.").color(fg_error()));
                     ui.add_space(8.0);
                 }
                 for c in chats.iter().filter(|c| c.team_id.as_deref() == Some(id.as_str())) {
@@ -129,7 +129,7 @@ pub fn show(ui: &mut egui::Ui, page: &Page, chats: &[Chat], settings: &mut Setti
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&c.title).font(theme::strong(14.0)));
                             let note = if c.shown_in_teams { "Shown in Teams" } else { "Hidden in Teams" };
-                            ui.label(RichText::new(note).font(theme::caption()).color(FG_3));
+                            ui.label(RichText::new(note).font(theme::caption()).color(fg_3()));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let mut on = settings.channel_shown.get(&c.id).copied().unwrap_or(c.shown_in_teams);
@@ -147,7 +147,7 @@ pub fn show(ui: &mut egui::Ui, page: &Page, chats: &[Chat], settings: &mut Setti
                 let ids: Vec<String> = chats.iter().filter(|c| c.team_id.as_deref() == Some(id.as_str())).map(|c| c.id.clone()).collect();
                 if ids.iter().any(|i| settings.channel_shown.contains_key(i))
                     && ui
-                        .add(egui::Button::new(RichText::new("Show the same channels as Teams").color(BRAND)).frame(false))
+                        .add(egui::Button::new(RichText::new("Show the same channels as Teams").color(brand())).frame(false))
                         .clicked()
                 {
                     settings.channel_shown.retain(|k, _| !ids.contains(k));

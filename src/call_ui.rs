@@ -163,17 +163,17 @@ impl CallUi {
 
         egui::TopBottomPanel::top("call")
             .exact_height(BAR_H)
-            .frame(Frame::new().fill(BRAND_TINT).inner_margin(Margin::symmetric(16, 0)))
+            .frame(Frame::new().fill(brand_tint()).inner_margin(Margin::symmetric(16, 0)))
             .show_separator_line(false)
             .show(ctx, |ui| {
                 let bar = ui.max_rect();
-                ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, STROKE_2));
+                ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, stroke_2()));
                 ui.horizontal_centered(|ui| {
                     let ended = matches!(state, CallState::Ended(_));
-                    icons::show(ui, if ended { Icon::CallEnd } else { Icon::Call }, 20.0, if ended { FG_3 } else { BRAND });
+                    icons::show(ui, if ended { Icon::CallEnd } else { Icon::Call }, 20.0, if ended { fg_3() } else { brand() });
                     ui.add_space(8.0);
                     let title = if self.test { "Test call".to_string() } else { self.name.clone() };
-                    ui.label(RichText::new(title).font(theme::strong(14.0)).color(FG_1));
+                    ui.label(RichText::new(title).font(theme::strong(14.0)).color(fg_1()));
                     ui.add_space(8.0);
                     let (status, colour) = self.status(&state);
                     ui.label(RichText::new(status).font(theme::body()).color(colour));
@@ -246,12 +246,12 @@ impl CallUi {
 
     fn status(&self, state: &CallState) -> (String, egui::Color32) {
         match state {
-            CallState::Connecting => ("Connecting…".into(), FG_3),
-            CallState::Ringing if self.joining => ("Joining…".into(), FG_3),
-            CallState::Ringing => (format!("Calling {}… not picked up yet", self.name), BRAND),
+            CallState::Connecting => ("Connecting…".into(), fg_3()),
+            CallState::Ringing if self.joining => ("Joining…".into(), fg_3()),
+            CallState::Ringing => (format!("Calling {}… not picked up yet", self.name), brand()),
             CallState::Connected => {
                 let secs = self.connected_at.map(|t| t.elapsed().as_secs()).unwrap_or(0);
-                (format!("{}:{:02}", secs / 60, secs % 60), FG_2)
+                (format!("{}:{:02}", secs / 60, secs % 60), fg_2())
             }
             CallState::Ended(reason) => {
                 let fine = reason == "Call ended."
@@ -260,7 +260,7 @@ impl CallUi {
                     || reason.ends_with("didn't answer.")
                     || reason.ends_with("declined the call.")
                     || reason.ends_with("is busy.");
-                (reason.clone(), if fine { FG_3 } else { FG_ERROR })
+                (reason.clone(), if fine { fg_3() } else { fg_error() })
             }
         }
     }
@@ -272,11 +272,11 @@ impl CallUi {
         self.mic_peak = level.max(self.mic_peak * 0.85);
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(56.0, 6.0), Sense::hover());
         let p = ui.painter();
-        p.rect_filled(rect, CornerRadius::same(3), BG_1);
+        p.rect_filled(rect, CornerRadius::same(3), bg_1());
         let shown = (self.mic_peak * 1.6).clamp(0.0, 1.0);
         if shown > 0.01 {
             let fill = egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * shown, rect.height()));
-            p.rect_filled(fill, CornerRadius::same(3), BRAND);
+            p.rect_filled(fill, CornerRadius::same(3), brand());
         }
         resp.on_hover_text("Microphone level");
     }
@@ -301,13 +301,13 @@ impl CallUi {
                     for (name, picture, label) in MEETING_REACTIONS {
                         let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
                         if resp.hovered() {
-                            ui.painter().rect_filled(r, CornerRadius::same(RADIUS), BG_4);
+                            ui.painter().rect_filled(r, CornerRadius::same(RADIUS), bg_4());
                         }
                         let size = if resp.hovered() { 30.0 } else { 26.0 };
                         match media.emoji.get(ui.ctx(), picture) {
                             Some(tex) => egui::Image::new((tex.id(), Vec2::splat(size))).paint_at(ui, egui::Rect::from_center_size(r.center(), Vec2::splat(size))),
                             None => {
-                                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, crate::reactions_ui::emoji_for(picture), egui::FontId::proportional(size - 4.0), FG_1);
+                                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, crate::reactions_ui::emoji_for(picture), egui::FontId::proportional(size - 4.0), fg_1());
                             }
                         }
                         if resp.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -354,7 +354,7 @@ impl CallUi {
             // Why the last share didn't start or stopped (nothing when the dialog was cancelled).
             if let crate::screen::ShareState::Failed(why) = &state {
                 if !why.is_empty() {
-                    ui.label(RichText::new(why).font(crate::theme::caption()).color(crate::theme::FG_ERROR));
+                    ui.label(RichText::new(why).font(crate::theme::caption()).color(crate::theme::fg_error()));
                 }
             }
         }
@@ -365,14 +365,14 @@ impl CallUi {
 fn tool_button(ui: &mut egui::Ui, icon: Icon, label: &str, active: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(52.0, 44.0), Sense::click());
     let fill = if active {
-        BRAND
+        brand()
     } else if resp.hovered() {
-        BRAND_TINT_HOVER
+        brand_tint_hover()
     } else {
         egui::Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), fill);
-    let colour = if active { FG_ON_BRAND } else { FG_2 };
+    let colour = if active { fg_on_brand() } else { fg_2() };
     icons::paint(ui, egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 7.0), Vec2::splat(20.0)), icon, colour);
     ui.painter().text(rect.center() + Vec2::new(0.0, 12.0), egui::Align2::CENTER_CENTER, label, theme::caption(), colour);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -382,57 +382,57 @@ fn tool_button(ui: &mut egui::Ui, icon: Icon, label: &str, active: bool) -> egui
 pub(crate) fn round_toggle(ui: &mut egui::Ui, icon: Icon, on: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
     let bg = if on {
-        BRAND
+        brand()
     } else if resp.hovered() {
-        BRAND_TINT_HOVER
+        brand_tint_hover()
     } else {
-        BRAND_TINT
+        brand_tint()
     };
     ui.painter().circle_filled(rect.center(), 16.0, bg);
-    icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), icon, if on { FG_ON_BRAND } else { FG_2 });
+    icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), icon, if on { fg_on_brand() } else { fg_2() });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub(crate) fn round_button(ui: &mut egui::Ui, icon: Icon, on: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
     let bg = if on {
-        BG_1
+        bg_1()
     } else if resp.hovered() {
-        BRAND_TINT_HOVER
+        brand_tint_hover()
     } else {
-        BRAND_TINT
+        brand_tint()
     };
     ui.painter().circle_filled(rect.center(), 16.0, bg);
     if on {
-        ui.painter().circle_stroke(rect.center(), 15.5, Stroke::new(1.0_f32, STROKE_1));
+        ui.painter().circle_stroke(rect.center(), 15.5, Stroke::new(1.0_f32, stroke_1()));
     }
-    icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), icon, if on { FG_ERROR } else { FG_2 });
+    icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), icon, if on { fg_error() } else { fg_2() });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn leave_button(ui: &mut egui::Ui) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap("Hang up".into(), theme::strong(14.0), FG_ON_BRAND);
+    let galley = ui.painter().layout_no_wrap("Hang up".into(), theme::strong(14.0), fg_on_brand());
     let size = Vec2::new(galley.size().x + 52.0, 32.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let bg = if resp.hovered() { LEAVE_RED_HOVER } else { LEAVE_RED };
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(RADIUS), bg);
     let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(20.0));
-    icons::paint(ui, icon, Icon::CallEnd, FG_ON_BRAND);
-    p.galley(egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0), galley, FG_ON_BRAND);
+    icons::paint(ui, icon, Icon::CallEnd, fg_on_brand());
+    p.galley(egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0), galley, fg_on_brand());
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The "Call" and "Video" buttons in a chat's header.
 pub fn call_button(ui: &mut egui::Ui, enabled: bool, icon_kind: Icon, text: &str) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), theme::strong(14.0), FG_1);
+    let galley = ui.painter().layout_no_wrap(text.into(), theme::strong(14.0), fg_1());
     let size = Vec2::new(galley.size().x + 50.0, 32.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
-    let colour = if enabled { if resp.hovered() { BRAND } else { FG_1 } } else { FG_4 };
+    let colour = if enabled { if resp.hovered() { brand() } else { fg_1() } } else { fg_4() };
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(RADIUS), if enabled && resp.hovered() { BG_4 } else { BG_1 });
-    p.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0_f32, STROKE_1), egui::StrokeKind::Inside);
+    p.rect_filled(rect, CornerRadius::same(RADIUS), if enabled && resp.hovered() { bg_4() } else { bg_1() });
+    p.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0_f32, stroke_1()), egui::StrokeKind::Inside);
     let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(20.0));
     icons::paint(ui, icon, icon_kind, colour);
     p.galley(egui::pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0), galley, colour);
@@ -467,20 +467,20 @@ impl CallUi {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(BG_1)
-                    .stroke(Stroke::new(1.0_f32, STROKE_2))
+                    .fill(bg_1())
+                    .stroke(Stroke::new(1.0_f32, stroke_2()))
                     .corner_radius(CornerRadius::same(RADIUS_L))
                     .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: egui::Color32::from_black_alpha(40) })
                     .inner_margin(Margin::same(16))
                     .show(ui, |ui| {
                         ui.set_width(300.0);
                         ui.horizontal(|ui| {
-                            crate::people_ui::avatar(ui, media, &ring.caller_name, Some(&ring.caller_mri), 44.0, false, BG_1);
+                            crate::people_ui::avatar(ui, media, &ring.caller_name, Some(&ring.caller_mri), 44.0, false, bg_1());
                             ui.add_space(8.0);
                             ui.vertical(|ui| {
                                 ui.add_space(2.0);
-                                ui.label(RichText::new(&ring.caller_name).font(theme::strong(16.0)).color(FG_1));
-                                ui.label(RichText::new("is calling you").font(theme::body()).color(FG_3));
+                                ui.label(RichText::new(&ring.caller_name).font(theme::strong(16.0)).color(fg_1()));
+                                ui.label(RichText::new("is calling you").font(theme::body()).color(fg_3()));
                             });
                         });
                         ui.add_space(14.0);
@@ -525,14 +525,14 @@ impl CallUi {
 }
 
 fn pill_button(ui: &mut egui::Ui, icon: Icon, text: &str, fill: egui::Color32, hover: egui::Color32) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), theme::strong(14.0), FG_ON_BRAND);
+    let galley = ui.painter().layout_no_wrap(text.into(), theme::strong(14.0), fg_on_brand());
     let size = Vec2::new(galley.size().x + 52.0, 34.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(RADIUS), if resp.hovered() { hover } else { fill });
     let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(20.0));
-    icons::paint(ui, icon_rect, icon, FG_ON_BRAND);
-    p.galley(egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0), galley, FG_ON_BRAND);
+    icons::paint(ui, icon_rect, icon, fg_on_brand());
+    p.galley(egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0), galley, fg_on_brand());
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -659,32 +659,32 @@ impl CallUi {
         let pinned = feeds.pinned.lock().ok().and_then(|p| p.clone());
         egui::TopBottomPanel::top("call-people")
             .exact_height(44.0)
-            .frame(Frame::new().fill(BG_1).inner_margin(Margin::symmetric(16, 0)))
+            .frame(Frame::new().fill(bg_1()).inner_margin(Margin::symmetric(16, 0)))
             .show_separator_line(false)
             .show(ctx, |ui| {
                 let bar = ui.max_rect();
-                ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, STROKE_2));
+                ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, stroke_2()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if pill_button(ui, Icon::Video, "Show call", BRAND, BRAND_PRESSED).clicked() {
+                    if pill_button(ui, Icon::Video, "Show call", brand(), BRAND_PRESSED).clicked() {
                         self.stage = true;
                     }
                     ui.add_space(12.0);
                 egui::ScrollArea::horizontal().show(ui, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new(format!("{} in the call", people.len() + 1)).font(theme::caption()).color(FG_3));
+                        ui.label(RichText::new(format!("{} in the call", people.len() + 1)).font(theme::caption()).color(fg_3()));
                         ui.add_space(8.0);
                         for p in &people {
                             let shown = pinned.as_deref() == Some(p.mri.as_str());
                             let chip = Frame::new()
-                                .fill(if shown { BRAND_TINT } else { BG_3 })
+                                .fill(if shown { brand_tint() } else { bg_3() })
                                 .corner_radius(CornerRadius::same(16))
                                 .inner_margin(Margin { left: 3, right: 10, top: 3, bottom: 3 })
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
-                                        crate::people_ui::avatar(ui, media, &p.name, Some(&p.mri), 26.0, false, BG_3);
-                                        ui.label(RichText::new(&p.name).font(theme::body()).color(FG_1));
+                                        crate::people_ui::avatar(ui, media, &p.name, Some(&p.mri), 26.0, false, bg_3());
+                                        ui.label(RichText::new(&p.name).font(theme::body()).color(fg_1()));
                                         if p.video.is_some() {
-                                            icons::show(ui, Icon::Video, 16.0, if shown { BRAND } else { FG_3 });
+                                            icons::show(ui, Icon::Video, 16.0, if shown { brand() } else { fg_3() });
                                         }
                                     });
                                 })
@@ -953,7 +953,7 @@ impl CallUi {
                     if waiting > 0 {
                         ui.add_space(12.0);
                         let text = if waiting == 1 { "1 person is waiting in the lobby".to_string() } else { format!("{waiting} people are waiting in the lobby") };
-                        if pill_button(ui, Icon::People, &text, BRAND, BRAND_PRESSED).clicked() {
+                        if pill_button(ui, Icon::People, &text, brand(), BRAND_PRESSED).clicked() {
                             self.side = Side::People;
                         }
                     }
@@ -1190,12 +1190,12 @@ impl CallUi {
         egui::SidePanel::right("call-people-panel")
             .exact_width(300.0)
             .resizable(false)
-            .frame(Frame::new().fill(BG_1).inner_margin(Margin::same(12)))
+            .frame(Frame::new().fill(bg_1()).inner_margin(Margin::same(12)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("People ({})", people.len() + 1)).font(theme::strong(15.0)).color(FG_1));
+                    ui.label(RichText::new(format!("People ({})", people.len() + 1)).font(theme::strong(15.0)).color(fg_1()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icons::button(ui, Icon::Dismiss, 18.0, FG_3).on_hover_text("Close").clicked() {
+                        if icons::button(ui, Icon::Dismiss, 18.0, fg_3()).on_hover_text("Close").clicked() {
                             self.side = Side::Nothing;
                         }
                     });
@@ -1204,9 +1204,9 @@ impl CallUi {
                 let waiting = feeds.lobby.lock().map(|l| l.clone()).unwrap_or_default();
                 if !waiting.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Waiting in the lobby ({})", waiting.len())).font(theme::caption()).color(FG_3));
+                        ui.label(RichText::new(format!("Waiting in the lobby ({})", waiting.len())).font(theme::caption()).color(fg_3()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if waiting.len() > 1 && ui.add(egui::Button::new(RichText::new("Admit all").color(BRAND)).frame(false)).clicked() {
+                            if waiting.len() > 1 && ui.add(egui::Button::new(RichText::new("Admit all").color(brand())).frame(false)).clicked() {
                                 self.admit_requests.extend(waiting.iter().map(|(m, _)| m.clone()));
                             }
                         });
@@ -1214,12 +1214,12 @@ impl CallUi {
                     for (mri, name) in &waiting {
                         ui.horizontal(|ui| {
                             ui.set_min_height(40.0);
-                            crate::people_ui::avatar(ui, media, name, Some(mri.as_str()), 32.0, false, BG_1);
+                            crate::people_ui::avatar(ui, media, name, Some(mri.as_str()), 32.0, false, bg_1());
                             ui.add_space(6.0);
-                            ui.add(egui::Label::new(RichText::new(name).font(theme::body()).color(FG_1)).truncate());
+                            ui.add(egui::Label::new(RichText::new(name).font(theme::body()).color(fg_1())).truncate());
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.spacing_mut().button_padding = Vec2::new(12.0, 4.0);
-                                let admit = egui::Button::new(RichText::new("Admit").color(FG_ON_BRAND)).fill(BRAND).corner_radius(CornerRadius::same(RADIUS));
+                                let admit = egui::Button::new(RichText::new("Admit").color(fg_on_brand())).fill(brand()).corner_radius(CornerRadius::same(RADIUS));
                                 if ui.add(admit).clicked() {
                                     self.admit_requests.push(mri.clone());
                                 }
@@ -1281,7 +1281,7 @@ impl CallUi {
 
 fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(6.0);
-    ui.label(RichText::new(title).font(theme::caption()).color(FG_3));
+    ui.label(RichText::new(title).font(theme::caption()).color(fg_3()));
     ui.add_space(2.0);
 }
 
@@ -1290,19 +1290,19 @@ fn person_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, p: &crate::
     let mut change = None;
     let row = ui.horizontal(|ui| {
         ui.set_min_height(40.0);
-        crate::people_ui::avatar(ui, media, &p.name, Some(p.mri.as_str()).filter(|m| !m.is_empty()), 32.0, false, BG_1);
+        crate::people_ui::avatar(ui, media, &p.name, Some(p.mri.as_str()).filter(|m| !m.is_empty()), 32.0, false, bg_1());
         ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(&p.name).font(theme::body()).color(FG_1)).truncate());
+        ui.add(egui::Label::new(RichText::new(&p.name).font(theme::body()).color(fg_1())).truncate());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some(is_pinned) = pinned {
                 let (icon, tip) = if is_pinned { (Icon::PinOff, "Unpin") } else { (Icon::Pin, "Pin to the big tile") };
-                if icons::button(ui, icon, 18.0, if is_pinned { BRAND } else { FG_3 }).on_hover_text(tip).clicked() {
+                if icons::button(ui, icon, 18.0, if is_pinned { brand() } else { fg_3() }).on_hover_text(tip).clicked() {
                     change = Some((!is_pinned).then(|| p.mri.clone()));
                 }
             }
-            icons::show(ui, if p.muted { Icon::MicOff } else { Icon::Mic }, 18.0, if p.muted { FG_ERROR } else { FG_3 });
+            icons::show(ui, if p.muted { Icon::MicOff } else { Icon::Mic }, 18.0, if p.muted { fg_error() } else { fg_3() });
             if p.video.is_some() {
-                icons::show(ui, Icon::Video, 18.0, FG_3);
+                icons::show(ui, Icon::Video, 18.0, fg_3());
             }
             if p.hand {
                 icons::show(ui, Icon::Hand, 18.0, HAND_YELLOW_DARK);
@@ -1317,7 +1317,7 @@ const HAND_YELLOW_DARK: egui::Color32 = egui::Color32::from_rgb(0xC1, 0x9C, 0x00
 
 /// A dark toggle on the stage's header: filled while its panel is open.
 fn stage_toggle(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> egui::Response {
-    let fill = if on { BRAND } else { TILE_BG };
+    let fill = if on { brand() } else { TILE_BG };
     pill_button(ui, icon, label, fill, if on { BRAND_PRESSED } else { egui::Color32::from_gray(0x44) })
 }
 
@@ -1482,20 +1482,20 @@ fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile
             let d = (rect.height() * 0.4).clamp(28.0, 120.0);
             let at = egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 8.0), Vec2::splat(d));
             if tile.talking {
-                p.circle_stroke(at.center(), d / 2.0 + 5.0, Stroke::new(3.0_f32, BRAND));
+                p.circle_stroke(at.center(), d / 2.0 + 5.0, Stroke::new(3.0_f32, brand()));
             }
             crate::people_ui::paint_avatar(ui, media, at, &tile.name, tile.mri.as_deref(), false, TILE_BG);
         }
     }
     if tile.talking {
-        p.rect_stroke(rect.shrink(1.5), CornerRadius::same(RADIUS_L), Stroke::new(3.0_f32, BRAND), egui::StrokeKind::Inside);
+        p.rect_stroke(rect.shrink(1.5), CornerRadius::same(RADIUS_L), Stroke::new(3.0_f32, brand()), egui::StrokeKind::Inside);
     }
     if tile.hand {
         // A raised hand: a yellow frame and a hand badge in the corner, as Teams marks it.
         p.rect_stroke(rect.shrink(1.5), CornerRadius::same(RADIUS_L), Stroke::new(3.0_f32, HAND_YELLOW), egui::StrokeKind::Inside);
         let badge = egui::Rect::from_min_size(rect.left_top() + Vec2::splat(10.0), Vec2::splat(32.0));
         p.circle_filled(badge.center(), 16.0, HAND_YELLOW);
-        icons::paint(ui, badge.shrink(6.0), Icon::Hand, FG_1);
+        icons::paint(ui, badge.shrink(6.0), Icon::Hand, egui::Color32::from_rgb(0x24, 0x24, 0x24));
     }
     if let Some((picture, progress)) = &tile.reaction {
         // It rises and fades over its few seconds.

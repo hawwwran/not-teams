@@ -151,8 +151,8 @@ impl PreJoin {
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(BG_1)
-                    .stroke(Stroke::new(1.0_f32, STROKE_2))
+                    .fill(bg_1())
+                    .stroke(Stroke::new(1.0_f32, stroke_2()))
                     .corner_radius(CornerRadius::same(RADIUS_L))
                     .shadow(egui::Shadow { offset: [0, 6], blur: 24, spread: 0, color: egui::Color32::from_black_alpha(60) })
                     .inner_margin(Margin::same(20))
@@ -160,11 +160,11 @@ impl PreJoin {
                         ui.set_width(width - 40.0);
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
-                                ui.label(RichText::new(&self.title).font(theme::strong(18.0)).color(FG_1));
-                                ui.label(RichText::new("Check your camera and sound before you join").font(theme::caption()).color(FG_3));
+                                ui.label(RichText::new(&self.title).font(theme::strong(18.0)).color(fg_1()));
+                                ui.label(RichText::new("Check your camera and sound before you join").font(theme::caption()).color(fg_3()));
                             });
                             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                                if crate::icons::button(ui, Icon::Dismiss, 16.0, FG_3).on_hover_text("Don't join").clicked() {
+                                if crate::icons::button(ui, Icon::Dismiss, 16.0, fg_3()).on_hover_text("Don't join").clicked() {
                                     action = Some(PreJoinAction::Cancel);
                                 }
                             });
@@ -177,7 +177,7 @@ impl PreJoin {
                         self.sound_checks(ui);
                         ui.add_space(10.0);
                         let label = if self.show_devices { "Hide devices" } else { "Choose devices" };
-                        if ui.add(egui::Button::new(RichText::new(label).color(BRAND)).frame(false)).clicked() {
+                        if ui.add(egui::Button::new(RichText::new(label).color(brand())).frame(false)).clicked() {
                             self.show_devices = !self.show_devices;
                             if self.show_devices {
                                 catalog.refresh(ui.ctx());
@@ -194,7 +194,7 @@ impl PreJoin {
                         ui.add_space(14.0);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().button_padding = Vec2::new(16.0, 6.0);
-                            let join = egui::Button::new(RichText::new("Join now").color(FG_ON_BRAND).strong()).fill(BRAND).corner_radius(CornerRadius::same(RADIUS)).min_size(Vec2::new(110.0, 32.0));
+                            let join = egui::Button::new(RichText::new("Join now").color(fg_on_brand()).strong()).fill(brand()).corner_radius(CornerRadius::same(RADIUS)).min_size(Vec2::new(110.0, 32.0));
                             if ui.add(join).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                                 action = Some(PreJoinAction::Join { camera: self.camera_on && self.camera_error.is_none(), muted: !self.mic_on });
                             }
@@ -256,20 +256,20 @@ impl PreJoin {
                 self.camera_on = !self.camera_on;
                 self.camera_error = None;
             }
-            ui.label(RichText::new(label).font(theme::body()).color(FG_1));
+            ui.label(RichText::new(label).font(theme::body()).color(fg_1()));
             ui.add_space(14.0);
             let blur = settings.blur_background;
             if crate::call_ui::round_toggle(ui, Icon::Blur, blur).on_hover_text("Blur what's behind you").clicked() {
                 settings.blur_background = !blur;
                 let _ = settings.save();
             }
-            ui.label(RichText::new(if blur { "Background blurred" } else { "Background blur off" }).font(theme::body()).color(FG_1));
+            ui.label(RichText::new(if blur { "Background blurred" } else { "Background blur off" }).font(theme::body()).color(fg_1()));
             ui.add_space(14.0);
             let (icon, label) = if self.mic_on { (Icon::Mic, "Microphone on") } else { (Icon::MicOff, "Muted") };
             if crate::call_ui::round_toggle(ui, icon, self.mic_on).on_hover_text("Join with your microphone on or muted").clicked() {
                 self.mic_on = !self.mic_on;
             }
-            ui.label(RichText::new(label).font(theme::body()).color(FG_1));
+            ui.label(RichText::new(label).font(theme::body()).color(fg_1()));
         });
     }
 
@@ -277,16 +277,16 @@ impl PreJoin {
         self.mic_peak = self.levels.mic().max(self.mic_peak * 0.85);
         self.speaker_peak = self.levels.speaker().max(self.speaker_peak * 0.85);
         if let Some(e) = &self.audio_error {
-            ui.label(RichText::new(e).font(theme::caption()).color(FG_ERROR));
+            ui.label(RichText::new(e).font(theme::caption()).color(fg_error()));
             return;
         }
         egui::Grid::new("prejoin-sound").num_columns(3).spacing(Vec2::new(12.0, 10.0)).show(ui, |ui| {
-            ui.label(RichText::new("Microphone").font(theme::body()).color(FG_2));
+            ui.label(RichText::new("Microphone").font(theme::body()).color(fg_2()));
             gauge(ui, self.mic_peak, 260.0);
             let hint = if self.mic_peak > 0.05 { "Your microphone hears you" } else { "Say something to test it" };
-            ui.label(RichText::new(hint).font(theme::caption()).color(FG_3));
+            ui.label(RichText::new(hint).font(theme::caption()).color(fg_3()));
             ui.end_row();
-            ui.label(RichText::new("Speaker").font(theme::body()).color(FG_2));
+            ui.label(RichText::new("Speaker").font(theme::body()).color(fg_2()));
             gauge(ui, self.speaker_peak, 260.0);
             let playing = self.sounding.load(Ordering::Relaxed);
             let button = egui::Button::new(if playing { "Playing…" } else { "Play test sound" }).corner_radius(CornerRadius::same(RADIUS)).min_size(Vec2::new(0.0, 28.0));
@@ -301,11 +301,11 @@ impl PreJoin {
 /// A level meter: a rounded bar filled to `level` (amplified, as speech is quiet).
 fn gauge(ui: &mut egui::Ui, level: f32, width: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 8.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(4), BG_4);
+    ui.painter().rect_filled(rect, CornerRadius::same(4), bg_4());
     let shown = (level * 1.6).clamp(0.0, 1.0);
     if shown > 0.01 {
         let fill = egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * shown, rect.height()));
-        ui.painter().rect_filled(fill, CornerRadius::same(4), if shown > 0.95 { FG_ERROR } else { BRAND });
+        ui.painter().rect_filled(fill, CornerRadius::same(4), if shown > 0.95 { fg_error() } else { brand() });
     }
 }
 

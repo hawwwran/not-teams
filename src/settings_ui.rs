@@ -99,9 +99,9 @@ impl SettingsUi {
     pub fn cog(&mut self, ui: &mut egui::Ui) {
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
         if resp.hovered() || self.open {
-            ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), BG_4);
+            ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), bg_4());
         }
-        let colour = if resp.hovered() || self.open { BRAND } else { FG_2 };
+        let colour = if resp.hovered() || self.open { brand() } else { fg_2() };
         crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), crate::icons::Icon::Settings, colour);
         let resp = resp.on_hover_text("Settings").on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.clicked() {
@@ -132,7 +132,7 @@ impl SettingsUi {
         let mut close = false;
         let height = (ctx.content_rect().height() - 80.0).clamp(280.0, MAX_HEIGHT);
         let modal = egui::Modal::new(egui::Id::new("settings"))
-            .frame(Frame::new().fill(BG_1).corner_radius(CornerRadius::same(RADIUS_L)))
+            .frame(Frame::new().fill(bg_1()).corner_radius(CornerRadius::same(RADIUS_L)))
             .show(ctx, |ui| {
                 let width = WIDTH.min(ctx.content_rect().width() - 32.0);
                 ui.set_width(width);
@@ -142,7 +142,7 @@ impl SettingsUi {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Settings").font(theme::strong(20.0)));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if theme::close_button(ui, 24.0, FG_3).on_hover_text("Close").clicked() {
+                            if theme::close_button(ui, 24.0, fg_3()).on_hover_text("Close").clicked() {
                                 close = true;
                             }
                         });
@@ -187,13 +187,13 @@ impl SettingsUi {
                 rule(ui);
                 Frame::new().inner_margin(Margin::symmetric(PAD, 10)).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let about = egui::Button::new(RichText::new(format!("About {}", crate::brand::NAME)).color(BRAND)).frame(false);
+                        let about = egui::Button::new(RichText::new(format!("About {}", crate::brand::NAME)).color(brand())).frame(false);
                         if ui.add(about).clicked() {
                             self.open_about();
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &self.note {
-                            Some(note) => ui.label(RichText::new(note).font(theme::caption()).color(FG_2)),
-                            None => ui.label(RichText::new("Changes are saved as you make them").font(theme::caption()).color(FG_3)),
+                            Some(note) => ui.label(RichText::new(note).font(theme::caption()).color(fg_2())),
+                            None => ui.label(RichText::new("Changes are saved as you make them").font(theme::caption()).color(fg_3())),
                         });
                     });
                 });
@@ -213,11 +213,11 @@ impl SettingsUi {
                 // PLACEHOLDER lets `galley` below set the colour.
                 let galley = ui.painter().layout_no_wrap(tab.label().to_string(), font, egui::Color32::PLACEHOLDER);
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x, 34.0), Sense::click());
-                let colour = if on { BRAND } else if resp.hovered() { FG_1 } else { FG_2 };
+                let colour = if on { brand() } else if resp.hovered() { fg_1() } else { fg_2() };
                 ui.painter().galley(egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, colour);
                 if on {
                     let bar = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 3.0), rect.right_bottom());
-                    ui.painter().rect_filled(bar, CornerRadius::same(2), BRAND);
+                    ui.painter().rect_filled(bar, CornerRadius::same(2), brand());
                 }
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
                     self.tab = tab;
@@ -248,7 +248,7 @@ impl SettingsUi {
         }
         let mut close = false;
         let modal = egui::Modal::new(egui::Id::new("about"))
-            .frame(Frame::new().fill(BG_1).corner_radius(CornerRadius::same(RADIUS_L)).inner_margin(Margin::same(24)))
+            .frame(Frame::new().fill(bg_1()).corner_radius(CornerRadius::same(RADIUS_L)).inner_margin(Margin::same(24)))
             .show(ctx, |ui| {
                 ui.set_width(420.0);
                 ui.horizontal(|ui| {
@@ -259,32 +259,32 @@ impl SettingsUi {
                         ui.label(
                             RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
                                 .font(theme::caption())
-                                .color(FG_3),
+                                .color(fg_3()),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                        if theme::close_button(ui, 24.0, FG_3).on_hover_text("Close").clicked() {
+                        if theme::close_button(ui, 24.0, fg_3()).on_hover_text("Close").clicked() {
                             close = true;
                         }
                     });
                 });
                 ui.add_space(16.0);
-                ui.label(RichText::new(brand::SLOGAN).font(theme::strong(18.0)).color(BRAND));
+                ui.label(RichText::new(brand::SLOGAN).font(theme::strong(18.0)).color(brand()));
                 ui.add_space(4.0);
-                ui.label(RichText::new(brand::TAGLINE).italics().color(FG_2));
+                ui.label(RichText::new(brand::TAGLINE).italics().color(fg_2()));
                 ui.add_space(16.0);
                 ui.separator();
                 ui.add_space(8.0);
-                ui.label(RichText::new(brand::BUILT_WITH).color(FG_1));
+                ui.label(RichText::new(brand::BUILT_WITH).color(fg_1()));
                 ui.add_space(8.0);
-                ui.label(RichText::new(brand::DISCLAIMER).font(theme::caption()).color(FG_3));
+                ui.label(RichText::new(brand::DISCLAIMER).font(theme::caption()).color(fg_3()));
                 ui.add_space(8.0);
                 ui.label(
                     RichText::new("Icons: Fluent UI System Icons and Fluent Emoji by Microsoft, MIT licence.")
                         .font(theme::caption())
-                        .color(FG_3),
+                        .color(fg_3()),
                 );
-                ui.label(RichText::new(crate::codec::NOTICE).font(theme::caption()).color(FG_3));
+                ui.label(RichText::new(crate::codec::NOTICE).font(theme::caption()).color(fg_3()));
             });
         if close || modal.should_close() {
             self.about_open = false;
@@ -315,7 +315,7 @@ impl SettingsUi {
     fn list_section(&mut self, ui: &mut egui::Ui) {
         title(ui, "Chat list");
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Recent chats shown before \"Show more\"").color(FG_1));
+            ui.label(RichText::new("Recent chats shown before \"Show more\"").color(fg_1()));
             let before = self.settings.chats_shown;
             egui::ComboBox::from_id_salt("chats-shown").selected_text(before.to_string()).width(60.0).show_ui(ui, |ui| {
                 for n in [5u32, 10, 15, 20, 30, 50] {
@@ -330,12 +330,29 @@ impl SettingsUi {
 
     fn appearance_section(&mut self, ui: &mut egui::Ui) {
         title(ui, "Appearance");
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Theme").color(fg_1()));
+            let before = self.settings.dark_mode;
+            ui.selectable_value(&mut self.settings.dark_mode, false, "Light");
+            ui.selectable_value(&mut self.settings.dark_mode, true, "Dark");
+            if self.settings.dark_mode != before {
+                self.save();
+            }
+        });
+        ui.add_space(6.0);
         let mut unicorn = self.settings.unicorn_mode;
         if ui.checkbox(&mut unicorn, "Unicorn mode").changed() {
             self.settings.unicorn_mode = unicorn;
             self.save();
         }
-        caption(ui, "Rainbows, sparkles and a few friends around the window.");
+        caption(
+            ui,
+            if self.settings.dark_mode {
+                "Rainbows, sparkles and a few friends around the window. After dark, other things come out."
+            } else {
+                "Rainbows, sparkles and a few friends around the window."
+            },
+        );
     }
 
     fn notifications_section(&mut self, ui: &mut egui::Ui) {
@@ -362,7 +379,7 @@ impl SettingsUi {
         let rows = [(Event::Message, "New message"), (Event::Call, "Incoming call"), (Event::MeetingStarted, "Meeting started")];
         egui::Grid::new("sound-choices").num_columns(3).spacing([16.0, 8.0]).show(ui, |ui| {
             for (event, label) in rows {
-                ui.label(RichText::new(label).color(FG_1));
+                ui.label(RichText::new(label).color(fg_1()));
                 let chosen = self.settings.sounds.tone(event);
                 let mut picked = chosen;
                 egui::ComboBox::from_id_salt(("sound", label)).selected_text(chosen.label()).width(140.0).show_ui(ui, |ui| {
@@ -419,15 +436,15 @@ impl SettingsUi {
                 "H.264 video is patented. Cisco covers the licence fees for its own build of the codec when your computer downloads it from Cisco, so NotTeams fetches it from Cisco instead of carrying one. Turning this off removes it. {state}"
             ),
         );
-        ui.hyperlink_to(RichText::new("Cisco's licence for the codec").font(theme::caption()).color(BRAND), codec::LICENSE_URL);
+        ui.hyperlink_to(RichText::new("Cisco's licence for the codec").font(theme::caption()).color(brand()), codec::LICENSE_URL);
     }
 
     fn test_call_section(&mut self, ui: &mut egui::Ui) {
         title(ui, "Test call");
         caption(ui, "Calls Teams' Echo service: it plays a short message, records you for a few seconds and plays the recording back, so you can check your microphone and speaker.");
         ui.add_space(4.0);
-        let button = egui::Button::new(RichText::new("Make a test call").color(FG_ON_BRAND))
-            .fill(BRAND)
+        let button = egui::Button::new(RichText::new("Make a test call").color(fg_on_brand()))
+            .fill(brand())
             .corner_radius(CornerRadius::same(RADIUS))
             .min_size(Vec2::new(0.0, 30.0));
         if ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -448,19 +465,19 @@ impl SettingsUi {
         title(ui, "Cache");
         caption(ui, "Pictures from chats are kept on this computer so they open instantly, along with files you opened.");
         ui.add_space(6.0);
-        Frame::new().fill(BG_3).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+        Frame::new().fill(bg_3()).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let text = match self.usage {
                     Some(u) => format!("{} in {} files", human_size(u.bytes), u.files),
                     None => "Counting…".into(),
                 };
-                ui.label(RichText::new("In use").color(FG_1));
-                ui.label(RichText::new(text).color(FG_3));
+                ui.label(RichText::new("In use").color(fg_1()));
+                ui.label(RichText::new(text).color(fg_3()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let clear = egui::Button::new(RichText::new("Clear now").color(FG_1))
-                        .fill(BG_1)
-                        .stroke(Stroke::new(1.0_f32, STROKE_1))
+                    let clear = egui::Button::new(RichText::new("Clear now").color(fg_1()))
+                        .fill(bg_1())
+                        .stroke(Stroke::new(1.0_f32, stroke_1()))
                         .corner_radius(CornerRadius::same(RADIUS));
                     if ui.add_enabled(self.usage.is_some_and(|u| u.files > 0), clear).clicked() {
                         let removed = settings::clear();
@@ -471,7 +488,7 @@ impl SettingsUi {
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Remove files not used for").color(FG_1));
+                ui.label(RichText::new("Remove files not used for").color(fg_1()));
                 let current = self.settings.cache_max_age_days;
                 egui::ComboBox::from_id_salt("cache-age").selected_text(age_label(current)).show_ui(ui, |ui| {
                     for days in CACHE_AGE_CHOICES {
@@ -493,12 +510,12 @@ impl SettingsUi {
 }
 
 fn title(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::strong(15.0)).color(FG_1));
+    ui.label(RichText::new(text).font(theme::strong(15.0)).color(fg_1()));
     ui.add_space(2.0);
 }
 
 fn caption(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).font(theme::caption()).color(FG_3));
+    ui.label(RichText::new(text).font(theme::caption()).color(fg_3()));
 }
 
 /// Space between two sections of a tab.
@@ -510,7 +527,7 @@ fn gap(ui: &mut egui::Ui) {
 fn rule(ui: &mut egui::Ui) {
     let y = ui.cursor().top();
     let x = ui.max_rect().x_range();
-    ui.painter().hline(x, y, Stroke::new(1.0_f32, STROKE_2));
+    ui.painter().hline(x, y, Stroke::new(1.0_f32, stroke_2()));
     ui.add_space(1.0);
 }
 
@@ -529,9 +546,9 @@ fn start_pruning() {
 pub fn small_cog(ui: &mut egui::Ui, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), egui::Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), LIST_HOVER);
+        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), list_hover());
     }
-    let colour = if resp.hovered() { BRAND } else { FG_3 };
+    let colour = if resp.hovered() { brand() } else { fg_3() };
     crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(16.0)), crate::icons::Icon::Settings, colour);
     resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
 }

@@ -2,7 +2,7 @@
 
 - Built using CraftAnything by ArtCraft.
 - Reaction icons and unicorn mode's emoji: [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft,
-  Flat style, MIT licence (`assets/emoji/LICENSE`).
+  Flat style, MIT licence (`assets/emoji/LICENSE`). `nightmare.svg` is its unicorn recoloured.
 - Interface icons: [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons)
   by Microsoft, MIT licence (`assets/icons/LICENSE`).
 - Calls: [webrtc-rs](https://github.com/webrtc-rs/webrtc) (MIT/Apache-2.0),

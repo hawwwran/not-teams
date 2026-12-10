@@ -69,7 +69,7 @@ fn tint(key: &str) -> Color32 {
         }
         "fire" => Color32::from_rgb(0xF2, 0x6B, 0x1D),
         k if k.starts_with("2714") => Color32::from_rgb(0x10, 0x7C, 0x10),
-        _ => FG_2,
+        _ => fg_2(),
     }
 }
 
@@ -100,16 +100,16 @@ pub fn pills(ui: &mut egui::Ui, media: &mut Media, message_id: &str, reactions: 
             let count_g = ui.painter().layout_no_wrap(
                 r.count.to_string(),
                 if r.mine { theme::strong(13.0) } else { egui::FontId::proportional(13.0) },
-                if r.mine { BRAND } else { FG_2 },
+                if r.mine { brand() } else { fg_2() },
             );
             let w = PILL_PAD + icon_w + 6.0 + count_g.size().x + PILL_PAD;
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, PILL_H), Sense::click());
             let (fill, stroke) = if r.mine {
-                (BRAND_TINT, Stroke::new(1.0_f32, BRAND))
+                (brand_tint(), Stroke::new(1.0_f32, brand()))
             } else if resp.hovered() {
-                (BG_4, Stroke::new(1.0_f32, STROKE_1))
+                (bg_4(), Stroke::new(1.0_f32, stroke_1()))
             } else {
-                (BG_1, Stroke::new(1.0_f32, STROKE_2))
+                (bg_1(), Stroke::new(1.0_f32, stroke_2()))
             };
             ui.painter().rect(rect, CornerRadius::same((PILL_H / 2.0) as u8), fill, stroke, egui::StrokeKind::Inside);
             let y = rect.center().y;
@@ -132,7 +132,7 @@ pub fn pills(ui: &mut egui::Ui, media: &mut Media, message_id: &str, reactions: 
             ui.painter().galley(
                 egui::pos2(rect.left() + PILL_PAD + icon_w + 6.0, y - count_g.size().y / 2.0),
                 count_g,
-                FG_2,
+                fg_2(),
             );
             if r.mine && resp.hovered() {
                 remove_badge(ui, rect.right_top() + egui::vec2(-3.0, 3.0));
@@ -155,7 +155,7 @@ pub fn pills(ui: &mut egui::Ui, media: &mut Media, message_id: &str, reactions: 
 
 /// The small round "×" drawn on a reaction of mine while it's hovered: clicking removes it.
 fn remove_badge(ui: &egui::Ui, center: egui::Pos2) {
-    ui.painter().circle(center, 7.0, FG_2, Stroke::new(1.5_f32, BG_1));
+    ui.painter().circle(center, 7.0, theme::either(fg_2(), Color32::from_gray(0x5C)), Stroke::new(1.5_f32, bg_1()));
     crate::icons::paint(ui, egui::Rect::from_center_size(center, Vec2::splat(9.0)), crate::icons::Icon::Dismiss, Color32::WHITE);
 }
 
@@ -179,8 +179,8 @@ pub fn hover_bar(ctx: &egui::Context, media: &mut Media, message_id: &str, react
         .fixed_pos(rect.min)
         .show(ctx, |ui| {
             egui::Frame::new()
-                .fill(BG_1)
-                .stroke(Stroke::new(1.0_f32, STROKE_2))
+                .fill(bg_1())
+                .stroke(Stroke::new(1.0_f32, stroke_2()))
                 .corner_radius(CornerRadius::same(RADIUS_L))
                 .shadow(egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(30) })
                 .inner_margin(egui::Margin::same(BAR_PAD as i8))
@@ -191,7 +191,7 @@ pub fn hover_bar(ctx: &egui::Context, media: &mut Media, message_id: &str, react
                             let mine = reactions.iter().any(|r| r.key == key && r.mine);
                             let (r, resp) = ui.allocate_exact_size(Vec2::splat(BAR_CELL), Sense::click());
                             if resp.hovered() || mine {
-                                ui.painter().rect_filled(r, CornerRadius::same(RADIUS), if mine { BRAND_TINT } else { BG_4 });
+                                ui.painter().rect_filled(r, CornerRadius::same(RADIUS), if mine { brand_tint() } else { bg_4() });
                             }
                             // A hovered reaction grows a little, as in Teams.
                             let size = if resp.hovered() { 24.0 } else { 20.0 };
@@ -225,16 +225,16 @@ pub fn hover_bar(ctx: &egui::Context, media: &mut Media, message_id: &str, react
                         if own {
                             // A thin divider, then Edit and Delete for my own message.
                             let (gap, _) = ui.allocate_exact_size(Vec2::new(BAR_CELL * 0.4, BAR_CELL), Sense::hover());
-                            ui.painter().vline(gap.center().x, gap.y_range().shrink(6.0), Stroke::new(1.0_f32, STROKE_2));
+                            ui.painter().vline(gap.center().x, gap.y_range().shrink(6.0), Stroke::new(1.0_f32, stroke_2()));
                             for (icon, tip, action) in [
                                 (crate::icons::Icon::Edit, "Edit", MediaAction::EditMessage { message_id: message_id.to_string() }),
                                 (crate::icons::Icon::Delete, "Delete", MediaAction::DeleteMessage { message_id: message_id.to_string() }),
                             ] {
                                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(BAR_CELL), Sense::click());
                                 if resp.hovered() {
-                                    ui.painter().rect_filled(r, CornerRadius::same(RADIUS), BG_4);
+                                    ui.painter().rect_filled(r, CornerRadius::same(RADIUS), bg_4());
                                 }
-                                crate::icons::paint(ui, egui::Rect::from_center_size(r.center(), Vec2::splat(18.0)), icon, FG_2);
+                                crate::icons::paint(ui, egui::Rect::from_center_size(r.center(), Vec2::splat(18.0)), icon, fg_2());
                                 if resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     media.actions.push(action);
                                 }

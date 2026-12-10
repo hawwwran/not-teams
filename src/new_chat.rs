@@ -55,25 +55,25 @@ impl NewChat {
             ui.horizontal_centered(|ui| {
                 ui.label(RichText::new("New chat").font(theme::strong(16.0)));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if theme::close_button(ui, 24.0, FG_3).on_hover_text("Cancel (Esc)").clicked() {
+                    if theme::close_button(ui, 24.0, fg_3()).on_hover_text("Cancel (Esc)").clicked() {
                         outcome = Outcome::Close;
                     }
                 });
             });
         });
         let line = ui.max_rect();
-        ui.painter().hline(line.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, STROKE_2));
+        ui.painter().hline(line.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, stroke_2()));
 
-        Frame::new().fill(BG_3).inner_margin(Margin::symmetric(20, 16)).show(ui, |ui| {
+        Frame::new().fill(bg_3()).inner_margin(Margin::symmetric(20, 16)).show(ui, |ui| {
             ui.set_min_size(ui.available_size());
             Frame::new()
-                .fill(BG_1)
-                .stroke(Stroke::new(1.0_f32, STROKE_2))
+                .fill(bg_1())
+                .stroke(Stroke::new(1.0_f32, stroke_2()))
                 .corner_radius(CornerRadius::same(RADIUS))
                 .inner_margin(Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("To:").color(FG_3));
+                        ui.label(RichText::new("To:").color(fg_3()));
                         let edit = ui.add(
                             TextEdit::singleline(&mut self.query)
                                 .hint_text("Enter a name or email")
@@ -115,24 +115,24 @@ impl NewChat {
             ui.add_space(12.0);
             if self.opening {
                 ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().color(BRAND));
-                    ui.label(RichText::new("Opening the chat…").color(FG_3));
+                    ui.add(egui::Spinner::new().color(brand()));
+                    ui.label(RichText::new("Opening the chat…").color(fg_3()));
                 });
                 return;
             }
             if let Some(e) = &self.error {
-                ui.label(RichText::new(e).font(theme::caption()).color(FG_ERROR));
+                ui.label(RichText::new(e).font(theme::caption()).color(fg_error()));
             }
             if q.chars().count() < 2 {
-                ui.label(RichText::new("Type at least two letters of a name or an email address.").color(FG_3));
+                ui.label(RichText::new("Type at least two letters of a name or an email address.").color(fg_3()));
                 return;
             }
             if self.searching && self.results.is_empty() {
-                ui.add(egui::Spinner::new().color(BRAND));
+                ui.add(egui::Spinner::new().color(brand()));
                 return;
             }
             if self.results.is_empty() && self.searched == q {
-                ui.label(RichText::new("No one found.").color(FG_3));
+                ui.label(RichText::new("No one found.").color(fg_3()));
                 return;
             }
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -195,10 +195,10 @@ impl DirectorySearch {
 pub fn person_row(ui: &mut egui::Ui, media: &mut Media, p: &Person) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), BG_4);
+        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), bg_4());
     }
     let av = egui::Rect::from_center_size(egui::pos2(rect.left() + 12.0 + 16.0, rect.center().y), Vec2::splat(32.0));
-    let ring = if resp.hovered() { BG_4 } else { BG_3 };
+    let ring = if resp.hovered() { bg_4() } else { bg_3() };
     crate::people_ui::paint_avatar(ui, media, av, &p.name, Some(&p.mri), true, ring);
     let left = rect.left() + 12.0 + 32.0 + 12.0;
     ui.painter().text(
@@ -206,7 +206,7 @@ pub fn person_row(ui: &mut egui::Ui, media: &mut Media, p: &Person) -> egui::Res
         egui::Align2::LEFT_TOP,
         &p.name,
         theme::strong(14.0),
-        FG_1,
+        fg_1(),
     );
     let detail = [p.job_title.as_str(), p.email.as_str()]
         .into_iter()
@@ -218,7 +218,7 @@ pub fn person_row(ui: &mut egui::Ui, media: &mut Media, p: &Person) -> egui::Res
         egui::Align2::LEFT_TOP,
         detail,
         theme::caption(),
-        FG_3,
+        fg_3(),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -227,9 +227,9 @@ pub fn person_row(ui: &mut egui::Ui, media: &mut Media, p: &Person) -> egui::Res
 pub fn button(ui: &mut egui::Ui, active: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     if resp.hovered() || active {
-        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), LIST_HOVER);
+        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), list_hover());
     }
-    let colour = if resp.hovered() || active { BRAND } else { FG_2 };
+    let colour = if resp.hovered() || active { brand() } else { fg_2() };
     crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), crate::icons::Icon::Compose, colour);
     resp.on_hover_text("New chat").on_hover_cursor(egui::CursorIcon::PointingHand)
 }
