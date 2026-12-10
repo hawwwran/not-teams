@@ -9,7 +9,7 @@
 //! bile, blood drips from the top bar, the window's edges darken, embers rise behind the
 //! pointer and clicks spatter blood, the friends are skulls, bats and ghosts, a pair of eyes
 //! in the rail follows the pointer (blinking every few seconds, the one repaint an idle
-//! window gets here), and a red-eyed nightmare stutters across the window to a heartbeat.
+//! window gets here), and a red-eyed nightmare glides across the window.
 
 use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Stroke, Vec2};
 
@@ -155,17 +155,16 @@ fn drips(painter: &Painter, bar: Rect) {
 }
 
 /// Over the whole window, above everything else, leaving text readable: by day a pastel
-/// tint, by night a faint red with the edges sinking into the dark, deeper on each `beat`
-/// (0..1) of the nightmare's heart.
-fn wash(ctx: &egui::Context, beat: f32) {
+/// tint, by night a faint red with the edges sinking into the dark.
+fn wash(ctx: &egui::Context) {
     let painter = ctx.layer_painter(foreground("unicorn-wash"));
     let screen = ctx.content_rect();
     if !night() {
         painter.add(rainbow(screen, WASH_ALPHA));
         return;
     }
-    painter.rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(110, 0, 10, 10 + (beat * 22.0) as u8));
-    let dark = Color32::from_black_alpha(75 + (beat * 80.0) as u8);
+    painter.rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(110, 0, 10, 10));
+    let dark = Color32::from_black_alpha(75);
     let inner = screen.shrink2(screen.size() * 0.2);
     let mut mesh = Mesh::default();
     for (outer, inner) in [
@@ -183,13 +182,6 @@ fn wash(ctx: &egui::Context, beat: f32) {
         mesh.add_triangle(n, o + 1, n + 1);
     }
     painter.add(mesh);
-}
-
-/// Two quick beats a second, like a heart: 0 between them, up to 1 at each.
-fn heartbeat(secs: f64) -> f32 {
-    let phase = (secs % 0.9) as f32;
-    let pulse = |at: f32| (1.0 - (phase - at).abs() / 0.08).max(0.0);
-    pulse(0.08).max(pulse(0.28) * 0.7)
 }
 
 fn rgb(i: usize) -> Color32 {
@@ -320,11 +312,7 @@ impl Unicorn {
         }
         let night = night();
         let crossing = if night { NIGHTMARE_SECS } else { GALLOP_SECS };
-        let beat = match self.gallop_from {
-            Some(from) if night => heartbeat(now - from),
-            _ => 0.0,
-        };
-        wash(ctx, beat);
+        wash(ctx);
 
         let (pointer, clicked, moving) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.any_click(), i.pointer.is_moving()));
         if let Some(at) = pointer {
@@ -411,8 +399,8 @@ fn gallop(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, t: f32) {
     }
 }
 
-/// The night's unicorn: it glides rather than hops, shown in jerks like a film missing frames,
-/// shaking where it stops, flickering, and trailing smoke and blood instead of a rainbow.
+/// The night's unicorn: it glides rather than hops, trailing smoke and blood instead of a
+/// rainbow.
 fn nightmare(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, t: f32) {
     let screen = ctx.content_rect();
     let start = screen.right() + GALLOP_SIZE;
@@ -422,26 +410,20 @@ fn nightmare(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, t: f32) 
         let x = start + (end - start) * t;
         Pos2::new(x, base - (t * std::f32::consts::PI * 3.0).sin() * 8.0)
     };
-    let frame = (t * 40.0).floor();
-    let shown = frame / 40.0;
-    let h = hash(&format!("nightmare{frame}"));
-    let shake = Vec2::new((h % 5) as f32 - 2.0, ((h >> 4) % 5) as f32 - 2.0);
-    let flicker = if (h >> 8) % 7 == 0 { 0.35 } else { 1.0 };
-
     let stripe = 5.0;
     let steps = 40;
     let behind = Vec2::new(GALLOP_SIZE * 0.3, 10.0);
     let smoke = [Color32::from_gray(18), BLOOD, Color32::from_gray(40), Color32::from_rgb(70, 0, 12), Color32::from_gray(12)];
     for k in 0..steps {
-        let t0 = shown - 0.6 * k as f32 / steps as f32 / NIGHTMARE_SECS as f32;
-        let t1 = shown - 0.6 * (k + 1) as f32 / steps as f32 / NIGHTMARE_SECS as f32;
+        let t0 = t - 0.6 * k as f32 / steps as f32 / NIGHTMARE_SECS as f32;
+        let t1 = t - 0.6 * (k + 1) as f32 / steps as f32 / NIGHTMARE_SECS as f32;
         if t1 < 0.0 {
             break;
         }
         let fade = 1.0 - k as f32 / steps as f32;
         // The smoke spreads and wavers as it falls behind.
         let spread = 1.0 + k as f32 / steps as f32 * 1.5;
-        let waver = Vec2::new(0.0, (k as f32 * 0.7 + frame * 0.3).sin() * 3.0 * spread);
+        let waver = Vec2::new(0.0, (k as f32 * 0.7 + t * 12.0).sin() * 3.0 * spread);
         let (p0, p1) = (at(t0) + behind + waver, at(t1) + behind + waver);
         for (band, colour) in smoke.iter().enumerate() {
             let dy = Vec2::new(0.0, (band as f32 - 2.0) * stripe * spread);
@@ -449,8 +431,8 @@ fn nightmare(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, t: f32) 
         }
     }
     if let Some(texture) = icons.named(ctx, "nightmare") {
-        let rect = Rect::from_center_size(at(shown) + shake, Vec2::splat(GALLOP_SIZE * 1.15));
-        painter.image(texture.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE.gamma_multiply(flicker));
+        let rect = Rect::from_center_size(at(t), Vec2::splat(GALLOP_SIZE * 1.15));
+        painter.image(texture.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
     }
 }
 
@@ -800,12 +782,5 @@ mod tests {
         assert_eq!(eyes_open(1.0), 1.0);
         assert!(eyes_open(BLINK_EVERY + BLINK / 2.0) < 0.1);
         assert_eq!(eyes_open(BLINK_EVERY + BLINK + 0.01), 1.0);
-    }
-
-    #[test]
-    fn a_heart_beats_twice_then_rests() {
-        assert!(heartbeat(0.08) > 0.9);
-        assert!(heartbeat(0.28) > 0.6);
-        assert_eq!(heartbeat(0.6), 0.0);
     }
 }
