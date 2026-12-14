@@ -1684,7 +1684,7 @@ impl TeamsApp {
         if !self.settings.settings.meeting_start_alerts {
             return;
         }
-        let mine = |id: &String| (self.call.active() || self.call.joining) && self.call.chat_id.as_deref() == Some(id.as_str());
+        let mine = |id: &String| self.call.of_chat(id);
         let Some(chat) = started.iter().filter(|id| !mine(id)).find_map(|id| self.chats.iter().find(|c| c.id == *id)).cloned() else { return };
         crate::call::call_log(&format!("meeting started in {}", chat.title));
         self.meeting_alert = Some(MeetingAlert { chat_id: chat.id.clone(), title: chat.title.clone(), since: Instant::now(), sounded: 1 });
@@ -2305,8 +2305,16 @@ impl TeamsApp {
                                 let _ = self.worker.tx.send(Command::MeetingInfo { thread_id: chat.id.clone() });
                             }
                             let info = self.meeting_info.get(&chat.id).cloned();
-                            match meeting_strip(ui, chat, info.as_ref(), self.call.active()) {
+                            let presence = if self.call.of_chat(&chat.id) {
+                                StripPresence::InIt
+                            } else if self.call.active() {
+                                StripPresence::InAnotherCall
+                            } else {
+                                StripPresence::Free
+                            };
+                            match meeting_strip(ui, chat, info.as_ref(), presence) {
                                 Some(StripAction::Open) => clicked = Some(chat.id.clone()),
+                                Some(StripAction::ShowCall) => self.call.stage = true,
                                 Some(StripAction::Join) => {
                                     if let Some(meetup) = chat.meetup.clone() {
                                         self.pending_join = Some((meetup, chat.title.clone(), chat.id.clone()));
@@ -3992,6 +4000,16 @@ fn shot_frames() -> u32 {
 enum StripAction {
     Open,
     Join,
+    ShowCall,
+}
+
+/// Where I am, for a meeting strip's button.
+#[derive(Clone, Copy, PartialEq)]
+enum StripPresence {
+    Free,
+    InAnotherCall,
+    /// In this very meeting: no Join, only a way back to it.
+    InIt,
 }
 
 /// "Meeting in progress" with the chat's title and a Join button, above the chat list.
@@ -4010,7 +4028,7 @@ fn running_for(since: chrono::DateTime<chrono::Local>) -> String {
     }
 }
 
-fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::MeetingInfo>, busy: bool) -> Option<StripAction> {
+fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::MeetingInfo>, presence: StripPresence) -> Option<StripAction> {
     let mut action = None;
     Frame::new()
         .fill(brand_tint())
@@ -4021,7 +4039,7 @@ fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::Meeti
             ui.horizontal(|ui| {
                 crate::icons::show(ui, Icon::Video, 18.0, brand());
                 ui.add_space(4.0);
-                let join_w = 92.0;
+                let join_w = 104.0;
                 let text = ui.vertical(|ui| {
                     ui.set_max_width((ui.available_width() - join_w).max(80.0));
                     let started = info.and_then(|i| i.started).map(|t| format!("In progress · {}", running_for(t))).unwrap_or_else(|| "Meeting in progress".into());
@@ -4040,8 +4058,15 @@ fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::Meeti
                     action = Some(StripAction::Open);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if crate::call_ui::join_button(ui, !busy).clicked() && !busy {
-                        action = Some(StripAction::Join);
+                    if presence == StripPresence::InIt {
+                        if crate::call_ui::in_call_button(ui).clicked() {
+                            action = Some(StripAction::ShowCall);
+                        }
+                    } else {
+                        let free = presence == StripPresence::Free;
+                        if crate::call_ui::join_button(ui, free).clicked() && free {
+                            action = Some(StripAction::Join);
+                        }
                     }
                 });
             });

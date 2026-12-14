@@ -90,6 +90,11 @@ impl CallUi {
         matches!(self.state, Some(ref s) if !matches!(s, CallState::Ended(_)))
     }
 
+    /// Whether we're in (or joining) the call of the chat `chat_id`.
+    pub fn of_chat(&self, chat_id: &str) -> bool {
+        (self.active() || self.joining) && self.chat_id.as_deref() == Some(chat_id)
+    }
+
     pub fn ring(&mut self, ring: crate::incoming::Ring) {
         crate::notify::play_ringtone();
         self.ringing = Some((ring, Instant::now(), Instant::now()));
@@ -141,6 +146,9 @@ impl CallUi {
         }
         if matches!(state, CallState::Ended(_)) {
             self.ended_at = Some(Instant::now());
+            // Over: no longer in that meeting, whatever its chat's strip asks.
+            self.joining = false;
+            self.chat_id = None;
         }
         self.state = Some(state);
     }
@@ -514,6 +522,8 @@ impl CallUi {
                 }
                 let _ = tx.send(Command::AnswerCall(Box::new(ring)));
                 self.ringing = None;
+                self.joining = false;
+                self.chat_id = None;
             }
             Some(false) => {
                 let _ = tx.send(Command::DeclineCall(Box::new(ring)));
@@ -642,6 +652,11 @@ fn picture(ui: &egui::Ui, rect: egui::Rect, tex: &egui::TextureHandle) {
 pub fn join_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
     let r = pill_button(ui, Icon::Video, "Join", ACCEPT_GREEN, ACCEPT_GREEN_HOVER);
     if enabled { r } else { r.on_hover_text("You're already in a call") }
+}
+
+/// In place of Join when we're already in that meeting: back to its call screen.
+pub fn in_call_button(ui: &mut egui::Ui) -> egui::Response {
+    pill_button(ui, Icon::Call, "In call", brand(), BRAND_PRESSED).on_hover_text("You're in this meeting. Click to show it.")
 }
 
 impl CallUi {
