@@ -163,6 +163,132 @@ pub fn pieces(text: &str) -> Vec<Piece<'_>> {
     out
 }
 
+/// A link in a message: its words as they read in the text, and where it goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    pub text: String,
+    pub url: String,
+}
+
+/// Whether a link may be opened from a message: web pages and email only.
+fn openable(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")
+}
+
+/// The `<a href>` links of a message's HTML, in order.
+pub fn links(html: &str) -> Vec<Link> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(off) = lower[at..].find("<a ") {
+        let start = at + off;
+        let Some(tag_end) = lower[start..].find('>').map(|e| start + e) else { break };
+        let Some(close) = lower[tag_end..].find("</a>").map(|e| tag_end + e) else { break };
+        let url = attribute(&html[start + 1..tag_end], "href").map(|h| convert(&h, false)).unwrap_or_default();
+        let text = to_plain_text(&html[tag_end + 1..close]);
+        if openable(&url) && !text.is_empty() {
+            out.push(Link { text, url });
+        }
+        at = close + 4;
+    }
+    out
+}
+
+/// A run of a message's text: plain words, or a link's words and where it goes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Span<'a> {
+    Text(&'a str),
+    Link { text: &'a str, url: String },
+}
+
+/// Where a link is in a message's text: a byte range and where it goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkAt {
+    pub start: usize,
+    pub end: usize,
+    pub url: String,
+}
+
+/// The links of a whole message's text: its own (`links`, found by their words, in order and
+/// only as whole words) and web addresses written out in it.
+pub fn find_links(text: &str, links: &[Link]) -> Vec<LinkAt> {
+    let mut found: Vec<LinkAt> = Vec::new();
+    let word_edge = |at: usize| text[..at].chars().next_back().is_some_and(char::is_alphanumeric);
+    let mut from = 0;
+    for l in links {
+        let mut search = from;
+        while let Some(off) = text[search..].find(l.text.as_str()) {
+            let start = search + off;
+            let end = start + l.text.len();
+            let after = text[end..].chars().next().is_some_and(char::is_alphanumeric);
+            if !word_edge(start) && !after {
+                found.push(LinkAt { start, end, url: l.url.clone() });
+                from = end;
+                break;
+            }
+            search = start + text[start..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    let lower = text.to_ascii_lowercase();
+    let mut at = 0;
+    while let Some(start) = ["https://", "http://"].iter().filter_map(|p| lower[at..].find(p)).min().map(|o| at + o) {
+        let rest = &text[start..];
+        let mut end = start + rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"')).unwrap_or(rest.len());
+        // Sentence punctuation after an address isn't part of it; a closing bracket is only
+        // when the address opened one.
+        while let Some(c) = text[start..end].chars().last() {
+            let unopened = matches!(c, ')' | ']') && !text[start..end].contains(if c == ')' { '(' } else { '[' });
+            if matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '}') || unopened {
+                end -= c.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if end > start + 8 && !found.iter().any(|f| start < f.end && end > f.start) {
+            found.push(LinkAt { start, end, url: text[start..end].to_string() });
+        }
+        at = end.max(start + 1);
+        while !text.is_char_boundary(at) {
+            at += 1;
+        }
+    }
+    found.sort_by_key(|f| f.start);
+    found
+}
+
+/// Splits `part`, a piece of `whole` (a line of it, the words between two emoji), at the links
+/// `find_links` found in `whole`.
+pub fn spans_in<'a>(whole: &str, part: &'a str, found: &[LinkAt]) -> Vec<Span<'a>> {
+    let base = (part.as_ptr() as usize).checked_sub(whole.as_ptr() as usize).filter(|b| b + part.len() <= whole.len());
+    let Some(base) = base else { return vec![Span::Text(part)] };
+    let mut out = Vec::new();
+    let mut at = 0;
+    for f in found {
+        // A link that crosses into the part, or out of it, is cut to the part.
+        let start = f.start.max(base).saturating_sub(base).max(at);
+        let end = f.end.min(base + part.len()).saturating_sub(base);
+        if end <= start || !part.is_char_boundary(start) || !part.is_char_boundary(end) {
+            continue;
+        }
+        if start > at {
+            out.push(Span::Text(&part[at..start]));
+        }
+        out.push(Span::Link { text: &part[start..end], url: f.url.clone() });
+        at = end;
+    }
+    if at < part.len() {
+        out.push(Span::Text(&part[at..]));
+    }
+    out
+}
+
+/// `text` split at its links (see `find_links`).
+#[cfg(test)]
+pub fn link_spans<'a>(text: &'a str, links: &[Link]) -> Vec<Span<'a>> {
+    spans_in(text, text, &find_links(text, links))
+}
+
 /// A one-line preview's text with Teams emoji kept as pictures (see `pieces`).
 pub fn preview_text(html: &str) -> String {
     convert(html, true)
@@ -370,5 +496,43 @@ mod tests {
     #[test]
     fn round_trip() {
         assert_eq!(to_plain_text(&from_plain_text("1 < 2\nok")), "1 < 2\nok");
+    }
+
+    #[test]
+    fn a_message_keeps_its_links_and_their_words() {
+        let html = r#"<p>See <a href="https://example.org/a?x=1&amp;y=2" title="x">the plan</a> and <a href="javascript:alert(1)">this</a>.</p>"#;
+        let found = links(html);
+        assert_eq!(found, vec![Link { text: "the plan".into(), url: "https://example.org/a?x=1&y=2".into() }]);
+        let text = to_plain_text(html);
+        assert_eq!(
+            link_spans(&text, &found),
+            vec![Span::Text("See "), Span::Link { text: "the plan", url: "https://example.org/a?x=1&y=2".into() }, Span::Text(" and this.")]
+        );
+    }
+
+    #[test]
+    fn written_out_addresses_are_links_without_the_punctuation_after_them() {
+        let text = "Docs at https://example.org/wiki/Foo_(bar). Or (https://example.org/x), ok?";
+        assert_eq!(
+            link_spans(text, &[]),
+            vec![
+                Span::Text("Docs at "),
+                Span::Link { text: "https://example.org/wiki/Foo_(bar)", url: "https://example.org/wiki/Foo_(bar)".into() },
+                Span::Text(". Or ("),
+                Span::Link { text: "https://example.org/x", url: "https://example.org/x".into() },
+                Span::Text("), ok?"),
+            ]
+        );
+        assert_eq!(link_spans("čau https://", &[]), vec![Span::Text("čau https://")]);
+    }
+
+    #[test]
+    fn links_are_found_once_in_the_whole_text_and_only_as_whole_words() {
+        let links = vec![Link { text: "here".into(), url: "https://example.org/a".into() }, Link { text: "here".into(), url: "https://example.org/b".into() }];
+        let text = "Tell me where it is: here\nAnd the other one: here";
+        let found = find_links(text, &links);
+        let (first, second) = text.split_once('\n').unwrap();
+        assert_eq!(spans_in(text, first, &found), vec![Span::Text("Tell me where it is: "), Span::Link { text: "here", url: "https://example.org/a".into() }]);
+        assert_eq!(spans_in(text, second, &found), vec![Span::Text("And the other one: "), Span::Link { text: "here", url: "https://example.org/b".into() }]);
     }
 }

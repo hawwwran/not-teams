@@ -144,6 +144,8 @@ pub struct Message {
     pub quotes: Vec<html::Quote>,
     /// A card an app posted (a poll, its results).
     pub card: Option<crate::cards::Card>,
+    /// Its `<a href>` links, found in `text` by their words when it's drawn.
+    pub links: Vec<html::Link>,
 }
 
 /// A finished call, from an `Event/Call` message.
@@ -1277,6 +1279,7 @@ impl Teams {
         let mut tables = Vec::new();
         let mut quotes = Vec::new();
         let mut card = None;
+        let mut links = Vec::new();
         let (text, is_event) = match kind {
             "Text" | "RichText" | "RichText/Html" => {
                 if deleted {
@@ -1288,6 +1291,7 @@ impl Teams {
                     } else {
                         let (without_quotes, found_quotes) = html::with_quotes(content);
                         quotes = found_quotes;
+                        links = html::links(&without_quotes);
                         let (t, found) = html::with_tables(&crate::attachments::strip_ams_images(&without_quotes));
                         tables = found;
                         (t, false)
@@ -1326,6 +1330,7 @@ impl Teams {
                     tables: Vec::new(),
                     quotes: Vec::new(),
                     card: None,
+                    links: Vec::new(),
                 });
             }
             _ => return None,
@@ -1367,6 +1372,7 @@ impl Teams {
                 tables: Vec::new(),
                 quotes: Vec::new(),
                 card: None,
+                links: Vec::new(),
             });
         }
         Some(Message {
@@ -1388,6 +1394,7 @@ impl Teams {
             tables,
             quotes,
             card,
+            links,
         })
     }
 

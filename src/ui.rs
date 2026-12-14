@@ -3793,40 +3793,47 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
 /// A message's text, with its tables drawn as grids where they stood and Teams' emoji as their
 /// colour pictures.
 fn message_bubble(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, m: &Message, fill: Color32, max_w: f32) {
-    if m.tables.is_empty() && m.quotes.is_empty() && !m.text.contains(crate::html::EMOJI_START) {
+    let found = crate::html::find_links(&m.text, &m.links);
+    if m.tables.is_empty() && m.quotes.is_empty() && found.is_empty() && !m.text.contains(crate::html::EMOJI_START) {
         return bubble(ui, &m.text, fill, max_w);
     }
     bubble_frame(fill).show(ui, |ui| {
         ui.set_max_width(max_w - 32.0);
-        for q in &m.quotes {
-            if quote_box(ui, q).clicked() && !q.message_id.is_empty() {
-                media.actions.push(crate::media_ui::MediaAction::ShowMessage(q.message_id.clone()));
-            }
-            ui.add_space(6.0);
-        }
-        let mut tables = m.tables.iter();
-        for (i, piece) in m.text.split(crate::html::TABLE_MARK).enumerate() {
-            if i > 0 {
-                if let Some(t) = tables.next() {
-                    ui.add_space(4.0);
-                    table(ui, t, i);
-                    ui.add_space(4.0);
-                }
-            }
-            let piece = piece.trim_matches('\n');
-            if !piece.is_empty() {
-                rich_text(ui, media, piece);
-            }
-        }
+        message_content(ui, media, m, &found);
     });
+}
+
+/// A message's quotes, text, tables and emoji, inside its bubble.
+fn message_content(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, m: &Message, links: &[crate::html::LinkAt]) {
+    for q in &m.quotes {
+        if quote_box(ui, q).clicked() && !q.message_id.is_empty() {
+            media.actions.push(crate::media_ui::MediaAction::ShowMessage(q.message_id.clone()));
+        }
+        ui.add_space(6.0);
+    }
+    let mut tables = m.tables.iter();
+    for (i, piece) in m.text.split(crate::html::TABLE_MARK).enumerate() {
+        if i > 0 {
+            if let Some(t) = tables.next() {
+                ui.add_space(4.0);
+                table(ui, t, i);
+                ui.add_space(4.0);
+            }
+        }
+        let piece = piece.trim_matches('\n');
+        if !piece.is_empty() {
+            rich_text(ui, media, &m.text, piece, links);
+        }
+    }
 }
 
 /// Emoji are drawn this big, as Teams draws them beside 14 px text.
 const EMOJI_SIZE: f32 = 20.0;
 
-/// Text with emoji pictures in it, wrapping between words.
-fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, text: &str) {
-    if !text.contains(crate::html::EMOJI_START) {
+/// Text with emoji pictures and links in it, wrapping between words. `text` is a piece of
+/// `whole`, the message's text, whose `links` were found in it.
+fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str, text: &str, links: &[crate::html::LinkAt]) {
+    if !text.contains(crate::html::EMOJI_START) && links.is_empty() {
         ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(fg_1())).wrap().selectable(true));
         return;
     }
@@ -3844,8 +3851,18 @@ fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, text: &str) 
                 for piece in crate::html::pieces(line) {
                     match piece {
                         crate::html::Piece::Text(t) => {
-                            for word in t.split_inclusive([' ', '\u{A0}']) {
-                                ui.add(egui::Label::new(RichText::new(word).font(theme::body()).color(fg_1())).extend().selectable(true));
+                            for span in crate::html::spans_in(whole, t, links) {
+                                match span {
+                                    crate::html::Span::Text(t) => {
+                                        for word in t.split_inclusive([' ', '\u{A0}']) {
+                                            // A word wider than the bubble breaks; others move to the next line whole.
+                                            let wide = ui.fonts_mut(|f| f.layout_no_wrap(word.to_string(), theme::body(), fg_1())).size().x > ui.max_rect().width();
+                                            let label = egui::Label::new(RichText::new(word).font(theme::body()).color(fg_1())).selectable(true);
+                                            ui.add(if wide { label.wrap() } else { label.extend() });
+                                        }
+                                    }
+                                    crate::html::Span::Link { text, url } => link(ui, text, &url),
+                                }
                             }
                         }
                         crate::html::Piece::Emoji { id, alt } => emoji(ui, media, id, alt),
@@ -3854,6 +3871,45 @@ fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, text: &str) 
             });
         }
     });
+}
+
+/// A link in a message: opens in the browser when clicked, and shows a button to copy it
+/// instead while the pointer is on it.
+fn link(ui: &mut egui::Ui, text: &str, url: &str) {
+    let r = ui
+        .add(egui::Label::new(RichText::new(text).font(theme::body()).color(brand()).underline()).wrap().sense(Sense::click()))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(url);
+    if r.clicked() {
+        let _ = open::that_detached(url);
+    }
+    // The button floats just past the link's end; it stays while the pointer is on either,
+    // so it can be reached.
+    let shown_id = r.id.with("copy-shown");
+    let size = 22.0;
+    let button = egui::Rect::from_min_size(r.rect.right_top() + Vec2::new(2.0, (r.rect.height().min(24.0) - size) / 2.0), Vec2::splat(size));
+    let pointer = ui.ctx().pointer_hover_pos();
+    let near = pointer.is_some_and(|p| r.rect.union(button).expand(2.0).contains(p));
+    let was_shown = ui.ctx().data(|d| d.get_temp::<bool>(shown_id)).unwrap_or(false);
+    let show = r.hovered() || (was_shown && near);
+    ui.ctx().data_mut(|d| d.insert_temp(shown_id, show));
+    if !show {
+        return;
+    }
+    egui::Area::new(r.id.with("copy"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(button.min)
+        .show(ui.ctx(), |ui| {
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Copy link");
+            let p = ui.painter();
+            p.rect_filled(rect, CornerRadius::same(RADIUS), if resp.hovered() { bg_hover() } else { bg_1() });
+            p.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0_f32, stroke_2()), egui::StrokeKind::Inside);
+            crate::icons::paint(ui, rect.shrink(4.0), Icon::Copy, fg_2());
+            if resp.clicked() {
+                crate::clipboard::copy_text(ui.ctx(), url);
+            }
+        });
 }
 
 /// One Teams emoji: its picture from Teams' public emoji set (40 px, sharp on dense

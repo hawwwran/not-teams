@@ -57,6 +57,7 @@ pub enum Icon {
     Delete,
     Download,
     FolderOpen,
+    Copy,
 }
 
 impl Icon {
@@ -110,6 +111,7 @@ impl Icon {
             Icon::Delete => include_bytes!("../assets/icons/delete.svg"),
             Icon::Download => include_bytes!("../assets/icons/arrow_download.svg"),
             Icon::FolderOpen => include_bytes!("../assets/icons/folder_open.svg"),
+            Icon::Copy => include_bytes!("../assets/icons/copy.svg"),
         }
     }
 }

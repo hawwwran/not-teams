@@ -243,6 +243,7 @@ fn message(n: usize, from: &str, text: &str, minutes_ago: i64) -> Message {
         tables: Vec::new(),
         quotes: Vec::new(),
         card: None,
+        links: Vec::new(),
     }
 }
 
