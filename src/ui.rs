@@ -65,6 +65,8 @@ pub struct TeamsApp {
     conversation_rect: Option<egui::Rect>,
     /// People the title bar's search finds beyond my chats.
     directory: crate::new_chat::DirectorySearch,
+    /// People's directory cards, opened from their pictures.
+    profiles: crate::profile_ui::Profiles,
     /// The search result picked with the arrow keys (chats, then people, then channels, as
     /// listed), whether it just moved (the list scrolls to it), and whether Enter opens it.
     search_pick: Option<String>,
@@ -297,6 +299,7 @@ impl TeamsApp {
             notice: None,
             conversation_rect: None,
             directory: Default::default(),
+            profiles: Default::default(),
             search_pick: None,
             search_pick_moved: false,
             search_hits: Vec::new(),
@@ -342,6 +345,7 @@ impl TeamsApp {
         while let Ok(ev) = self.worker.rx.try_recv() {
             match ev {
                 Event::NeedSignIn => {
+                    self.profiles = Default::default();
                     self.screen = Screen::SignIn {
                         code: None,
                         waiting: false,
@@ -490,6 +494,7 @@ impl TeamsApp {
                         }
                     }
                 }
+                Event::Profile { mri, result } => self.profiles.received(mri, result),
                 Event::People { query, result } => {
                     self.directory.got_results(&query, &result);
                     if let Some(nc) = self.new_chat.as_mut() {
@@ -940,6 +945,12 @@ impl eframe::App for TeamsApp {
             let meetup = crate::api::Meetup { thread_id: "19:meeting_sample@thread.v2".into(), message_id: "0".into(), organizer_id: String::new(), tenant_id: String::new(), kind: "scheduledMeeting".into() };
             self.prejoin = Some(crate::prejoin::PreJoin::new(meetup, "Team stand-up".into(), None, true));
         }
+        // OPEN_PROFILE=<mri>: start with that person's card open, for checking it.
+        if ctx.cumulative_frame_nr() == 0 {
+            if let Some(mri) = crate::brand::env("OPEN_PROFILE") {
+                self.profiles.open(&mri, "", egui::pos2(360.0, 120.0));
+            }
+        }
         // OPEN_SEARCH=<words>: start with those words searched, for checking the results.
         if ctx.cumulative_frame_nr() == 0 {
             if let Some(q) = crate::brand::env("OPEN_SEARCH") {
@@ -979,7 +990,12 @@ impl eframe::App for TeamsApp {
         match &self.screen {
             Screen::Starting => self.starting_screen(ctx),
             Screen::SignIn { .. } => self.sign_in_screen(ctx),
-            Screen::Main => self.main_screen(ctx),
+            Screen::Main => {
+                self.main_screen(ctx);
+                if let Some(crate::profile_ui::CardAction::Chat(person)) = self.profiles.show(ctx, &mut self.media, &self.me_mri) {
+                    self.open_person(person);
+                }
+            }
         }
         if self.chrome.own() {
             if !top_bar {
@@ -1118,7 +1134,11 @@ impl TeamsApp {
                         self.notice = Some((e, None));
                     }
                 }
+                MediaAction::ShowProfile { mri, name, at } => self.profiles.open(&mri, &name, at),
             }
+        }
+        for mri in self.profiles.take_asked() {
+            self.send(Command::FetchProfile { mri });
         }
     }
 
@@ -2588,7 +2608,7 @@ impl TeamsApp {
                                     team_tile(ui.painter(), r, t);
                                 }
                                 None => {
-                                    crate::people_ui::avatar(ui, &mut self.media, &title, partner.as_deref(), 32.0, true, bg_1());
+                                    crate::people_ui::avatar_with_card(ui, &mut self.media, &title, partner.as_deref(), 32.0, true, bg_1());
                                 }
                             }
                             ui.add_space(4.0);
@@ -3613,7 +3633,7 @@ fn message_row(
                 ui.add_space(32.0);
             } else {
                 let mri = (!m.sender_mri.is_empty()).then_some(m.sender_mri.as_str());
-                crate::people_ui::avatar(ui, media, &m.sender_name, mri, 32.0, false, bg_3());
+                crate::people_ui::avatar_with_card(ui, media, &m.sender_name, mri, 32.0, false, bg_3());
             }
             ui.add_space(4.0);
             ui.vertical(|ui| {

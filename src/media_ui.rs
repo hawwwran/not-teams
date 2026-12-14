@@ -36,6 +36,8 @@ pub enum MediaAction {
     SavePicture(String, String),
     /// Open the folder holding this file.
     ShowFolder(PathBuf),
+    /// Open a person's card, its top left corner at `at` (their picture was clicked).
+    ShowProfile { mri: String, name: String, at: egui::Pos2 },
 }
 
 /// A chat picture saved on this computer (to Downloads, or kept when it was opened).

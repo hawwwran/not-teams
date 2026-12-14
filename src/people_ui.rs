@@ -84,6 +84,18 @@ pub fn avatar(
     resp
 }
 
+/// An avatar that opens the person's card when clicked.
+pub fn avatar_with_card(ui: &mut egui::Ui, media: &mut Media, name: &str, mri: Option<&str>, size: f32, presence: bool, ring: Color32) -> egui::Response {
+    let resp = avatar(ui, media, name, mri, size, presence, ring);
+    let Some(mri) = mri else { return resp };
+    let resp = resp.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if resp.clicked() {
+        let at = resp.rect.left_bottom() + egui::vec2(0.0, 6.0);
+        media.actions.push(crate::media_ui::MediaAction::ShowProfile { mri: mri.to_string(), name: name.to_string(), at });
+    }
+    resp
+}
+
 pub fn paint_avatar(
     ui: &egui::Ui,
     media: &mut Media,

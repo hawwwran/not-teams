@@ -29,6 +29,8 @@ pub enum Command {
     SaveFullSize { id: String, url: String },
     React { chat_id: String, message_id: String, key: String, add: bool },
     FetchPicture { mri: String },
+    /// A person's directory profile, for their card.
+    FetchProfile { mri: String },
     SearchPeople { query: String },
     LoadActivity,
     MarkChatRead { chat_id: String, message_id: String },
@@ -96,6 +98,7 @@ impl Command {
             Command::OpenFullSize { .. } => "OpenFullSize",
             Command::React { .. } => "React",
             Command::FetchPicture { .. } => "FetchPicture",
+            Command::FetchProfile { .. } => "FetchProfile",
             Command::SearchPeople { .. } => "SearchPeople",
             Command::LoadActivity => "LoadActivity",
             Command::MarkChatRead { .. } => "MarkChatRead",
@@ -252,6 +255,7 @@ pub enum Event {
     Picture { mri: String, result: Result<Option<eframe::egui::ColorImage>, String> },
     Presence(std::collections::HashMap<String, crate::people::Presence>),
     People { query: String, result: Result<Vec<crate::people::Person>, String> },
+    Profile { mri: String, result: Result<crate::people::Profile, String> },
     Activity(Result<Vec<crate::feed::Activity>, String>),
     ChatOpened { person: crate::people::Person, result: Result<String, String> },
     /// `id`: the file's preview id (`FileRef::preview_id`), which a picture's button goes by.
@@ -987,6 +991,18 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     thread::spawn(move || {
                         let result = guarded(|| t.search_people(&query));
                         let _ = events.send(Event::People { query, result });
+                        ctx.request_repaint();
+                    });
+                }
+            }
+            Ok(Command::FetchProfile { mri }) => {
+                if let Some(t) = teams.as_ref() {
+                    let mut t = t.clone();
+                    let events = events.clone();
+                    let ctx = ctx.clone();
+                    thread::spawn(move || {
+                        let result = guarded(|| t.profile(&mri));
+                        let _ = events.send(Event::Profile { mri, result });
                         ctx.request_repaint();
                     });
                 }

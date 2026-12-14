@@ -34,6 +34,7 @@ mod people;
 mod people_ui;
 mod pointer;
 mod prejoin;
+mod profile_ui;
 mod reactions_ui;
 mod screen;
 mod search;

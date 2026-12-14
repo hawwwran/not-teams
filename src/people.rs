@@ -1,9 +1,11 @@
-//! Presence (Available, Busy, Away...) and profile pictures.
+//! Presence (Available, Busy, Away...), profile pictures and directory profiles.
 //!
 //! Presence comes from the unified presence service the web client uses
 //! (`{ups}/v1/presence/getpresence/`, token audience presence.teams.microsoft.com); my own
 //! status is set with `v1/me/forceavailability/` (PUT a status, DELETE to go back to
 //! automatic). Pictures come from the middle tier's `beta/users/{mri}/profilepicturev2`.
+//! Profiles (title, department, office, phones, manager) come from the organisation's
+//! directory through Microsoft Graph (`/users/{id}`, `/users/{id}/manager`).
 
 use std::collections::HashMap;
 
@@ -419,5 +421,108 @@ mod tests {
         assert!(searches.contains(&"\"displayName:j\" AND \"displayName:no\"".to_string()));
         assert!(searches.contains(&"\"displayName:jn\" AND \"displayName:o\"".to_string()));
         assert_eq!(super::directory_searches("jana nov"), ["\"displayName:jana\" AND \"displayName:nov\""]);
+    }
+}
+
+/// What the organisation's directory says about a person.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Profile {
+    pub mri: String,
+    pub name: String,
+    pub job_title: String,
+    pub department: String,
+    pub company: String,
+    pub office: String,
+    pub email: String,
+    pub phones: Vec<String>,
+    pub mobile: String,
+    /// City and country, as far as they're filled in.
+    pub location: String,
+    /// Who they report to: (MRI, name, job title).
+    pub manager: Option<(String, String, String)>,
+}
+
+/// Everything the card shows. A directory that doesn't let us read all of it (only the basic
+/// profile) is asked again for `BASIC`.
+const FULL: &str = "id,displayName,jobTitle,department,companyName,officeLocation,mail,userPrincipalName,businessPhones,mobilePhone,city,country";
+const BASIC: &str = "id,displayName,jobTitle,mail,userPrincipalName";
+
+impl Teams {
+    /// A person's directory profile. Only people of the organisation (`8:orgid:` MRIs) are
+    /// in it.
+    pub fn profile(&mut self, mri: &str) -> Result<Profile, String> {
+        let Some(id) = mri.strip_prefix("8:orgid:") else {
+            return Err("They aren't in your organisation's directory.".into());
+        };
+        let token = self.auth.token(crate::attachments::SCOPE_GRAPH)?;
+        let get = |path: &str, select: &str| -> Result<(reqwest::StatusCode, String), String> {
+            let resp = self
+                .http
+                .get(format!("https://graph.microsoft.com/v1.0/users/{}{path}", crate::api::urlencode(id)))
+                .query(&[("$select", select)])
+                .bearer_auth(&token)
+                .send()
+                .map_err(crate::api::unreachable("Microsoft"))?;
+            Ok((resp.status(), resp.text().unwrap_or_default()))
+        };
+        let (mut status, mut body) = get("", FULL)?;
+        if status == reqwest::StatusCode::FORBIDDEN {
+            (status, body) = get("", BASIC)?;
+        }
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err("They aren't in your organisation's directory.".into());
+        }
+        if !status.is_success() {
+            return Err(format!("Loading their profile failed ({status}). {}", body.chars().take(160).collect::<String>()));
+        }
+        let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+        let mut profile = parse_profile(mri, &v);
+        // Nobody above them, or not ours to read: the card goes without.
+        profile.manager = get("/manager", "id,displayName,jobTitle").ok().filter(|(status, _)| status.is_success()).and_then(|(_, body)| manager_of(&body));
+        Ok(profile)
+    }
+}
+
+/// (MRI, name, job title) from a `/manager` answer.
+fn manager_of(body: &str) -> Option<(String, String, String)> {
+    let m: Value = serde_json::from_str(body).ok()?;
+    Some((format!("8:orgid:{}", m["id"].as_str()?), m["displayName"].as_str()?.to_string(), m["jobTitle"].as_str().unwrap_or("").to_string()))
+}
+
+fn parse_profile(mri: &str, v: &Value) -> Profile {
+    let text = |key: &str| v[key].as_str().unwrap_or("").trim().to_string();
+    let location = [text("city"), text("country")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+    Profile {
+        mri: mri.to_string(),
+        name: text("displayName"),
+        job_title: text("jobTitle"),
+        department: text("department"),
+        company: text("companyName"),
+        office: text("officeLocation"),
+        email: Some(text("mail")).filter(|m| !m.is_empty()).unwrap_or_else(|| text("userPrincipalName")),
+        phones: v["businessPhones"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(str::to_string).filter(|p| !p.is_empty()).collect(),
+        mobile: text("mobilePhone"),
+        location,
+        manager: None,
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn a_directory_entry_reads_into_a_profile() {
+        let v = serde_json::json!({
+            "id": "abc", "displayName": "Jana Nováková", "jobTitle": "Designer", "department": "Product",
+            "officeLocation": "Prague", "mail": null, "userPrincipalName": "jana@example.org",
+            "businessPhones": ["+420 123 456 789"], "mobilePhone": null, "city": "Prague", "country": "Czechia"
+        });
+        let p = parse_profile("8:orgid:abc", &v);
+        assert_eq!(p.name, "Jana Nováková");
+        assert_eq!(p.email, "jana@example.org");
+        assert_eq!(p.phones, vec!["+420 123 456 789".to_string()]);
+        assert_eq!(p.mobile, "");
+        assert_eq!(p.location, "Prague, Czechia");
     }
 }

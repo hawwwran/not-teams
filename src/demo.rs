@@ -90,6 +90,10 @@ pub fn spawn(ctx: eframe::egui::Context) -> Worker {
                     emit(Event::Sent);
                 }
                 Command::SearchPeople { query } => emit(Event::People { query, result: Ok(Vec::new()) }),
+                Command::FetchProfile { mri } => {
+                    let result = profile(&mri).ok_or_else(|| "They aren't in your organisation's directory.".to_string());
+                    emit(Event::Profile { mri, result })
+                }
                 Command::SearchMessages { query, from } => {
                     let page = crate::search::SearchPage { hits: Vec::new(), total: 0, more: false };
                     emit(Event::SearchResults { query, from, result: Ok(page) });
@@ -196,6 +200,27 @@ fn activity() -> Vec<crate::feed::Activity> {
         entry(1, "reactionInChat", "like", "8:orgid:demo-maya", "Good catch, I'll merge those into one field.", 40),
         entry(2, "reply", "", "8:orgid:demo-priya", "Thanks, that helps a lot!", 3 * 60),
     ]
+}
+
+/// A made-up directory entry for one of the demo's people.
+fn profile(mri: &str) -> Option<crate::people::Profile> {
+    let (_, name, _) = PEOPLE.iter().find(|p| p.0 == mri)?;
+    let first = name.split(' ').next().unwrap_or(name).to_lowercase();
+    let (job_title, department) = if mri.ends_with("maya") { ("Product Designer", "Design") } else { ("Software Engineer", "Engineering") };
+    let manager = (!mri.ends_with("lena")).then(|| ("8:orgid:demo-lena".to_string(), "Lena Hoffmann".to_string(), "Head of Product".to_string()));
+    Some(crate::people::Profile {
+        mri: mri.to_string(),
+        name: name.to_string(),
+        job_title: job_title.into(),
+        department: department.into(),
+        company: "Example Ltd".into(),
+        office: "Building 2, 3rd floor".into(),
+        email: format!("{first}@example.org"),
+        phones: vec!["+1 555 0100".into()],
+        mobile: String::new(),
+        location: "Berlin, Germany".into(),
+        manager,
+    })
 }
 
 fn message(n: usize, from: &str, text: &str, minutes_ago: i64) -> Message {
