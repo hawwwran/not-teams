@@ -257,6 +257,12 @@ fn mri_from_link(link: &str) -> String {
     link.rsplit('/').next().unwrap_or(link).to_string()
 }
 
+/// Someone started a chat with me and hasn't written in it yet: Teams keeps me a "Shadow"
+/// member, who may not read it, until the first message. It reads as an empty chat.
+fn not_shown_to_me_yet(status: reqwest::StatusCode, body: &str) -> bool {
+    status == reqwest::StatusCode::FORBIDDEN && body.contains("AclCheckFailed") && body.contains("Member role Shadow")
+}
+
 fn http_error(what: &str, status: reqwest::StatusCode, body: &str) -> String {
     let snippet: String = body.chars().take(160).collect();
     format!("{what} failed ({status}). {snippet}")
@@ -1237,6 +1243,9 @@ impl Teams {
             urlencode(chat_id)
         );
         let (status, body) = self.chat_request(|http, url| http.get(url), &path)?;
+        if not_shown_to_me_yet(status, &body) {
+            return Ok(Vec::new());
+        }
         if !status.is_success() {
             return Err(http_error("Loading messages", status, &body));
         }
@@ -1667,3 +1676,15 @@ mod call_event_tests {
     }
 }
 
+#[cfg(test)]
+mod shadow_member_tests {
+    use super::*;
+
+    #[test]
+    fn a_chat_nobody_wrote_in_yet_reads_as_empty() {
+        let body = r#"{"errorCode":209,"message":"{\"subCode\":\"AclCheckFailed\",\"details\":\"Member role Shadow does not have the desired capability GetMessages in template type s"}"#;
+        assert!(not_shown_to_me_yet(reqwest::StatusCode::FORBIDDEN, body));
+        assert!(!not_shown_to_me_yet(reqwest::StatusCode::FORBIDDEN, r#"{"errorCode":209,"message":"AclCheckFailed"}"#));
+        assert!(!not_shown_to_me_yet(reqwest::StatusCode::UNAUTHORIZED, body));
+    }
+}
