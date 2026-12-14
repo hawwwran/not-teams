@@ -67,6 +67,16 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.2" date="2026-12-14T14:04:44Z">
+      <description>
+        <ul>
+          <li>Microsoft Forms polls and other app cards in chats and channels now appear in the conversation instead of being left out. A poll shows its question and options, and poll results show each option's percentage and vote count with a bar. Voting isn't supported yet, so the card asks you to answer in Teams, and cards you posted can't be edited.</li>
+          <li>Clicking a person's picture in an open chat, in the header or next to a message, opens their directory card: title, department, email, phones, office, location and manager. Clicking a line copies it, clicking the manager opens their card, and "Send message" opens a chat with the person.</li>
+          <li>Links in messages, and web and email addresses typed into the text, are now underlined and open in your browser when clicked. When you hover over a link, a button at its end copies the address.</li>
+          <li>Each line of your own multi-line messages now starts at the left edge of the bubble, instead of lining up on the right.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-12-14T10:52:38Z">
       <description>
         <ul>
