@@ -3798,9 +3798,38 @@ fn message_bubble(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, m: &Mes
         return bubble(ui, &m.text, fill, max_w);
     }
     bubble_frame(fill).show(ui, |ui| {
-        ui.set_max_width(max_w - 32.0);
-        message_content(ui, media, m, &found);
+        // What changes the content's width: the text, and emoji pictures arriving.
+        let ready_emoji = crate::html::pieces(&m.text)
+            .iter()
+            .filter(|p| matches!(p, crate::html::Piece::Emoji { id, .. } if matches!(media.images.get(&format!("emoji:{id}")), Some(crate::media_ui::ImgState::Ready { .. }))))
+            .count();
+        let key = ui.id().with(("bubble-width", &m.id, &m.text, ready_emoji));
+        hugging(ui, key, max_w - 32.0, |ui| message_content(ui, media, m, &found));
     });
+}
+
+/// Lays out a bubble's content with its lines starting on the left, at most `max_w` wide.
+/// A bubble of mine sits on the right, so a left-aligned layout would stretch it to the full
+/// width; instead the content's width from the last frame (at this `max_w`) is used, and the
+/// first frame, which only measures it, is discarded.
+fn hugging(ui: &mut egui::Ui, key: egui::Id, max_w: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let key = key.with(max_w.round() as i32);
+    let known = ui.ctx().data(|d| d.get_temp::<f32>(key));
+    let width = known.unwrap_or(max_w).min(max_w);
+    let used = ui
+        .allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_max_width(width);
+            add(ui);
+        })
+        .response
+        .rect
+        .width();
+    if known.is_none_or(|k| (k - used).abs() > 0.5) {
+        ui.ctx().data_mut(|d| d.insert_temp(key, used.ceil()));
+        if known.is_none() {
+            ui.ctx().request_discard("measuring a message");
+        }
+    }
 }
 
 /// A message's quotes, text, tables and emoji, inside its bubble.
@@ -4004,7 +4033,8 @@ fn bubble(ui: &mut egui::Ui, text: &str, fill: Color32, max_w: f32) {
         })
         .show(ui, |ui| {
             ui.set_max_width(max_w - 32.0);
-            ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(fg_1())).wrap().selectable(true));
+            // My messages sit on the right, but their lines start on the left.
+            ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(fg_1())).wrap().halign(Align::LEFT).selectable(true));
         });
 }
 
