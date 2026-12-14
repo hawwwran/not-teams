@@ -67,6 +67,16 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.1" date="2026-12-14T10:52:38Z">
+      <description>
+        <ul>
+          <li>In a meeting with more than 4 people, only you and the organizer stay on the stage while someone shares their screen. You can change the limit in Settings &gt; Calls &gt; Busy meetings.</li>
+          <li>You can hide anyone from the call stage with the x on their tile, or from the People panel, which also has Hide all, Hide non-video and Show all. The People button shows how many people are hidden, and video from hidden people is not downloaded. ### Fixes</li>
+          <li>The meeting strip above the chat list now shows "In call" instead of Join for a meeting you are already in, and clicking it brings the call screen back. After you leave or a join fails, it offers Join again.</li>
+          <li>A new chat that nobody has written in yet now opens empty instead of showing an error.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-10T11:42:51Z">
       <description>
         <ul>
