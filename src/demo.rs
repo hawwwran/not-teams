@@ -242,7 +242,29 @@ fn message(n: usize, from: &str, text: &str, minutes_ago: i64) -> Message {
         edited: false,
         tables: Vec::new(),
         quotes: Vec::new(),
+        card: None,
     }
+}
+
+/// A Forms poll in "Launch planning" and its results, as the poll app's cards.
+fn launch_poll(minutes_ago: i64) -> Vec<Message> {
+    use crate::cards::{Block, Card};
+    let options = ["Thursday the 14th", "Friday the 15th", "Monday the 18th"];
+    let mut poll = message(10, "8:orgid:demo-tomas", "", minutes_ago);
+    poll.card = Some(Card {
+        summary: "Tomás Ruiz sent a poll".into(),
+        blocks: vec![
+            Block::Text { text: "Poll: Names recorded ; Results shared".into(), strong: false, subtle: true },
+            Block::Choices { question: "Which day works for the launch party?".into(), options: options.iter().map(|o| o.to_string()).collect(), multiple: true },
+            Block::Action("Submit Vote".into()),
+        ],
+    });
+    let mut results = message(11, "8:orgid:demo-tomas", "", minutes_ago);
+    results.card = Some(Card {
+        summary: String::new(),
+        blocks: options.iter().zip([(60, 3), (40, 2), (0, 0)]).flat_map(|(o, (share, n))| [Block::Pair { left: o.to_string(), right: format!("{share}% ({n})") }, Block::Bar(share)]).collect(),
+    });
+    vec![poll, results]
 }
 
 fn messages(chat_id: &str) -> Vec<Message> {
@@ -258,7 +280,11 @@ fn messages(chat_id: &str) -> Vec<Message> {
             Some((first, text)) => first_name(first).map_or((partner, chat.preview.as_str()), |mri| (mri, text)),
             None => (partner, chat.preview.as_str()),
         };
-        return vec![message(1, from, text, minutes)];
+        let mut out = vec![message(1, from, text, minutes)];
+        if chat_id == "19:demo-launch@thread.v2" {
+            out.splice(0..0, launch_poll(minutes + 60));
+        }
+        return out;
     }
     let mut out = vec![
         message(1, maya, "Morning! Did you get a chance to look at the new onboarding screens?", 52),

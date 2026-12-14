@@ -3620,6 +3620,9 @@ fn message_row(
                         let fill = crate::unicorn::my_bubble(ui.ctx(), &m.id).unwrap_or(brand_tint());
                         message_bubble(ui, media, m, fill, max_bubble);
                     }
+                    if let Some(card) = &m.card {
+                        crate::cards_ui::show(ui, card, max_bubble);
+                    }
                     crate::media_ui::attachments(ui, media, &m.images, &m.files, max_bubble);
                 })
                 .response
@@ -3652,6 +3655,9 @@ fn message_row(
                         if !m.text.is_empty() {
                             message_bubble(ui, media, m, bg_1(), max_bubble);
                         }
+                        if let Some(card) = &m.card {
+                            crate::cards_ui::show(ui, card, max_bubble);
+                        }
                         crate::media_ui::attachments(ui, media, &m.images, &m.files, max_bubble);
                     })
                     .response
@@ -3666,14 +3672,16 @@ fn message_row(
     // the mouse never leaves the message on its way up to the bar.
     let on_bar = crate::reactions_ui::pointer_on_bar(ui.ctx(), media, &m.id);
     if !m.id.is_empty() && body.is_positive() && (ui.rect_contains_pointer(row.rect) || on_bar) {
-        let size = crate::reactions_ui::bar_size(mine && !m.is_event);
+        // A card (a poll) can't be edited as text: that would replace it.
+        let editable = mine && !m.is_event && m.card.is_none();
+        let size = crate::reactions_ui::bar_size(editable);
         let right = if mine { body.right() } else { body.right().max(body.left() + size.x) };
         // Never past the message column's edge.
         let right = right.min(ui.max_rect().right());
         let left = (right - size.x).max(ui.max_rect().left());
         let top = body.top() - size.y + 1.0;
         let rect = egui::Rect::from_min_size(egui::pos2(left, top), size);
-        crate::reactions_ui::hover_bar(ui.ctx(), media, &m.id, &m.reactions, rect, mine && !m.is_event);
+        crate::reactions_ui::hover_bar(ui.ctx(), media, &m.id, &m.reactions, rect, editable);
     } else if media.hover_bar.as_ref().is_some_and(|(id, _)| *id == m.id) {
         media.hover_bar = None;
     }

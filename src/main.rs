@@ -7,6 +7,8 @@ mod auth;
 mod brand;
 mod calendar;
 mod calendar_ui;
+mod cards;
+mod cards_ui;
 mod call;
 mod call_ui;
 mod camera;
@@ -147,6 +149,24 @@ fn diagnose(send: bool, all: bool) {
                 println!("{}", serde_json::to_string_pretty(&m["properties"]["activity"]).unwrap_or_default());
                 println!("content: {}", m["content"].as_str().unwrap_or_default());
                 println!("messagetype: {}", m["messagetype"]);
+            }
+        }
+    }
+    // `cardmsgs <chat> [every]`: messages of a chat that carry cards (polls, app messages), or
+    // all of them with `every`, as they come, to see how they're built.
+    if let Some(chat) = arg_after("cardmsgs") {
+        if let Ok(v) = t.raw_messages(&chat) {
+            for m in v["messages"].as_array().into_iter().flatten() {
+                let cards = m["properties"]["cards"].to_string();
+                let content = m["content"].as_str().unwrap_or_default();
+                let every = std::env::args().any(|a| a == "every");
+                if every || cards.len() > 8 || content.contains("<attachment") || content.contains("<Swift") || content.is_empty() {
+                    let keys: Vec<&String> = m["properties"].as_object().map(|o| o.keys().collect()).unwrap_or_default();
+                    println!("{} {} keys {keys:?}", m["messagetype"], m["composetime"]);
+                    let cut = if content.contains("<Swift") { usize::MAX } else { 600 };
+                    println!("  content: {}", content.chars().take(cut).collect::<String>());
+                    println!("  cards: {}", cards.chars().take(3000).collect::<String>());
+                }
             }
         }
     }

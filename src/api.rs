@@ -142,6 +142,8 @@ pub struct Message {
     pub tables: Vec<html::Table>,
     /// Messages this one replies to, quoted above its text.
     pub quotes: Vec<html::Quote>,
+    /// A card an app posted (a poll, its results).
+    pub card: Option<crate::cards::Card>,
 }
 
 /// A finished call, from an `Event/Call` message.
@@ -1274,6 +1276,7 @@ impl Teams {
             || m["properties"]["deletetime"].as_i64().is_some();
         let mut tables = Vec::new();
         let mut quotes = Vec::new();
+        let mut card = None;
         let (text, is_event) = match kind {
             "Text" | "RichText" | "RichText/Html" => {
                 if deleted {
@@ -1290,6 +1293,10 @@ impl Teams {
                         (t, false)
                     }
                 }
+            }
+            "RichText/Media_Card" if !deleted => {
+                card = crate::cards::from_content(str_at(m, &["content"]));
+                (String::new(), false)
             }
             "ThreadActivity/AddMember" => (self.member_event(m, "added"), true),
             "ThreadActivity/DeleteMember" => (self.member_event(m, "removed"), true),
@@ -1318,6 +1325,7 @@ impl Teams {
                     edited: false,
                     tables: Vec::new(),
                     quotes: Vec::new(),
+                    card: None,
                 });
             }
             _ => return None,
@@ -1330,7 +1338,7 @@ impl Teams {
                 n.to_string()
             }
         };
-        let (images, files) = if is_event || deleted {
+        let (images, files) = if is_event || deleted || kind == "RichText/Media_Card" {
             (Vec::new(), Vec::new())
         } else {
             (
@@ -1338,7 +1346,7 @@ impl Teams {
                 crate::attachments::files_in(&m["properties"]["files"]),
             )
         };
-        if !is_event && text.is_empty() && images.is_empty() && files.is_empty() {
+        if !is_event && text.is_empty() && images.is_empty() && files.is_empty() && card.is_none() {
             // Cards, recordings and other kinds this client doesn't show yet.
             return Some(Message {
                 root_id: str_at(m, &["rootMessageId"]).to_string(),
@@ -1358,6 +1366,7 @@ impl Teams {
                 edited: false,
                 tables: Vec::new(),
                 quotes: Vec::new(),
+                card: None,
             });
         }
         Some(Message {
@@ -1378,6 +1387,7 @@ impl Teams {
             edited: !deleted && (!str_at(m, &["properties", "edittime"]).is_empty() || m["properties"]["edittime"].as_i64().is_some()),
             tables,
             quotes,
+            card,
         })
     }
 
