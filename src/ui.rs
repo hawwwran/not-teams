@@ -804,6 +804,7 @@ impl TeamsApp {
             self.call.start_muted = muted;
             self.call.joining = true;
             self.call.chat_id = p.chat_id.clone().or_else(|| Some(p.meetup.thread_id.clone()));
+            self.call.organizer_mri = Some(&p.meetup.organizer_id).filter(|o| !o.is_empty()).map(|o| format!("8:orgid:{o}"));
             let (meetup, title) = (p.meetup.clone(), p.title.clone());
             drop(p);
             self.send(Command::JoinMeeting { meetup, title, video: camera });
@@ -1610,6 +1611,10 @@ impl TeamsApp {
             return;
         }
         self.title_bar(ctx);
+        if self.call.me_mri.is_empty() {
+            self.call.me_mri = self.me_mri.clone();
+        }
+        self.call.crowd_limit = self.settings.settings.crowd_limit as usize;
         self.call.bar(ctx, &self.worker.tx, &mut self.settings, &mut self.media);
         self.call.participants_strip(ctx, &mut self.media);
         self.call.incoming_card(ctx, &self.worker.tx, &mut self.media);
@@ -1622,9 +1627,6 @@ impl TeamsApp {
             View::Search => self.search_list(ctx),
         }
         if self.call.stage_shown() {
-            if self.call.me_mri.is_empty() {
-                self.call.me_mri = self.me_mri.clone();
-            }
             match self.call.side {
                 crate::call_ui::Side::People => self.call.people_panel(ctx, &mut self.media),
                 crate::call_ui::Side::Chat => self.call_chat_panel(ctx),

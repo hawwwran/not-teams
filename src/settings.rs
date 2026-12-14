@@ -46,6 +46,9 @@ pub struct Settings {
     pub sounds: crate::sounds::Choice,
     /// Download Cisco's OpenH264 codec for video in calls (src/codec.rs).
     pub cisco_h264: bool,
+    /// While a screen is shared in a meeting of more than this many people, only I and the
+    /// organizer stay on screen; the rest wait in the People panel (src/call_ui.rs).
+    pub crowd_limit: u32,
     /// The dark theme instead of the light one (src/theme.rs).
     pub dark_mode: bool,
     /// Rainbows and emoji friends around the window (src/unicorn.rs); with the dark theme,
@@ -77,6 +80,7 @@ impl Default for Settings {
             meeting_start_alerts: true,
             sounds: Default::default(),
             cisco_h264: true,
+            crowd_limit: 4,
             dark_mode: false,
             unicorn_mode: false,
             hidden_chats: Default::default(),

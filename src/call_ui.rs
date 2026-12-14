@@ -83,6 +83,16 @@ pub struct CallUi {
     /// When our microphone and the received audio last carried a voice.
     my_voice_at: Option<Instant>,
     their_voice_at: Option<Instant>,
+    /// The meeting's organizer, who stays on the stage when a crowd is hidden; set when
+    /// joining, read when it starts.
+    pub organizer_mri: Option<String>,
+    /// While a screen is shared in a meeting of more than this many people, the rest are
+    /// hidden (Settings → Calls); set by the window every frame.
+    pub crowd_limit: usize,
+    /// People (MRI) taken off the stage with their ×, and people brought back from the People
+    /// panel though the crowd rule would hide them.
+    hidden: std::collections::HashSet<String>,
+    shown_anyway: std::collections::HashSet<String>,
 }
 
 impl CallUi {
@@ -120,11 +130,15 @@ impl CallUi {
         let chat_id = self.chat_id.take();
         let callee_mri = self.callee_mri.take();
         let me_mri = std::mem::take(&mut self.me_mri);
+        let organizer_mri = self.organizer_mri.take();
+        let crowd_limit = self.crowd_limit;
         *self = CallUi {
             controls: Some(controls),
             chat_id,
             callee_mri,
             me_mri,
+            organizer_mri,
+            crowd_limit,
             state: Some(CallState::Connecting),
             levels: Some(levels),
             name,
@@ -149,6 +163,7 @@ impl CallUi {
             // Over: no longer in that meeting, whatever its chat's strip asks.
             self.joining = false;
             self.chat_id = None;
+            self.organizer_mri = None;
         }
         self.state = Some(state);
     }
@@ -524,6 +539,7 @@ impl CallUi {
                 self.ringing = None;
                 self.joining = false;
                 self.chat_id = None;
+                self.organizer_mri = None;
             }
             Some(false) => {
                 let _ = tx.send(Command::DeclineCall(Box::new(ring)));
@@ -560,6 +576,8 @@ impl CallUi {
             self.float_tex = None;
             return;
         }
+        // Keeps the video asked for in step with who's hidden while the stage isn't drawn too.
+        self.off_stage(&feeds);
         if self.stage_shown() {
             return;
         }
@@ -672,6 +690,7 @@ impl CallUi {
             return;
         }
         let pinned = feeds.pinned.lock().ok().and_then(|p| p.clone());
+        let mut pin: Option<StageAction> = None;
         egui::TopBottomPanel::top("call-people")
             .exact_height(44.0)
             .frame(Frame::new().fill(bg_1()).inner_margin(Margin::symmetric(16, 0)))
@@ -707,9 +726,7 @@ impl CallUi {
                             let tip = if shown { format!("Unpin {}", p.name) } else { format!("Pin {}", p.name) };
                             let chip = chip.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
                             if chip.clicked() {
-                                if let Ok(mut pin) = feeds.pinned.lock() {
-                                    *pin = (!shown).then(|| p.mri.clone());
-                                }
+                                pin = Some(StageAction::Pin((!shown).then(|| p.mri.clone())));
                             }
                             ui.add_space(6.0);
                         }
@@ -717,6 +734,9 @@ impl CallUi {
                 });
                 });
             });
+        if let Some(a) = pin {
+            self.apply(&feeds, a);
+        }
     }
 }
 
@@ -751,6 +771,16 @@ struct Tile {
     pinned: Option<bool>,
     /// The person we're calling hasn't picked up yet.
     calling: bool,
+    /// It has a × to take it off the stage (people, not the placeholder of an empty call).
+    hideable: bool,
+}
+
+/// What a click on a tile or a row of the People panel asks for.
+enum StageAction {
+    /// Pin this person to the big tile, or `None` to unpin.
+    Pin(Option<String>),
+    Hide(String),
+    Show(String),
 }
 
 /// How someone's shared screen is shown.
@@ -803,8 +833,74 @@ impl CallUi {
         self.active() && self.stage && self.video.is_some()
     }
 
+    /// Who (MRI) is off the stage now: everyone taken off with their ×, and while a screen is
+    /// shared in a meeting bigger than the crowd limit, everyone but me, the organizer, the
+    /// pinned person and those brought back from the People panel. Their video isn't asked
+    /// for either, so the few video slots go to people on screen.
+    fn off_stage(&self, feeds: &crate::call::VideoFeeds) -> std::collections::HashSet<String> {
+        let people = feeds.participants.lock().map(|p| p.clone()).unwrap_or_default();
+        let pinned = feeds.pinned.lock().ok().and_then(|p| p.clone());
+        let screen = self.share_state() == crate::screen::ShareState::Sharing || self.sharer_name(feeds).is_some();
+        let crowded = screen && people.len() + 1 > self.crowd_limit.max(2);
+        let off: std::collections::HashSet<String> = people
+            .iter()
+            .map(|p| p.mri.as_str())
+            .chain(std::iter::once(self.me_mri.as_str()).filter(|m| !m.is_empty()))
+            .filter(|&mri| {
+                if self.hidden.contains(mri) {
+                    return true;
+                }
+                let stays = mri == self.me_mri || self.shown_anyway.contains(mri) || pinned.as_deref() == Some(mri) || self.organizer_mri.as_deref() == Some(mri);
+                crowded && !stays
+            })
+            .map(str::to_string)
+            .collect();
+        if let Ok(mut h) = feeds.hidden.lock() {
+            if *h != off {
+                *h = off.clone();
+            }
+        }
+        off
+    }
+
+    /// The tiles on the stage: the others', and ours (`None` when we hid it), with everyone
+    /// off it.
+    fn visible_tiles(&mut self, ctx: &egui::Context, feeds: &crate::call::VideoFeeds) -> (Vec<Tile>, Option<Tile>, std::collections::HashSet<String>) {
+        let off = self.off_stage(feeds);
+        let mut tiles = self.tiles(ctx, feeds, &off);
+        // Our own tile is always the last one.
+        let me = tiles.pop().filter(|t| !t.hideable || t.mri.as_ref().is_none_or(|m| !off.contains(m)));
+        (tiles, me, off)
+    }
+
+    fn apply(&mut self, feeds: &crate::call::VideoFeeds, action: StageAction) {
+        match action {
+            StageAction::Pin(change) => {
+                if let Some(mri) = &change {
+                    self.hidden.remove(mri);
+                }
+                if let Ok(mut p) = feeds.pinned.lock() {
+                    *p = change;
+                }
+            }
+            StageAction::Hide(mri) => {
+                self.shown_anyway.remove(&mri);
+                if let Ok(mut p) = feeds.pinned.lock() {
+                    if p.as_deref() == Some(mri.as_str()) {
+                        *p = None;
+                    }
+                }
+                self.hidden.insert(mri);
+            }
+            StageAction::Show(mri) => {
+                self.hidden.remove(&mri);
+                self.shown_anyway.insert(mri);
+            }
+        }
+    }
+
     /// The people of the call in the order the stage shows them, with who's talking.
-    fn tiles(&mut self, ctx: &egui::Context, feeds: &crate::call::VideoFeeds) -> Vec<Tile> {
+    fn tiles(&mut self, ctx: &egui::Context, feeds: &crate::call::VideoFeeds, off: &std::collections::HashSet<String>) -> Vec<Tile> {
         let take = |latest: &crate::camera::Latest| latest.lock().ok().and_then(|f| f.clone());
         let local = if self.camera_on { take(&feeds.local) } else { None };
         refresh(ctx, &mut self.local_tex, local.as_deref(), "self-view");
@@ -877,6 +973,7 @@ impl CallUi {
                 reaction: reaction_of(&p.mri),
                 pinned: Some(pinned.as_deref() == Some(p.mri.as_str())),
                 calling: false,
+                hideable: true,
             })
             .collect();
         // The pinned person leads.
@@ -902,6 +999,7 @@ impl CallUi {
                 muted: false,
                 reaction: None,
                 pinned: None,
+                hideable: false,
             });
         }
         // Teams sends the camera and a shared screen as two streams, so both can be on. Our
@@ -926,6 +1024,13 @@ impl CallUi {
             reaction: None,
             pinned: None,
             calling: false,
+            hideable: !self.me_mri.is_empty(),
+        });
+        let others = tiles.len() - 1;
+        let mut i = 0;
+        tiles.retain(|t| {
+            i += 1;
+            i > others || !(t.hideable && t.mri.as_ref().is_some_and(|m| off.contains(m)))
         });
         // In the speaker arrangement, whoever spoke last takes the big tile unless someone
         // is pinned.
@@ -943,7 +1048,9 @@ impl CallUi {
     /// whoever is talking, raised hands and reactions.
     pub fn stage_view(&mut self, ctx: &egui::Context, media: &mut crate::media_ui::Media) {
         let Some(feeds) = self.video.clone() else { return };
-        let tiles = self.tiles(ctx, &feeds);
+        let in_call = feeds.participants.lock().map(|p| p.len()).unwrap_or(0).max(1) + 1;
+        let (tiles, me, off) = self.visible_tiles(ctx, &feeds);
+        let others_off = off.iter().filter(|m| **m != self.me_mri).count();
         // Someone's shared screen takes the big place, everyone else goes in the row below.
         let sharer = self.sharer_name(&feeds);
         let screen_frame = feeds.screen_remote.lock().ok().and_then(|f| f.clone());
@@ -954,7 +1061,7 @@ impl CallUi {
         let my_share = self.share_state();
         let screen = sharer.filter(|_| my_share != crate::screen::ShareState::Sharing).map(|name| (name, self.screen_tex.as_ref().map(|(t, _)| t.clone())));
         ctx.request_repaint_after(Duration::from_millis(1000 / crate::video::FPS as u64));
-        let mut pin: Option<Option<String>> = None;
+        let mut action: Option<StageAction> = None;
         let mut float_area: Option<egui::Rect> = None;
         let mut own_float: Option<egui::Rect> = None;
         egui::CentralPanel::default().frame(Frame::new().fill(STAGE_BG).inner_margin(Margin::same(16))).show(ctx, |ui| {
@@ -962,7 +1069,7 @@ impl CallUi {
             let top = egui::Rect::from_min_size(full.min, Vec2::new(full.width(), 32.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(RichText::new(format!("{} in the call", tiles.len())).font(theme::body()).color(egui::Color32::from_gray(0xC8)));
+                    ui.label(RichText::new(format!("{in_call} in the call")).font(theme::body()).color(egui::Color32::from_gray(0xC8)));
                     // Someone knocking: say so, and open the people panel to let them in.
                     let waiting = feeds.lobby.lock().map(|l| l.len()).unwrap_or(0);
                     if waiting > 0 {
@@ -978,8 +1085,17 @@ impl CallUi {
                             self.stage = false;
                         }
                         ui.add_space(8.0);
-                        if stage_toggle(ui, Icon::People, "People", self.side == Side::People).clicked() {
-                            self.side = if self.side == Side::People { Side::Nothing } else { Side::People };
+                        let people = stage_toggle(ui, Icon::People, "People", self.side == Side::People);
+                        if off.is_empty() {
+                            if people.clicked() {
+                                self.side = if self.side == Side::People { Side::Nothing } else { Side::People };
+                            }
+                        } else {
+                            count_badge(ui, people.rect, off.len());
+                            let tip = if off.len() == 1 { "1 person is hidden from the stage".to_string() } else { format!("{} people are hidden from the stage", off.len()) };
+                            if people.on_hover_text(tip).clicked() {
+                                self.side = if self.side == Side::People { Side::Nothing } else { Side::People };
+                            }
                         }
                         if self.chat_id.is_some() {
                             ui.add_space(8.0);
@@ -1038,33 +1154,33 @@ impl CallUi {
                 float_area = Some(area);
             } else {
                 // Everyone else on the stage; our own camera floats over it (below).
-                let others = &tiles[..tiles.len().saturating_sub(1)];
                 let rects = match self.arrangement {
-                    Arrangement::Gallery => grid(area, others.len()),
-                    Arrangement::Speaker => speaker_layout(area, others.len()),
+                    Arrangement::Gallery => grid(area, tiles.len()),
+                    Arrangement::Speaker => speaker_layout(area, tiles.len()),
                 };
-                for (tile, rect) in others.iter().zip(rects) {
-                    if let Some(change) = paint_tile(ui, media, tile, rect) {
-                        pin = Some(change);
+                for (tile, rect) in tiles.iter().zip(rects) {
+                    if let Some(a) = paint_tile(ui, media, tile, rect) {
+                        action = Some(a);
                     }
+                }
+                if tiles.is_empty() && others_off > 0 {
+                    let text = "Everyone's hidden. Bring someone back from People.";
+                    ui.painter().text(area.center(), egui::Align2::CENTER_CENTER, text, theme::body(), egui::Color32::from_gray(0xC8));
                 }
                 own_float = Some(area);
             }
         });
         if let Some(area) = float_area {
-            if let Some(change) = self.floating_tiles(ctx, media, tiles, area) {
-                pin = Some(change);
+            if let Some(a) = self.floating_tiles(ctx, media, tiles, me, area) {
+                action = Some(a);
             }
         } else if let Some(area) = own_float {
-            let me: Vec<Tile> = tiles.into_iter().last().into_iter().collect();
-            if let Some(change) = self.floating_tiles(ctx, media, me, area) {
-                pin = Some(change);
+            if let Some(a) = self.floating_tiles(ctx, media, Vec::new(), me, area) {
+                action = Some(a);
             }
         }
-        if let Some(change) = pin {
-            if let Ok(mut p) = feeds.pinned.lock() {
-                *p = change;
-            }
+        if let Some(a) = action {
+            self.apply(&feeds, a);
         }
     }
 
@@ -1087,12 +1203,13 @@ impl CallUi {
     /// Everyone's camera (or picture) as small tiles over a shared screen, each one draggable
     /// out of the way; they start in a column at the right. Our own tile shows the camera only:
     /// the screen we share is already the big picture.
-    fn floating_tiles(&mut self, ctx: &egui::Context, media: &mut crate::media_ui::Media, mut tiles: Vec<Tile>, area: egui::Rect) -> Option<Option<String>> {
-        if let Some(me) = tiles.last_mut() {
+    fn floating_tiles(&mut self, ctx: &egui::Context, media: &mut crate::media_ui::Media, mut tiles: Vec<Tile>, me: Option<Tile>, area: egui::Rect) -> Option<StageAction> {
+        if let Some(mut me) = me {
             me.texture = self.local_tex.as_ref().map(|(t, _)| t.clone());
+            tiles.push(me);
         }
         let size = Vec2::new(FLOAT_W, FLOAT_W * 9.0 / 16.0);
-        let mut pin = None;
+        let mut action = None;
         for (i, tile) in tiles.iter().enumerate() {
             let key = tile.mri.clone().unwrap_or_else(|| tile.name.clone());
             // A column at the right, bottom up, until dragged elsewhere.
@@ -1109,15 +1226,15 @@ impl CallUi {
                     ui.painter().rect_filled(rect.expand(2.0), CornerRadius::same(RADIUS_L + 2), egui::Color32::from_black_alpha(90));
                     paint_tile(ui, media, tile, rect)
                 });
-            if let Some(change) = shown.inner {
-                pin = Some(change);
+            if let Some(a) = shown.inner {
+                action = Some(a);
             }
             let resp = shown.response.on_hover_cursor(egui::CursorIcon::Grab);
             if resp.dragged() {
                 self.float_pos.insert(key, (offset + resp.drag_delta()).clamp(Vec2::ZERO, max));
             }
         }
-        pin
+        action
     }
 
     /// Whether someone's shared screen fills the NotTeams window now.
@@ -1153,11 +1270,9 @@ impl CallUi {
             }
         });
         if let (Some(feeds), Some(area)) = (feeds, area) {
-            let tiles = self.tiles(ctx, &feeds);
-            if let Some(change) = self.floating_tiles(ctx, media, tiles, area.shrink(8.0)) {
-                if let Ok(mut p) = feeds.pinned.lock() {
-                    *p = change;
-                }
+            let (tiles, me, _) = self.visible_tiles(ctx, &feeds);
+            if let Some(a) = self.floating_tiles(ctx, media, tiles, me, area.shrink(8.0)) {
+                self.apply(&feeds, a);
             }
         }
     }
@@ -1195,15 +1310,17 @@ impl CallUi {
     }
 
     /// Everyone in the call on the right of the stage: raised hands first in the order they
-    /// were raised, then the rest; who's muted, who has their camera on, and pinning.
+    /// were raised, then the rest; who's muted, who has their camera on, pinning, and taking
+    /// people off the stage or bringing them back.
     pub fn people_panel(&mut self, ctx: &egui::Context, media: &mut crate::media_ui::Media) {
         let Some(feeds) = self.video.clone() else { return };
         let mut people = feeds.participants.lock().map(|p| p.clone()).unwrap_or_default();
         let pinned = feeds.pinned.lock().ok().and_then(|p| p.clone());
         people.sort_by_key(|p| (!p.hand, p.hand_rank, p.name.to_lowercase()));
-        let mut pin: Option<Option<String>> = None;
+        let off = self.off_stage(&feeds);
+        let mut actions: Vec<StageAction> = Vec::new();
         egui::SidePanel::right("call-people-panel")
-            .exact_width(300.0)
+            .exact_width(360.0)
             .resizable(false)
             .frame(Frame::new().fill(bg_1()).inner_margin(Margin::same(12)))
             .show(ctx, |ui| {
@@ -1215,6 +1332,21 @@ impl CallUi {
                         }
                     });
                 });
+                if !people.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 14.0;
+                        let link = |ui: &mut egui::Ui, text: &str, tip: &str| ui.add(egui::Button::new(RichText::new(text).font(theme::caption()).color(brand())).frame(false)).on_hover_text(tip).clicked();
+                        if link(ui, "Hide all", "Take everyone else off the stage") {
+                            actions.extend(people.iter().map(|p| StageAction::Hide(p.mri.clone())));
+                        }
+                        if link(ui, "Hide non-video", "Take everyone without their camera on off the stage") {
+                            actions.extend(people.iter().filter(|p| p.video.is_none()).map(|p| StageAction::Hide(p.mri.clone())));
+                        }
+                        if !off.is_empty() && link(ui, "Show all", "Bring everyone back to the stage") {
+                            actions.extend(off.iter().map(|m| StageAction::Show(m.clone())));
+                        }
+                    });
+                }
                 ui.add_space(8.0);
                 let waiting = feeds.lobby.lock().map(|l| l.clone()).unwrap_or_default();
                 if !waiting.is_empty() {
@@ -1246,10 +1378,6 @@ impl CallUi {
                 }
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     let hands = people.iter().filter(|p| p.hand).count();
-                    if hands > 0 {
-                        section(ui, &format!("Raised hands ({hands})"));
-                    }
-                    let mut header_done = hands == 0;
                     let me = crate::call::Participant {
                         mri: self.me_mri.clone(),
                         name: "You".into(),
@@ -1260,36 +1388,31 @@ impl CallUi {
                         muted: self.muted,
                         sharing: None,
                     };
-                    if self.hand_up {
-                        person_row(ui, media, &me, None);
+                    let me_off = (!me.mri.is_empty()).then(|| off.contains(&me.mri));
+                    let mut row = |ui: &mut egui::Ui, p: &crate::call::Participant, pinned: Option<bool>, is_off: Option<bool>| {
+                        if let Some(a) = person_row(ui, media, p, pinned, is_off) {
+                            actions.push(a);
+                        }
+                    };
+                    row(ui, &me, None, me_off);
+                    if !people.is_empty() {
+                        ui.separator();
                     }
-                    for p in &people {
-                        if !p.hand && !header_done {
-                            section(ui, "In the call");
-                            header_done = true;
-                            if !self.hand_up {
-                                person_row(ui, media, &me, None);
-                            }
+                    // Raised hands first, in the order they went up, then everyone else.
+                    for raised in [true, false] {
+                        let group = people.iter().filter(|p| p.hand == raised).count();
+                        if hands > 0 && group > 0 {
+                            section(ui, &if raised { format!("Raised hands ({hands})") } else { "In the call".to_string() });
                         }
-                        let is_pinned = pinned.as_deref() == Some(p.mri.as_str());
-                        if let Some(change) = person_row(ui, media, p, Some(is_pinned)) {
-                            pin = Some(change);
-                        }
-                    }
-                    if !header_done || people.iter().all(|p| p.hand) {
-                        if !header_done {
-                            section(ui, "In the call");
-                        }
-                        if !self.hand_up {
-                            person_row(ui, media, &me, None);
+                        for p in people.iter().filter(|p| p.hand == raised) {
+                            let is_pinned = pinned.as_deref() == Some(p.mri.as_str());
+                            row(ui, p, Some(is_pinned), Some(off.contains(&p.mri)));
                         }
                     }
                 });
             });
-        if let Some(change) = pin {
-            if let Ok(mut p) = feeds.pinned.lock() {
-                *p = change;
-            }
+        for a in actions {
+            self.apply(&feeds, a);
         }
     }
 }
@@ -1300,19 +1423,37 @@ fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(2.0);
 }
 
-/// One person in the people panel; returns a pin change when its pin button was clicked.
-fn person_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, p: &crate::call::Participant, pinned: Option<bool>) -> Option<Option<String>> {
+/// One person in the people panel; returns what its buttons ask for when one was clicked.
+/// `off`: whether they're off the stage (`None`: they can't be taken off it).
+fn person_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, p: &crate::call::Participant, pinned: Option<bool>, off: Option<bool>) -> Option<StageAction> {
     let mut change = None;
     let row = ui.horizontal(|ui| {
         ui.set_min_height(40.0);
         crate::people_ui::avatar(ui, media, &p.name, Some(p.mri.as_str()).filter(|m| !m.is_empty()), 32.0, false, bg_1());
         ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(&p.name).font(theme::body()).color(fg_1())).truncate());
+        let name_colour = if off == Some(true) { fg_3() } else { fg_1() };
+        // The buttons go in first, from the right, so the name gets only what's left and ends
+        // in an ellipsis instead of running under them.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            match off {
+                Some(true) => {
+                    ui.spacing_mut().button_padding = Vec2::new(10.0, 2.0);
+                    let show = egui::Button::new(RichText::new("Show").color(fg_on_brand())).fill(brand()).corner_radius(CornerRadius::same(RADIUS));
+                    if ui.add(show).on_hover_text("Bring back to the stage").clicked() {
+                        change = Some(StageAction::Show(p.mri.clone()));
+                    }
+                }
+                Some(false) => {
+                    if icons::button(ui, Icon::Dismiss, 18.0, fg_3()).on_hover_text("Hide from the stage").clicked() {
+                        change = Some(StageAction::Hide(p.mri.clone()));
+                    }
+                }
+                None => {}
+            }
             if let Some(is_pinned) = pinned {
                 let (icon, tip) = if is_pinned { (Icon::PinOff, "Unpin") } else { (Icon::Pin, "Pin to the big tile") };
                 if icons::button(ui, icon, 18.0, if is_pinned { brand() } else { fg_3() }).on_hover_text(tip).clicked() {
-                    change = Some((!is_pinned).then(|| p.mri.clone()));
+                    change = Some(StageAction::Pin((!is_pinned).then(|| p.mri.clone())));
                 }
             }
             icons::show(ui, if p.muted { Icon::MicOff } else { Icon::Mic }, 18.0, if p.muted { fg_error() } else { fg_3() });
@@ -1322,6 +1463,9 @@ fn person_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, p: &crate::
             if p.hand {
                 icons::show(ui, Icon::Hand, 18.0, HAND_YELLOW_DARK);
             }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(&p.name).font(theme::body()).color(name_colour)).truncate());
+            });
         });
     });
     let _ = row;
@@ -1480,9 +1624,8 @@ fn grid(area: egui::Rect, n: usize) -> Vec<egui::Rect> {
     out
 }
 
-/// Draws a tile; returns a pin change (pin this person, or `None` to unpin) when its pin
-/// button was clicked.
-fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile, rect: egui::Rect) -> Option<Option<String>> {
+/// Draws a tile; returns what its pin or × button asks for when one was clicked.
+fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile, rect: egui::Rect) -> Option<StageAction> {
     let p = ui.painter_at(rect);
     p.rect_filled(rect, CornerRadius::same(RADIUS_L), TILE_BG);
     match &tile.texture {
@@ -1536,7 +1679,7 @@ fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile
             p.circle_filled(badge.center(), 12.0, egui::Color32::from_black_alpha(150));
             icons::paint(ui, badge.shrink(5.0), Icon::MicOff, egui::Color32::WHITE);
         }
-        return pin_button(ui, tile, rect, hovered);
+        return tile_buttons(ui, tile, rect, hovered);
     }
     let label = match &tile.note {
         Some(n) => format!("{}  ·  {n}", tile.name),
@@ -1562,23 +1705,101 @@ fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile
     if tile.camera {
         icons::paint(ui, egui::Rect::from_min_size(egui::pos2(x, tag.center().y - 8.0), Vec2::splat(16.0)), Icon::Video, egui::Color32::WHITE);
     }
-    pin_button(ui, tile, rect, hovered)
+    tile_buttons(ui, tile, rect, hovered)
 }
 
 /// Tiles shorter than this (the strip in the speaker view) show names only on hover.
 const SMALL_TILE_H: f32 = 110.0;
 
-/// Pinning: a button in the top right corner while the pointer is on the tile.
-fn pin_button(ui: &mut egui::Ui, tile: &Tile, rect: egui::Rect, hovered: bool) -> Option<Option<String>> {
-    let p = ui.painter_at(rect);
-    let (Some(is_pinned), Some(mri)) = (tile.pinned, tile.mri.as_ref()) else { return None };
-    if !hovered && !is_pinned {
-        return None;
+/// The tile's round buttons in its top right corner while the pointer is on it: × takes it
+/// off the stage, and left of it the pin (which also stays while pinned).
+fn tile_buttons(ui: &mut egui::Ui, tile: &Tile, rect: egui::Rect, hovered: bool) -> Option<StageAction> {
+    let Some(mri) = tile.mri.as_ref() else { return None };
+    let mut right = rect.right() - 10.0;
+    let mut action = None;
+    // The × keeps the corner even while it isn't shown, so the pin doesn't move under the
+    // pointer when it arrives.
+    if tile.hideable {
+        if hovered && round_tile_button(ui, rect, right, ("hide", mri), Icon::Dismiss, "Hide from the stage (bring back from People)") {
+            action = Some(StageAction::Hide(mri.clone()));
+        }
+        right -= 38.0;
     }
-    let button = egui::Rect::from_min_size(egui::pos2(rect.right() - 42.0, rect.top() + 10.0), Vec2::splat(32.0));
-    let resp = ui.interact(button, egui::Id::new(("pin", mri)), Sense::click());
+    if let Some(is_pinned) = tile.pinned {
+        if (hovered || is_pinned) && round_tile_button(ui, rect, right, ("pin", mri), if is_pinned { Icon::PinOff } else { Icon::Pin }, if is_pinned { "Unpin" } else { "Pin to the big tile" }) {
+            action = Some(StageAction::Pin((!is_pinned).then(|| mri.clone())));
+        }
+    }
+    action
+}
+
+/// A round button at the top of `tile`, its right edge at `right`; whether it was clicked.
+fn round_tile_button(ui: &mut egui::Ui, tile: egui::Rect, right: f32, id: (&str, &String), icon: Icon, tip: &str) -> bool {
+    let button = egui::Rect::from_min_size(egui::pos2(right - 32.0, tile.top() + 10.0), Vec2::splat(32.0));
+    let resp = ui.interact(button, egui::Id::new(id), Sense::click());
+    let p = ui.painter_at(tile);
     p.circle_filled(button.center(), 16.0, if resp.hovered() { egui::Color32::from_black_alpha(200) } else { egui::Color32::from_black_alpha(140) });
-    icons::paint(ui, button.shrink(7.0), if is_pinned { Icon::PinOff } else { Icon::Pin }, egui::Color32::WHITE);
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if is_pinned { "Unpin" } else { "Pin to the big tile" });
-    resp.clicked().then(|| (!is_pinned).then(|| mri.clone()))
+    icons::paint(ui, button.shrink(8.0), icon, egui::Color32::WHITE);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked()
+}
+
+/// A count on the top right corner of a button.
+fn count_badge(ui: &egui::Ui, button: egui::Rect, n: usize) {
+    let p = ui.painter();
+    let text = if n > 99 { "99+".to_string() } else { n.to_string() };
+    let galley = p.layout_no_wrap(text, theme::strong(11.0), egui::Color32::WHITE);
+    let w = (galley.size().x + 10.0).max(18.0);
+    let badge = egui::Rect::from_center_size(button.right_top() + Vec2::new(-4.0, 3.0), Vec2::new(w, 18.0));
+    p.rect(badge, CornerRadius::same(9), LEAVE_RED, Stroke::new(1.5_f32, STAGE_BG), egui::StrokeKind::Outside);
+    p.galley(badge.center() - galley.size() / 2.0, galley, egui::Color32::WHITE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn person(n: usize, sharing: bool) -> crate::call::Participant {
+        crate::call::Participant {
+            mri: format!("8:orgid:p{n}"),
+            name: format!("Person {n}"),
+            video: None,
+            audio: None,
+            hand: false,
+            hand_rank: None,
+            muted: false,
+            sharing: sharing.then_some(9),
+        }
+    }
+
+    #[test]
+    fn a_crowd_with_a_shared_screen_leaves_me_and_the_organizer_on_the_stage() {
+        let feeds = crate::call::VideoFeeds::default();
+        *feeds.participants.lock().unwrap() = (0..6).map(|n| person(n, n == 2)).collect();
+        let mut call = CallUi { me_mri: "8:orgid:me".into(), organizer_mri: Some("8:orgid:p1".into()), crowd_limit: 4, ..Default::default() };
+        let off = call.off_stage(&feeds);
+        assert_eq!(off.len(), 5, "everyone but me and the organizer");
+        assert!(!off.contains("8:orgid:p1") && !off.contains("8:orgid:me"));
+        assert_eq!(*feeds.hidden.lock().unwrap(), off, "their video isn't asked for");
+
+        call.apply(&feeds, StageAction::Show("8:orgid:p3".into()));
+        call.apply(&feeds, StageAction::Hide("8:orgid:p1".into()));
+        let off = call.off_stage(&feeds);
+        assert!(!off.contains("8:orgid:p3"), "brought back from People");
+        assert!(off.contains("8:orgid:p1"), "taken off with its ×");
+
+        // Without a shared screen only the × hides anyone.
+        feeds.participants.lock().unwrap().iter_mut().for_each(|p| p.sharing = None);
+        assert_eq!(call.off_stage(&feeds), ["8:orgid:p1".to_string()].into_iter().collect::<std::collections::HashSet<_>>());
+    }
+
+    #[test]
+    fn hiding_the_pinned_person_unpins_them() {
+        let feeds = crate::call::VideoFeeds::default();
+        *feeds.participants.lock().unwrap() = vec![person(0, false)];
+        *feeds.pinned.lock().unwrap() = Some("8:orgid:p0".into());
+        let mut call = CallUi { crowd_limit: 4, ..Default::default() };
+        call.apply(&feeds, StageAction::Hide("8:orgid:p0".into()));
+        assert_eq!(*feeds.pinned.lock().unwrap(), None);
+        assert!(call.off_stage(&feeds).contains("8:orgid:p0"));
+    }
 }

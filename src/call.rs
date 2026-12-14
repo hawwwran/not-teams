@@ -129,6 +129,9 @@ pub struct VideoFeeds {
     pub share_state: crate::screen::State,
     /// People waiting in the meeting's lobby: (MRI, name).
     pub lobby: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    /// People (MRI) hidden from the stage: their video isn't asked for, so the slots go to
+    /// people on screen.
+    pub hidden: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 impl Default for VideoFeeds {
@@ -147,6 +150,7 @@ impl Default for VideoFeeds {
             screen_local: Default::default(),
             share_state: Default::default(),
             lobby: Default::default(),
+            hidden: Default::default(),
         }
     }
 }
@@ -600,7 +604,8 @@ fn call(
             if remote_videos.plan_due(&pinned) {
                 let people = video.participants.lock().map(|p| p.clone()).unwrap_or_default();
                 let talking = video.talking.lock().map(|t| t.clone()).unwrap_or_default();
-                let order = video_order(&people, &talking, pinned.as_deref());
+                let hidden = video.hidden.lock().map(|h| h.clone()).unwrap_or_default();
+                let order = video_order(&people, &talking, pinned.as_deref(), &hidden);
                 let pinned_source = pinned.as_deref().and_then(|m| people.iter().find(|p| p.mri == m)).and_then(|p| p.video);
                 for (i, source) in remote_videos.plan(&order) {
                     // A different person's video in this slot: drop the old picture until theirs arrives.
@@ -1322,9 +1327,9 @@ struct SlotState {
 }
 
 /// The videos to show, most wanted first: the pinned person, then whoever spoke most recently,
-/// then the rest with their camera on.
-fn video_order(people: &[Participant], talking: &std::collections::HashMap<u64, Instant>, pinned: Option<&str>) -> Vec<u64> {
-    let mut with_video: Vec<&Participant> = people.iter().filter(|p| p.video.is_some()).collect();
+/// then the rest with their camera on; nobody hidden from the stage.
+fn video_order(people: &[Participant], talking: &std::collections::HashMap<u64, Instant>, pinned: Option<&str>, hidden: &std::collections::HashSet<String>) -> Vec<u64> {
+    let mut with_video: Vec<&Participant> = people.iter().filter(|p| p.video.is_some() && !hidden.contains(&p.mri)).collect();
     let spoke = |p: &Participant| p.audio.and_then(|a| talking.get(&a)).copied();
     with_video.sort_by(|a, b| {
         let pin = |p: &Participant| pinned == Some(p.mri.as_str());

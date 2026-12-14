@@ -178,6 +178,8 @@ impl SettingsUi {
                                 gap(ui);
                                 self.video_codec(ui);
                                 gap(ui);
+                                self.crowd_section(ui);
+                                gap(ui);
                                 self.test_call_section(ui);
                             }
                             Tab::Storage => self.storage_section(ui),
@@ -437,6 +439,24 @@ impl SettingsUi {
             ),
         );
         ui.hyperlink_to(RichText::new("Cisco's licence for the codec").font(theme::caption()).color(brand()), codec::LICENSE_URL);
+    }
+
+    fn crowd_section(&mut self, ui: &mut egui::Ui) {
+        title(ui, "Busy meetings");
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("While someone shares a screen, hide people when more than").color(fg_1()));
+            let before = self.settings.crowd_limit;
+            egui::ComboBox::from_id_salt("crowd-limit").selected_text(before.to_string()).width(60.0).show_ui(ui, |ui| {
+                for n in [2u32, 3, 4, 5, 6, 8, 10, 15, 20] {
+                    ui.selectable_value(&mut self.settings.crowd_limit, n, n.to_string());
+                }
+            });
+            ui.label(RichText::new("are in the meeting").color(fg_1()));
+            if self.settings.crowd_limit != before {
+                self.save();
+            }
+        });
+        caption(ui, "Only you and the organizer stay on screen. The People button counts everyone hidden; show anyone again from its panel.");
     }
 
     fn test_call_section(&mut self, ui: &mut egui::Ui) {
