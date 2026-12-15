@@ -67,6 +67,14 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.3" date="2026-12-15T14:36:25Z">
+      <description>
+        <ul>
+          <li>Accented letters that an input method produces, such as "í" on a Czech keyboard layout with ibus, are no longer lost when typed after other text in the message box.</li>
+          <li>Copying with the Copy buttons or Ctrl+C no longer stops working until a restart on X11. Copy failures are now logged to clipboard.log in the app's cache folder.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.2" date="2026-12-14T14:04:44Z">
       <description>
         <ul>
