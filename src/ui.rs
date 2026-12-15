@@ -107,6 +107,7 @@ pub struct TeamsApp {
     owns_instance: bool,
     paste_key: crate::clipboard::PasteKey,
     copy_release: crate::clipboard::CopyRelease,
+    ime_fix: crate::ime::ImeFix,
     /// Where the pointer is while files are dragged over the window.
     screen_pointer: crate::pointer::ScreenPointer,
     /// The X server's pointer position when the drag came over the window, and whether it has
@@ -241,6 +242,7 @@ impl TeamsApp {
             owns_instance,
             paste_key: crate::clipboard::PasteKey::new(),
             copy_release,
+            ime_fix: Default::default(),
             screen_pointer: crate::pointer::ScreenPointer::new(),
             drag_pointer: None,
             new_chat: None,
@@ -897,9 +899,11 @@ impl eframe::App for TeamsApp {
         bg_5().to_normalized_gamma_f32()
     }
 
-    /// Files copied in a file manager are pasted as "file://" text; take them out before the
+    /// Characters an input method typed on its own become plain text (see ime.rs). Files
+    /// copied in a file manager are pasted as "file://" text; take them out before the
     /// message box pastes them as text, and attach them instead.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.ime_fix.apply(&mut raw.events);
         let Some(chat_id) = self.selected.clone().filter(|_| matches!(self.screen, Screen::Main)) else {
             return;
         };

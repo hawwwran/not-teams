@@ -17,6 +17,7 @@ mod chrome;
 mod datalink;
 mod p2plink;
 mod clipboard;
+mod ime;
 mod codec;
 mod demo;
 mod desktop;
