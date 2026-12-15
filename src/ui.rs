@@ -106,6 +106,7 @@ pub struct TeamsApp {
     tray: Option<crate::tray::TrayHandle>,
     owns_instance: bool,
     paste_key: crate::clipboard::PasteKey,
+    copy_release: crate::clipboard::CopyRelease,
     /// Where the pointer is while files are dragged over the window.
     screen_pointer: crate::pointer::ScreenPointer,
     /// The X server's pointer position when the drag came over the window, and whether it has
@@ -198,6 +199,7 @@ impl TeamsApp {
         instance: Option<std::os::unix::net::UnixListener>,
     ) -> Self {
         theme::install(&cc.egui_ctx);
+        let copy_release = crate::clipboard::install(&cc.egui_ctx);
         let settings = crate::settings::Settings::load();
         let activity = crate::activity::Activity::new(settings.always_available);
         let open_chat = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -238,6 +240,7 @@ impl TeamsApp {
             tray,
             owns_instance,
             paste_key: crate::clipboard::PasteKey::new(),
+            copy_release,
             screen_pointer: crate::pointer::ScreenPointer::new(),
             drag_pointer: None,
             new_chat: None,
@@ -921,6 +924,7 @@ impl eframe::App for TeamsApp {
         if self.owns_instance {
             crate::tray::release();
         }
+        self.copy_release.release();
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {

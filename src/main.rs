@@ -933,6 +933,11 @@ fn window_icon() -> Option<eframe::egui::IconData> {
 }
 
 fn main() -> eframe::Result<()> {
+    // Before anything else runs: the helper only holds copied text (see clipboard.rs).
+    if std::env::args().nth(1).as_deref() == Some("--hold-clipboard") {
+        clipboard::hold_from_stdin();
+        return Ok(());
+    }
     if demo::enabled() {
         demo::isolate();
     }

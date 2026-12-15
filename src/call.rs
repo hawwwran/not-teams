@@ -3034,12 +3034,19 @@ static DATA_CHANNEL_DETAIL: AtomicUsize = AtomicUsize::new(0);
 
 impl log::Log for StackLog {
     fn enabled(&self, meta: &log::Metadata<'_>) -> bool {
+        if meta.target().starts_with("arboard") {
+            return meta.level() <= log::Level::Warn;
+        }
         let max = if crate::brand::env("CALL_DEBUG").is_some() || data_channel_detail(meta.target()) { log::Level::Debug } else { log::Level::Warn };
         meta.level() <= max && (meta.target().starts_with("rtc") || meta.target().starts_with("webrtc") || meta.target().starts_with("interceptor"))
     }
 
     fn log(&self, record: &log::Record<'_>) {
         if !self.enabled(record.metadata()) {
+            return;
+        }
+        if record.target().starts_with("arboard") {
+            crate::clipboard::note(&format!("[{} {}] {}", record.level(), record.target(), record.args()));
             return;
         }
         if record.level() > log::Level::Warn && data_channel_detail(record.target()) {

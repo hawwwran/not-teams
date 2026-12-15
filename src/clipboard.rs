@@ -6,6 +6,13 @@
 //! on X11/XWayland, see main.rs), then read the picture with arboard and attach it as a PNG.
 //! Files copied in a file manager arrive as text ("file:///..." lines); those are turned into
 //! attachments before the text box can paste them as text.
+//!
+//! Copying: on X11 the copied text stays in the app, and a thread inside arboard answers every
+//! paste request elsewhere. One error on that thread's display connection ends it for good,
+//! and every copy after that fails without a word (it happened: copying "died" until a
+//! restart). egui can't bring it back while it holds its clipboard, so all copies, the app's
+//! own and Ctrl+C in text, go through [`CopyKeeper`], which hands the text to a helper copy of
+//! this program (`--hold-clipboard`) when the thread is gone.
 
 use std::path::PathBuf;
 
@@ -23,6 +30,157 @@ pub fn copy_text(ctx: &eframe::egui::Context, text: &str) {
             }
             let _ = child.wait();
         }
+    }
+}
+
+/// Routes egui's copies through [`CopyKeeper`]. Call once, at start, and call
+/// [`CopyRelease::release`] on quit. Only on X11: arboard here has no Wayland support, so on
+/// native Wayland egui's own clipboard keeps the copies.
+pub fn install(ctx: &eframe::egui::Context) -> CopyRelease {
+    let release = CopyRelease::default();
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
+        ctx.add_plugin(CopyKeeper { clipboard: release.0.clone(), failed: false, helpers: Vec::new() });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = ctx;
+    release
+}
+
+/// CopyKeeper's clipboard, shared so the app can close it on quit: arboard hands the copied
+/// text to a clipboard manager only when the process's last clipboard closes, and the plugin
+/// lives in egui's context, which outlives the window.
+#[derive(Default)]
+pub struct CopyRelease(std::sync::Arc<std::sync::Mutex<Option<arboard::Clipboard>>>);
+
+impl CopyRelease {
+    pub fn release(&self) {
+        if let Ok(mut clipboard) = self.0.lock() {
+            *clipboard = None;
+        }
+    }
+}
+
+/// Takes every text copy out of egui's output just before egui-winit would hand it to its
+/// own clipboard, and puts it on the clipboard itself, falling back to a helper process.
+#[cfg(target_os = "linux")]
+struct CopyKeeper {
+    clipboard: std::sync::Arc<std::sync::Mutex<Option<arboard::Clipboard>>>,
+    /// Set once the in-app clipboard has failed, so the log says so once, not per copy.
+    failed: bool,
+    helpers: Vec<std::process::Child>,
+}
+
+#[cfg(target_os = "linux")]
+impl eframe::egui::Plugin for CopyKeeper {
+    fn debug_name(&self) -> &'static str {
+        "CopyKeeper"
+    }
+
+    fn output_hook(&mut self, output: &mut eframe::egui::FullOutput) {
+        use eframe::egui::OutputCommand;
+        let mut copies = Vec::new();
+        output.platform_output.commands.retain(|c| match c {
+            OutputCommand::CopyText(text) => {
+                copies.push(text.clone());
+                false
+            }
+            _ => true,
+        });
+        // Only the last one counts, as with several copies in a row.
+        if let Some(text) = copies.pop() {
+            self.copy(text);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl CopyKeeper {
+    fn copy(&mut self, text: String) {
+        let Ok(mut clipboard) = self.clipboard.lock() else { return };
+        if clipboard.is_none() {
+            match arboard::Clipboard::new() {
+                Ok(cb) => *clipboard = Some(cb),
+                Err(e) => note(&format!("couldn't open the clipboard: {e}")),
+            }
+        }
+        // Once arboard's thread has ended, this fails at once, so trying costs nothing.
+        let copied = match clipboard.as_mut().map(|cb| cb.set_text(text.clone())) {
+            Some(Ok(())) => return,
+            Some(Err(e)) => e.to_string(),
+            None => "no clipboard".to_string(),
+        };
+        if !self.failed {
+            self.failed = true;
+            note(&format!("copying in the app failed ({copied}); a helper holds copied text from now on"));
+        }
+        self.helpers.retain_mut(|h| matches!(h.try_wait(), Ok(None)));
+        match spawn_holder(&text) {
+            Ok(child) => self.helpers.push(child),
+            Err(e) => note(&format!("the clipboard helper didn't start: {e}")),
+        }
+    }
+}
+
+/// Starts `--hold-clipboard` with `text` on its input. The previous helper ends by itself
+/// once this one owns the clipboard.
+#[cfg(target_os = "linux")]
+fn spawn_holder(text: &str) -> std::io::Result<std::process::Child> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(std::env::current_exe()?)
+        .arg("--hold-clipboard")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(text.as_bytes())?;
+    }
+    Ok(child)
+}
+
+/// The helper's whole life (`notteams --hold-clipboard`): owns the clipboard with the text
+/// read from its input until something else is copied, then exits.
+///
+/// It waits in slices rather than for good: if its own arboard thread ends, nothing would wake
+/// a plain wait. A wait that ends early means something else was copied, so it exits then
+/// (even when that is the same text: two helpers re-taking it from each other would never
+/// stop). After a full slice it reads the clipboard back, which fails on a dead connection.
+pub fn hold_from_stdin() {
+    use std::io::Read;
+    let mut text = String::new();
+    if std::io::stdin().read_to_string(&mut text).is_err() {
+        return;
+    }
+    let held = arboard::Clipboard::new().and_then(|mut cb| {
+        #[cfg(target_os = "linux")]
+        loop {
+            use arboard::SetExtLinux;
+            let slice_end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            cb.set().wait_until(slice_end).text(text.clone())?;
+            if std::time::Instant::now() < slice_end || cb.get_text().ok().as_deref() != Some(text.as_str()) {
+                return Ok(());
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        cb.set_text(text)
+    });
+    if let Err(e) = held {
+        note(&format!("the clipboard helper couldn't hold the text: {e}"));
+    }
+}
+
+/// A line in the cache folder's `clipboard.log`; also where arboard's own warnings go (see
+/// call.rs's logger), which say why its thread ended.
+pub fn note(line: &str) {
+    use std::io::Write;
+    let path = crate::brand::cache_dir().join("clipboard.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 200_000) {
+        let _ = std::fs::remove_file(&path);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "{} {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
     }
 }
 
