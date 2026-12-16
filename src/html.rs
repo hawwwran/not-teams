@@ -32,7 +32,9 @@ pub fn with_quotes(html: &str) -> (String, Vec<Quote>) {
     let mut at = 0;
     while let Some(off) = lower[at..].find("<blockquote") {
         let start = at + off;
-        let Some(end_off) = lower[start..].find("</blockquote>") else { break };
+        let Some(end_off) = lower[start..].find("</blockquote>") else {
+            break;
+        };
         let end = start + end_off + "</blockquote>".len();
         let block = &html[start..end];
         let open_end = block.find('>').unwrap_or(0);
@@ -47,7 +49,10 @@ pub fn with_quotes(html: &str) -> (String, Vec<Quote>) {
             let i = block.find(&key)?;
             let open = i + block[i..].find('>')? + 1;
             let close = open + block[open..].find("</")?;
-            Some((block[..i].rfind('<').map(|t| &block[t..open]).unwrap_or(""), to_plain_text(&block[open..close])))
+            Some((
+                block[..i].rfind('<').map(|t| &block[t..open]).unwrap_or(""),
+                to_plain_text(&block[open..close]),
+            ))
         };
         let (time_tag, _) = inner("time").unwrap_or_default();
         quotes.push(Quote {
@@ -73,7 +78,9 @@ pub fn with_tables(html: &str) -> (String, Vec<Table>) {
     let mut at = 0;
     while let Some(off) = lower[at..].find("<table") {
         let start = at + off;
-        let Some(end_off) = lower[start..].find("</table>") else { break };
+        let Some(end_off) = lower[start..].find("</table>") else {
+            break;
+        };
         let end = start + end_off + "</table>".len();
         text_html.push_str(&html[at..start]);
         text_html.push_str(&format!("<p>{TABLE_MARK}</p>"));
@@ -91,7 +98,10 @@ fn parse_table(html: &str) -> Table {
     let mut at = 0;
     while let Some(off) = lower[at..].find("<tr") {
         let start = at + off;
-        let end = lower[start..].find("</tr>").map(|e| start + e).unwrap_or(html.len());
+        let end = lower[start..]
+            .find("</tr>")
+            .map(|e| start + e)
+            .unwrap_or(html.len());
         let row_lower = &lower[start..end];
         let mut cells = Vec::new();
         let mut c_at = 0;
@@ -105,9 +115,17 @@ fn parse_table(html: &str) -> Table {
                 (None, None) => break,
             };
             let cell_start = c_at + off;
-            let Some(open_end) = row_lower[cell_start..].find('>').map(|e| cell_start + e + 1) else { break };
+            let Some(open_end) = row_lower[cell_start..]
+                .find('>')
+                .map(|e| cell_start + e + 1)
+            else {
+                break;
+            };
             let close = if is_th { "</th>" } else { "</td>" };
-            let cell_end = row_lower[open_end..].find(close).map(|e| open_end + e).unwrap_or(row_lower.len());
+            let cell_end = row_lower[open_end..]
+                .find(close)
+                .map(|e| open_end + e)
+                .unwrap_or(row_lower.len());
             if is_th && rows.is_empty() {
                 header = true;
             }
@@ -199,9 +217,15 @@ pub fn links(html: &str) -> Vec<Link> {
     let mut at = 0;
     while let Some(off) = lower[at..].find("<a ") {
         let start = at + off;
-        let Some(tag_end) = lower[start..].find('>').map(|e| start + e) else { break };
-        let Some(close) = lower[tag_end..].find("</a>").map(|e| tag_end + e) else { break };
-        let url = attribute(&html[start + 1..tag_end], "href").map(|h| convert(&h, false)).unwrap_or_default();
+        let Some(tag_end) = lower[start..].find('>').map(|e| start + e) else {
+            break;
+        };
+        let Some(close) = lower[tag_end..].find("</a>").map(|e| tag_end + e) else {
+            break;
+        };
+        let url = attribute(&html[start + 1..tag_end], "href")
+            .map(|h| convert(&h, false))
+            .unwrap_or_default();
         let text = to_plain_text(&html[tag_end + 1..close]);
         if openable(&url) && !text.is_empty() {
             out.push(Link { text, url });
@@ -230,16 +254,28 @@ pub struct LinkAt {
 /// only as whole words) and web addresses written out in it.
 pub fn find_links(text: &str, links: &[Link]) -> Vec<LinkAt> {
     let mut found: Vec<LinkAt> = Vec::new();
-    let word_edge = |at: usize| text[..at].chars().next_back().is_some_and(char::is_alphanumeric);
+    let word_edge = |at: usize| {
+        text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+    };
     let mut from = 0;
     for l in links {
         let mut search = from;
         while let Some(off) = text[search..].find(l.text.as_str()) {
             let start = search + off;
             let end = start + l.text.len();
-            let after = text[end..].chars().next().is_some_and(char::is_alphanumeric);
+            let after = text[end..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric);
             if !word_edge(start) && !after {
-                found.push(LinkAt { start, end, url: l.url.clone() });
+                found.push(LinkAt {
+                    start,
+                    end,
+                    url: l.url.clone(),
+                });
                 from = end;
                 break;
             }
@@ -248,13 +284,22 @@ pub fn find_links(text: &str, links: &[Link]) -> Vec<LinkAt> {
     }
     let lower = text.to_ascii_lowercase();
     let mut at = 0;
-    while let Some(start) = ["https://", "http://"].iter().filter_map(|p| lower[at..].find(p)).min().map(|o| at + o) {
+    while let Some(start) = ["https://", "http://"]
+        .iter()
+        .filter_map(|p| lower[at..].find(p))
+        .min()
+        .map(|o| at + o)
+    {
         let rest = &text[start..];
-        let mut end = start + rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"')).unwrap_or(rest.len());
+        let mut end = start
+            + rest
+                .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'))
+                .unwrap_or(rest.len());
         // Sentence punctuation after an address isn't part of it; a closing bracket is only
         // when the address opened one.
         while let Some(c) = text[start..end].chars().last() {
-            let unopened = matches!(c, ')' | ']') && !text[start..end].contains(if c == ')' { '(' } else { '[' });
+            let unopened = matches!(c, ')' | ']')
+                && !text[start..end].contains(if c == ')' { '(' } else { '[' });
             if matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '}') || unopened {
                 end -= c.len_utf8();
             } else {
@@ -262,7 +307,11 @@ pub fn find_links(text: &str, links: &[Link]) -> Vec<LinkAt> {
             }
         }
         if end > start + 8 && !found.iter().any(|f| start < f.end && end > f.start) {
-            found.push(LinkAt { start, end, url: text[start..end].to_string() });
+            found.push(LinkAt {
+                start,
+                end,
+                url: text[start..end].to_string(),
+            });
         }
         at = end.max(start + 1);
         while !text.is_char_boundary(at) {
@@ -276,8 +325,12 @@ pub fn find_links(text: &str, links: &[Link]) -> Vec<LinkAt> {
 /// Splits `part`, a piece of `whole` (a line of it, the words between two emoji), at the links
 /// `find_links` found in `whole`.
 pub fn spans_in<'a>(whole: &str, part: &'a str, found: &[LinkAt]) -> Vec<Span<'a>> {
-    let base = (part.as_ptr() as usize).checked_sub(whole.as_ptr() as usize).filter(|b| b + part.len() <= whole.len());
-    let Some(base) = base else { return vec![Span::Text(part)] };
+    let base = (part.as_ptr() as usize)
+        .checked_sub(whole.as_ptr() as usize)
+        .filter(|b| b + part.len() <= whole.len());
+    let Some(base) = base else {
+        return vec![Span::Text(part)];
+    };
     let mut out = Vec::new();
     let mut at = 0;
     for f in found {
@@ -290,7 +343,10 @@ pub fn spans_in<'a>(whole: &str, part: &'a str, found: &[LinkAt]) -> Vec<Span<'a
         if start > at {
             out.push(Span::Text(&part[at..start]));
         }
-        out.push(Span::Link { text: &part[start..end], url: f.url.clone() });
+        out.push(Span::Link {
+            text: &part[start..end],
+            url: f.url.clone(),
+        });
         at = end;
     }
     if at < part.len() {
@@ -371,14 +427,24 @@ fn convert(html: &str, rich: bool) -> String {
     }
     let collapsed: Vec<&str> = out.lines().map(|l| l.trim_matches([' ', '\t'])).collect();
     // A line of nothing but non-breaking spaces is an empty line.
-    let collapsed: Vec<&str> = collapsed.into_iter().map(|l| if l.chars().all(|c| c == '\u{A0}') { "" } else { l }).collect();
+    let collapsed: Vec<&str> = collapsed
+        .into_iter()
+        .map(|l| {
+            if l.chars().all(|c| c == '\u{A0}') {
+                ""
+            } else {
+                l
+            }
+        })
+        .collect();
     let mut text = collapsed.join("\n");
     while text.contains("\n\n\n") {
         text = text.replace("\n\n\n", "\n\n");
     }
     // Emoji variation selectors have no glyph in our fonts and would show as boxes.
     text.retain(|c| c != '\u{FE0F}' && c != '\u{FE0E}');
-    text.trim_matches(|c: char| c.is_whitespace() && c != '\u{A0}').to_string()
+    text.trim_matches(|c: char| c.is_whitespace() && c != '\u{A0}')
+        .to_string()
 }
 
 fn handle_tag(tag: &str, out: &mut String, rich: bool) {
@@ -398,9 +464,14 @@ fn handle_tag(tag: &str, out: &mut String, rich: bool) {
         }
         "li" if !closing => out.push_str("• "),
         "img" => {
-            let emoji_id = attribute(tag, "itemid").filter(|_| rich && tag.contains("schema.skype.com/Emoji"));
+            let emoji_id =
+                attribute(tag, "itemid").filter(|_| rich && tag.contains("schema.skype.com/Emoji"));
             match (emoji_id, attribute(tag, "alt")) {
-                (Some(id), alt) if id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') => {
+                (Some(id), alt)
+                    if id
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+                {
                     out.push(EMOJI_START);
                     out.push_str(&id);
                     out.push(EMOJI_ALT);
@@ -462,10 +533,22 @@ mod tests {
         let html = r#"<blockquote itemscope itemtype="http://schema.skype.com/Reply" itemid="1795610337167"><strong itemprop="mri" itemid="8:orgid:b">Zuzana V</strong><span itemprop="time" itemid="1795610337167"></span><p itemprop="preview">Hele a tohle jsi nekde resil?</p></blockquote>
 <p>Aha, ja uz asi vim</p>"#;
         let (rest, quotes) = with_quotes(html);
-        assert_eq!(quotes, vec![Quote { message_id: "1795610337167".into(), author: "Zuzana V".into(), time_ms: Some(1795610337167), preview: "Hele a tohle jsi nekde resil?".into() }]);
+        assert_eq!(
+            quotes,
+            vec![Quote {
+                message_id: "1795610337167".into(),
+                author: "Zuzana V".into(),
+                time_ms: Some(1795610337167),
+                preview: "Hele a tohle jsi nekde resil?".into()
+            }]
+        );
         assert_eq!(to_plain_text(&rest), "Aha, ja uz asi vim");
         let plain = "<blockquote>just a quote</blockquote>";
-        assert_eq!(with_quotes(plain), (plain.to_string(), Vec::new()), "other blockquotes stay");
+        assert_eq!(
+            with_quotes(plain),
+            (plain.to_string(), Vec::new()),
+            "other blockquotes stay"
+        );
     }
 
     #[test]
@@ -474,10 +557,23 @@ mod tests {
         let (text, _) = with_tables(html);
         let p = pieces(&text);
         assert_eq!(p[0], Piece::Text("benche\u{A0}"));
-        assert_eq!(p[1], Piece::Emoji { id: "grinningfacewithsmilingeyes", alt: "😄" });
-        assert_eq!(pieces("ok 🍎 yes"), vec![Piece::Text("ok "), Piece::Char("🍎"), Piece::Text(" yes")]);
+        assert_eq!(
+            p[1],
+            Piece::Emoji {
+                id: "grinningfacewithsmilingeyes",
+                alt: "😄"
+            }
+        );
+        assert_eq!(
+            pieces("ok 🍎 yes"),
+            vec![Piece::Text("ok "), Piece::Char("🍎"), Piece::Text(" yes")]
+        );
         assert_eq!(plain(&text), "benche\u{A0}😄 ok");
-        assert_eq!(to_plain_text(html), "benche\u{A0}😄 ok", "previews keep the character");
+        assert_eq!(
+            to_plain_text(html),
+            "benche\u{A0}😄 ok",
+            "previews keep the character"
+        );
     }
 
     #[test]
@@ -486,17 +582,29 @@ mod tests {
         let (text, tables) = with_tables(html);
         assert_eq!(tables.len(), 1);
         assert!(tables[0].header);
-        assert_eq!(tables[0].rows, vec![vec!["Name".to_string(), "URL".into()], vec!["a".into(), "https://x".into()]]);
+        assert_eq!(
+            tables[0].rows,
+            vec![
+                vec!["Name".to_string(), "URL".into()],
+                vec!["a".into(), "https://x".into()]
+            ]
+        );
         assert!(text.contains("│\u{A0}\u{A0} ├── raptor-parent"), "{text:?}");
         assert!(text.contains(TABLE_MARK) && text.ends_with("after"));
-        assert_eq!(to_plain_text("<p>&nbsp;&nbsp;indented</p>"), "\u{A0}\u{A0}indented");
+        assert_eq!(
+            to_plain_text("<p>&nbsp;&nbsp;indented</p>"),
+            "\u{A0}\u{A0}indented"
+        );
     }
 
     #[test]
     fn paragraphs_and_entities() {
         assert_eq!(to_plain_text("<p>a &amp; b</p><p>c</p>"), "a & b\nc");
         assert_eq!(to_plain_text("<div>x<br>y</div>"), "x\ny");
-        assert_eq!(to_plain_text("<p>hi <img alt=\"😀\" src=\"x\"></p>"), "hi 😀");
+        assert_eq!(
+            to_plain_text("<p>hi <img alt=\"😀\" src=\"x\"></p>"),
+            "hi 😀"
+        );
     }
 
     #[test]
@@ -519,11 +627,24 @@ mod tests {
     fn a_message_keeps_its_links_and_their_words() {
         let html = r#"<p>See <a href="https://example.org/a?x=1&amp;y=2" title="x">the plan</a> and <a href="javascript:alert(1)">this</a>.</p>"#;
         let found = links(html);
-        assert_eq!(found, vec![Link { text: "the plan".into(), url: "https://example.org/a?x=1&y=2".into() }]);
+        assert_eq!(
+            found,
+            vec![Link {
+                text: "the plan".into(),
+                url: "https://example.org/a?x=1&y=2".into()
+            }]
+        );
         let text = to_plain_text(html);
         assert_eq!(
             link_spans(&text, &found),
-            vec![Span::Text("See "), Span::Link { text: "the plan", url: "https://example.org/a?x=1&y=2".into() }, Span::Text(" and this.")]
+            vec![
+                Span::Text("See "),
+                Span::Link {
+                    text: "the plan",
+                    url: "https://example.org/a?x=1&y=2".into()
+                },
+                Span::Text(" and this.")
+            ]
         );
     }
 
@@ -534,22 +655,58 @@ mod tests {
             link_spans(text, &[]),
             vec![
                 Span::Text("Docs at "),
-                Span::Link { text: "https://example.org/wiki/Foo_(bar)", url: "https://example.org/wiki/Foo_(bar)".into() },
+                Span::Link {
+                    text: "https://example.org/wiki/Foo_(bar)",
+                    url: "https://example.org/wiki/Foo_(bar)".into()
+                },
                 Span::Text(". Or ("),
-                Span::Link { text: "https://example.org/x", url: "https://example.org/x".into() },
+                Span::Link {
+                    text: "https://example.org/x",
+                    url: "https://example.org/x".into()
+                },
                 Span::Text("), ok?"),
             ]
         );
-        assert_eq!(link_spans("čau https://", &[]), vec![Span::Text("čau https://")]);
+        assert_eq!(
+            link_spans("čau https://", &[]),
+            vec![Span::Text("čau https://")]
+        );
     }
 
     #[test]
     fn links_are_found_once_in_the_whole_text_and_only_as_whole_words() {
-        let links = vec![Link { text: "here".into(), url: "https://example.org/a".into() }, Link { text: "here".into(), url: "https://example.org/b".into() }];
+        let links = vec![
+            Link {
+                text: "here".into(),
+                url: "https://example.org/a".into(),
+            },
+            Link {
+                text: "here".into(),
+                url: "https://example.org/b".into(),
+            },
+        ];
         let text = "Tell me where it is: here\nAnd the other one: here";
         let found = find_links(text, &links);
         let (first, second) = text.split_once('\n').unwrap();
-        assert_eq!(spans_in(text, first, &found), vec![Span::Text("Tell me where it is: "), Span::Link { text: "here", url: "https://example.org/a".into() }]);
-        assert_eq!(spans_in(text, second, &found), vec![Span::Text("And the other one: "), Span::Link { text: "here", url: "https://example.org/b".into() }]);
+        assert_eq!(
+            spans_in(text, first, &found),
+            vec![
+                Span::Text("Tell me where it is: "),
+                Span::Link {
+                    text: "here",
+                    url: "https://example.org/a".into()
+                }
+            ]
+        );
+        assert_eq!(
+            spans_in(text, second, &found),
+            vec![
+                Span::Text("And the other one: "),
+                Span::Link {
+                    text: "here",
+                    url: "https://example.org/b".into()
+                }
+            ]
+        );
     }
 }

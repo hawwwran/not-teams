@@ -23,7 +23,9 @@ pub fn copy_text(ctx: &eframe::egui::Context, text: &str) {
     #[cfg(target_os = "macos")]
     {
         use std::io::Write;
-        let child = std::process::Command::new("pbcopy").stdin(std::process::Stdio::piped()).spawn();
+        let child = std::process::Command::new("pbcopy")
+            .stdin(std::process::Stdio::piped())
+            .spawn();
         if let Ok(mut child) = child {
             if let Some(mut stdin) = child.stdin.take() {
                 let _ = stdin.write_all(text.as_bytes());
@@ -40,7 +42,11 @@ pub fn install(ctx: &eframe::egui::Context) -> CopyRelease {
     let release = CopyRelease::default();
     #[cfg(target_os = "linux")]
     if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
-        ctx.add_plugin(CopyKeeper { clipboard: release.0.clone(), failed: false, helpers: Vec::new() });
+        ctx.add_plugin(CopyKeeper {
+            clipboard: release.0.clone(),
+            failed: false,
+            helpers: Vec::new(),
+        });
     }
     #[cfg(not(target_os = "linux"))]
     let _ = ctx;
@@ -97,7 +103,9 @@ impl eframe::egui::Plugin for CopyKeeper {
 #[cfg(target_os = "linux")]
 impl CopyKeeper {
     fn copy(&mut self, text: String) {
-        let Ok(mut clipboard) = self.clipboard.lock() else { return };
+        let Ok(mut clipboard) = self.clipboard.lock() else {
+            return;
+        };
         if clipboard.is_none() {
             match arboard::Clipboard::new() {
                 Ok(cb) => *clipboard = Some(cb),
@@ -112,9 +120,12 @@ impl CopyKeeper {
         };
         if !self.failed {
             self.failed = true;
-            note(&format!("copying in the app failed ({copied}); a helper holds copied text from now on"));
+            note(&format!(
+                "copying in the app failed ({copied}); a helper holds copied text from now on"
+            ));
         }
-        self.helpers.retain_mut(|h| matches!(h.try_wait(), Ok(None)));
+        self.helpers
+            .retain_mut(|h| matches!(h.try_wait(), Ok(None)));
         match spawn_holder(&text) {
             Ok(child) => self.helpers.push(child),
             Err(e) => note(&format!("the clipboard helper didn't start: {e}")),
@@ -159,7 +170,9 @@ pub fn hold_from_stdin() {
             use arboard::SetExtLinux;
             let slice_end = std::time::Instant::now() + std::time::Duration::from_secs(30);
             cb.set().wait_until(slice_end).text(text.clone())?;
-            if std::time::Instant::now() < slice_end || cb.get_text().ok().as_deref() != Some(text.as_str()) {
+            if std::time::Instant::now() < slice_end
+                || cb.get_text().ok().as_deref() != Some(text.as_str())
+            {
                 return Ok(());
             }
         }
@@ -179,8 +192,16 @@ pub fn note(line: &str) {
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 200_000) {
         let _ = std::fs::remove_file(&path);
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(f, "{} {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(
+            f,
+            "{} {line}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+        );
     }
 }
 
@@ -219,14 +240,17 @@ impl PasteKey {
             if display.is_null() {
                 return None;
             }
-            let keycode = unsafe { (lib.XKeysymToKeycode)(display, x11_dl::keysym::XK_v as xlib::KeySym) };
+            let keycode =
+                unsafe { (lib.XKeysymToKeycode)(display, x11_dl::keysym::XK_v as xlib::KeySym) };
             Some((lib, display, keycode))
         })();
         PasteKey { x, was_down: false }
     }
 
     fn v_down(&self) -> bool {
-        let Some((lib, display, keycode)) = &self.x else { return false };
+        let Some((lib, display, keycode)) = &self.x else {
+            return false;
+        };
         let mut keys = [0 as std::os::raw::c_char; 32];
         // SAFETY: XQueryKeymap fills exactly 32 bytes, one bit per keycode.
         unsafe { (lib.XQueryKeymap)(*display, keys.as_mut_ptr()) };
@@ -293,18 +317,24 @@ fn percent_decode(s: &str) -> String {
 /// What the clipboard holds that can be attached: a picture (saved as a PNG in the cache)
 /// or copied files. Empty when it holds text, which the message box pastes itself.
 pub fn read_attachments() -> Result<Vec<PathBuf>, String> {
-    let mut cb = arboard::Clipboard::new().map_err(|e| format!("Couldn't open the clipboard: {e}"))?;
+    let mut cb =
+        arboard::Clipboard::new().map_err(|e| format!("Couldn't open the clipboard: {e}"))?;
     if cb.get_text().is_ok_and(|t| !t.trim().is_empty()) {
         return Ok(Vec::new());
     }
     if let Ok(img) = cb.get_image() {
         let folder = crate::settings::cache_folder("pasted");
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        let name = format!("Pasted image {}.png", chrono::Local::now().format("%Y-%m-%d %H-%M-%S"));
+        let name = format!(
+            "Pasted image {}.png",
+            chrono::Local::now().format("%Y-%m-%d %H-%M-%S")
+        );
         let path = folder.join(name);
-        let buf = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())
-            .ok_or("The pasted picture was damaged.")?;
-        buf.save(&path).map_err(|e| format!("Couldn't save the pasted picture: {e}"))?;
+        let buf =
+            image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())
+                .ok_or("The pasted picture was damaged.")?;
+        buf.save(&path)
+            .map_err(|e| format!("Couldn't save the pasted picture: {e}"))?;
         return Ok(vec![path]);
     }
     if let Ok(files) = cb.get().file_list() {
@@ -328,7 +358,10 @@ mod tests {
         assert_eq!(percent_decode("/tmp/a%20b.png"), "/tmp/a b.png");
         let dir = std::env::temp_dir().join("notteams-paste-test.txt");
         std::fs::write(&dir, "x").unwrap();
-        let uri = format!("x-special/gnome-copied-files\ncopy\nfile://{}", dir.display());
+        let uri = format!(
+            "x-special/gnome-copied-files\ncopy\nfile://{}",
+            dir.display()
+        );
         assert_eq!(copied_files(&uri), Some(vec![dir.clone()]));
         let _ = std::fs::remove_file(dir);
     }

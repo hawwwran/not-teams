@@ -45,7 +45,10 @@ mod tests {
         let mut fix = ImeFix::default();
         let mut events = vec![Event::Text("n".into()), commit("í")];
         fix.apply(&mut events);
-        assert_eq!(events, vec![Event::Text("n".into()), Event::Text("í".into())]);
+        assert_eq!(
+            events,
+            vec![Event::Text("n".into()), Event::Text("í".into())]
+        );
     }
 
     #[test]
@@ -68,7 +71,11 @@ mod tests {
     fn x11_commit_after_composition_is_typed_text() {
         let mut fix = ImeFix::default();
         fix.apply(&mut [Event::Ime(ImeEvent::Preedit("ni".into()))]);
-        let mut events = vec![Event::Ime(ImeEvent::Disabled), commit("你"), Event::Ime(ImeEvent::Disabled)];
+        let mut events = vec![
+            Event::Ime(ImeEvent::Disabled),
+            commit("你"),
+            Event::Ime(ImeEvent::Disabled),
+        ];
         fix.apply(&mut events);
         assert_eq!(events[1], Event::Text("你".into()));
     }

@@ -26,13 +26,15 @@ pub struct Activity {
 impl Activity {
     pub fn new(always_available: bool) -> Arc<Activity> {
         let a = Activity::default();
-        a.always_available.store(always_available, Ordering::Relaxed);
+        a.always_available
+            .store(always_available, Ordering::Relaxed);
         a.note_input();
         Arc::new(a)
     }
 
     pub fn note_input(&self) {
-        self.last_window_input_ms.store(crate::auth::now_millis(), Ordering::Relaxed);
+        self.last_window_input_ms
+            .store(crate::auth::now_millis(), Ordering::Relaxed);
     }
 
     pub fn set_always_available(&self, on: bool) {
@@ -89,7 +91,12 @@ fn system_idle() -> Option<Duration> {
 pub fn spawn_monitor(activity: Arc<Activity>, worker: Sender<Command>) {
     std::thread::spawn(move || {
         loop {
-            if worker.send(Command::ReportActivity { active: activity.is_active() }).is_err() {
+            if worker
+                .send(Command::ReportActivity {
+                    active: activity.is_active(),
+                })
+                .is_err()
+            {
                 return;
             }
             std::thread::sleep(CHECK_EVERY);

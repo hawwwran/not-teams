@@ -53,11 +53,19 @@ impl MeetingRef {
     /// "Mon 30 Nov, 13:30–14:00" in local time, or "Mon 30 Nov, all day".
     pub fn when(&self) -> String {
         if self.all_day {
-            return self.start.map(|s| format!("{}, all day", s.format("%a %-d %b"))).unwrap_or_default();
+            return self
+                .start
+                .map(|s| format!("{}, all day", s.format("%a %-d %b")))
+                .unwrap_or_default();
         }
         match (self.start, self.end) {
             (Some(s), Some(e)) if s.date_naive() == e.date_naive() => {
-                format!("{}, {}–{}", s.format("%a %-d %b"), s.format("%H:%M"), e.format("%H:%M"))
+                format!(
+                    "{}, {}–{}",
+                    s.format("%a %-d %b"),
+                    s.format("%H:%M"),
+                    e.format("%H:%M")
+                )
             }
             (Some(s), _) => s.format("%a %-d %b, %H:%M").to_string(),
             _ => String::new(),
@@ -68,7 +76,8 @@ impl MeetingRef {
 /// Reads a calendar entry's meeting: its time from the `location` element's
 /// `<DateTimeRange>`, its event id from the `customTapAction` link's `eventId`.
 fn meeting_ref(a: &Value) -> Option<MeetingRef> {
-    let calendar = s(a, "sourceAppDisplayName") == "Calendar" || s(&a["activityContext"], "ClumpTitle") == "Calendar Activity";
+    let calendar = s(a, "sourceAppDisplayName") == "Calendar"
+        || s(&a["activityContext"], "ClumpTitle") == "Calendar Activity";
     if !calendar {
         return None;
     }
@@ -82,7 +91,9 @@ fn meeting_ref(a: &Value) -> Option<MeetingRef> {
         let open = format!("<{name}>");
         let from = range.find(&open)? + open.len();
         let to = from + range[from..].find('<')?;
-        chrono::DateTime::parse_from_rfc3339(&range[from..to]).ok().map(|t| t.with_timezone(&chrono::Utc))
+        chrono::DateTime::parse_from_rfc3339(&range[from..to])
+            .ok()
+            .map(|t| t.with_timezone(&chrono::Utc))
     };
     let (start, end) = (tag("StartDateTime"), tag("EndDateTime"));
     let midnight = |t: chrono::DateTime<chrono::Utc>| t.time() == chrono::NaiveTime::MIN;
@@ -90,7 +101,9 @@ fn meeting_ref(a: &Value) -> Option<MeetingRef> {
     let local = |t: chrono::DateTime<chrono::Utc>| {
         use chrono::TimeZone;
         if all_day {
-            chrono::Local.from_local_datetime(&t.date_naive().and_time(chrono::NaiveTime::MIN)).earliest()
+            chrono::Local
+                .from_local_datetime(&t.date_naive().and_time(chrono::NaiveTime::MIN))
+                .earliest()
         } else {
             Some(t.with_timezone(&chrono::Local))
         }
@@ -124,13 +137,20 @@ impl Activity {
         self.kind.starts_with("reaction")
     }
 
-
     /// The line Teams shows: "Vít Hanousek reacted to your message".
     pub fn headline(&self) -> String {
         // For reactions `count` is everyone who reacted; for replies and posts it's the others
         // besides the named person (as Teams words it: "Petr +3 replied").
-        let others = if self.is_reaction() { self.count.saturating_sub(1) } else { self.raw_count };
-        let who = if others > 0 { format!("{} +{others}", self.user_name) } else { self.user_name.clone() };
+        let others = if self.is_reaction() {
+            self.count.saturating_sub(1)
+        } else {
+            self.raw_count
+        };
+        let who = if others > 0 {
+            format!("{} +{others}", self.user_name)
+        } else {
+            self.user_name.clone()
+        };
         match (self.kind.as_str(), self.subtype.as_str()) {
             (k, _) if k.starts_with("reaction") => format!("{who} reacted to your message"),
             ("follow", "channelNewMessage") => format!("{who} posted"),
@@ -193,7 +213,11 @@ impl Teams {
             // is named in `attributedToActorId`, which also shows their picture.
             let actor = s(ctx, "attributedToActorId");
             let source = s(&a, "sourceUserId");
-            let user_mri = if source.starts_with("28:") && !actor.is_empty() { actor } else { source };
+            let user_mri = if source.starts_with("28:") && !actor.is_empty() {
+                actor
+            } else {
+                source
+            };
             out.push(Activity {
                 id: s(m, "id"),
                 kind: s(&a, "activityType"),
@@ -207,7 +231,9 @@ impl Teams {
                 thread_id: s(&a, "sourceThreadId"),
                 thread_type: s(&a, "sourceThreadType"),
                 thread_topic: s(&a, "sourceThreadTopic"),
-                roster_count: s(&a, "sourceThreadRosterNonBotMemberCount").parse().unwrap_or(0),
+                roster_count: s(&a, "sourceThreadRosterNonBotMemberCount")
+                    .parse()
+                    .unwrap_or(0),
                 reply_chain_id: s(&a, "sourceReplyChainId"),
                 preview: crate::html::to_plain_text(&s(&a, "messagePreview")),
                 group_title: s(ctx, "ClumpTitle"),
@@ -231,7 +257,10 @@ impl Teams {
         if status.is_success() {
             Ok(())
         } else {
-            Err(format!("Marking as read failed ({status}). {}", text.chars().take(160).collect::<String>()))
+            Err(format!(
+                "Marking as read failed ({status}). {}",
+                text.chars().take(160).collect::<String>()
+            ))
         }
     }
 }
@@ -239,7 +268,11 @@ impl Teams {
 /// Whether an activity comes from somewhere the person hid: a channel hidden in NotTeams (or
 /// in a hidden team), or a chat hidden in Teams, which the chat list leaves out. Such items
 /// aren't counted on any badge.
-pub fn from_hidden(a: &Activity, chats: &[crate::api::Chat], settings: &crate::settings::Settings) -> bool {
+pub fn from_hidden(
+    a: &Activity,
+    chats: &[crate::api::Chat],
+    settings: &crate::settings::Settings,
+) -> bool {
     // A calendar entry belongs to no chat or channel.
     if a.meeting.is_some() {
         return false;
@@ -292,7 +325,10 @@ mod tests {
         let m = meeting_ref(&entry).expect("a meeting");
         assert!(m.all_day);
         let start = m.start.expect("a start");
-        assert_eq!(start.date_naive(), chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap());
+        assert_eq!(
+            start.date_naive(),
+            chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()
+        );
         assert_eq!(start.time(), chrono::NaiveTime::MIN);
         assert!(m.when().ends_with("all day"));
     }
@@ -311,29 +347,40 @@ mod tests {
 
     #[test]
     fn calendar_headlines_say_what_happened() {
-        let headline = |subtype: &str| Activity {
-            id: String::new(),
-            kind: "msGraph".into(),
-            subtype: subtype.into(),
-            time_ms: 0,
-            read: false,
-            user_mri: String::new(),
-            user_name: "Alex Example".into(),
-            count: 1,
-            raw_count: 0,
-            thread_id: String::new(),
-            thread_type: String::new(),
-            thread_topic: String::new(),
-            roster_count: 0,
-            reply_chain_id: String::new(),
-            preview: String::new(),
-            group_title: String::new(),
-            parent_subject: String::new(),
-            meeting: None,
-        }
-        .headline();
-        assert_eq!(headline("privateMeetingCreated"), "Alex Example invited you to a meeting");
-        assert_eq!(headline("privateMeetingUpdated"), "Alex Example updated a meeting");
-        assert_eq!(headline("privateMeetingCancelled"), "Alex Example cancelled a meeting");
+        let headline = |subtype: &str| {
+            Activity {
+                id: String::new(),
+                kind: "msGraph".into(),
+                subtype: subtype.into(),
+                time_ms: 0,
+                read: false,
+                user_mri: String::new(),
+                user_name: "Alex Example".into(),
+                count: 1,
+                raw_count: 0,
+                thread_id: String::new(),
+                thread_type: String::new(),
+                thread_topic: String::new(),
+                roster_count: 0,
+                reply_chain_id: String::new(),
+                preview: String::new(),
+                group_title: String::new(),
+                parent_subject: String::new(),
+                meeting: None,
+            }
+            .headline()
+        };
+        assert_eq!(
+            headline("privateMeetingCreated"),
+            "Alex Example invited you to a meeting"
+        );
+        assert_eq!(
+            headline("privateMeetingUpdated"),
+            "Alex Example updated a meeting"
+        );
+        assert_eq!(
+            headline("privateMeetingCancelled"),
+            "Alex Example cancelled a meeting"
+        );
     }
 }

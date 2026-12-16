@@ -48,14 +48,26 @@ impl DataLink {
 
 /// Runs the channel on the call's runtime until it closes.
 /// `vdclc` requests for our own streams go into `limits`, for the encoders to follow.
-pub fn start(rt: &tokio::runtime::Runtime, channel: Arc<dyn DataChannel>, limits: crate::video::SendLimits) -> DataLink {
+pub fn start(
+    rt: &tokio::runtime::Runtime,
+    channel: Arc<dyn DataChannel>,
+    limits: crate::video::SendLimits,
+) -> DataLink {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let ready = Arc::new(AtomicBool::new(false));
     rt.spawn(run(channel, rx, ready.clone(), limits));
-    DataLink { outgoing: tx, ready }
+    DataLink {
+        outgoing: tx,
+        ready,
+    }
 }
 
-async fn run(channel: Arc<dyn DataChannel>, mut outgoing: tokio::sync::mpsc::UnboundedReceiver<Value>, ready: Arc<AtomicBool>, limits: crate::video::SendLimits) {
+async fn run(
+    channel: Arc<dyn DataChannel>,
+    mut outgoing: tokio::sync::mpsc::UnboundedReceiver<Value>,
+    ready: Arc<AtomicBool>,
+    limits: crate::video::SendLimits,
+) {
     let mut seq: u16 = 0;
     let mut me = UNKNOWN;
     let mut open = false;
@@ -163,7 +175,13 @@ mod tests {
         // The web client's first source request: seq 0xb6, sender 0xd5.
         let f = frame(0xb6, 0xd5, MEDIA_PROCESSOR, "[]");
         assert_eq!(hex(&f[..16]), "100f9200b600000000d501fffffffc01");
-        let ack = [&[0x10, 0x0f, 0x92, 0, 0, 0, 0xff, 0xff, 0xff, 0xfc, 1, 0, 0, 0, 0xd5, 1][..], br#"[{"type":"ack"}]"#].concat();
+        let ack = [
+            &[
+                0x10, 0x0f, 0x92, 0, 0, 0, 0xff, 0xff, 0xff, 0xfc, 1, 0, 0, 0, 0xd5, 1,
+            ][..],
+            br#"[{"type":"ack"}]"#,
+        ]
+        .concat();
         let (me, m) = parse(&ack).unwrap();
         assert_eq!((me, m["type"].as_str()), (0xd5, Some("ack")));
     }

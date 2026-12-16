@@ -72,10 +72,22 @@ pub fn meeting_start(messages: &Value) -> (Option<chrono::DateTime<chrono::Local
             continue;
         }
         let content = m["content"].as_str().unwrap_or_default();
-        let kind = content.split("<meetingType>").nth(1).and_then(|r| r.split('<').next()).unwrap_or_default().to_string();
-        match content.split("<callEventType>").nth(1).and_then(|r| r.split('<').next()) {
+        let kind = content
+            .split("<meetingType>")
+            .nth(1)
+            .and_then(|r| r.split('<').next())
+            .unwrap_or_default()
+            .to_string();
+        match content
+            .split("<callEventType>")
+            .nth(1)
+            .and_then(|r| r.split('<').next())
+        {
             Some("callStarted") => {
-                let at = m["composetime"].as_str().or_else(|| m["originalarrivaltime"].as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
+                let at = m["composetime"]
+                    .as_str()
+                    .or_else(|| m["originalarrivaltime"].as_str())
+                    .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
                 return (at.map(|t| t.with_timezone(&chrono::Local)), kind);
             }
             Some("callEnded") => return (None, kind),
@@ -102,7 +114,9 @@ impl Meetup {
             return None;
         }
         // An expired entry can linger after everyone left.
-        let expires = v["expiration"].as_str().and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok());
+        let expires = v["expiration"]
+            .as_str()
+            .and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok());
         if expires.is_some_and(|e| e < chrono::Utc::now()) {
             return None;
         }
@@ -111,7 +125,10 @@ impl Meetup {
             message_id: v["messageId"].as_str().unwrap_or("0").to_string(),
             organizer_id: v["organizerId"].as_str().unwrap_or_default().to_string(),
             tenant_id: v["tenantId"].as_str().unwrap_or_default().to_string(),
-            kind: v["conversationType"].as_str().unwrap_or_default().to_string(),
+            kind: v["conversationType"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
         })
     }
 }
@@ -264,7 +281,9 @@ fn mri_from_link(link: &str) -> String {
 /// Someone started a chat with me and hasn't written in it yet: Teams keeps me a "Shadow"
 /// member, who may not read it, until the first message. It reads as an empty chat.
 fn not_shown_to_me_yet(status: reqwest::StatusCode, body: &str) -> bool {
-    status == reqwest::StatusCode::FORBIDDEN && body.contains("AclCheckFailed") && body.contains("Member role Shadow")
+    status == reqwest::StatusCode::FORBIDDEN
+        && body.contains("AclCheckFailed")
+        && body.contains("Member role Shadow")
 }
 
 fn http_error(what: &str, status: reqwest::StatusCode, body: &str) -> String {
@@ -310,8 +329,16 @@ impl Teams {
             "region={} partition={} chat route={} skype token={}",
             self.region,
             self.partition,
-            if self.use_legacy_chat { "skype-token host" } else { "gateway (Bearer)" },
-            if self.skype_token.is_empty() { "none" } else { "yes" }
+            if self.use_legacy_chat {
+                "skype-token host"
+            } else {
+                "gateway (Bearer)"
+            },
+            if self.skype_token.is_empty() {
+                "none"
+            } else {
+                "yes"
+            }
         )
     }
 
@@ -343,7 +370,8 @@ impl Teams {
             return Err("Teams didn't hand out a chat token for this account.".into());
         }
         let life = v["tokens"]["expiresIn"].as_u64().unwrap_or(3600);
-        self.skype_valid_until = Instant::now() + Duration::from_secs(life.saturating_sub(300).max(60));
+        self.skype_valid_until =
+            Instant::now() + Duration::from_secs(life.saturating_sub(300).max(60));
         if !str_at(&v, &["region"]).is_empty() {
             self.region = str_at(&v, &["region"]).to_string();
         }
@@ -354,10 +382,13 @@ impl Teams {
         if !ams.is_empty() {
             self.ams = ams.to_string();
         }
-        let ups = [str_at(&v, &["regionGtms", "presenceUPS"]), str_at(&v, &["regionGtms", "unifiedPresence"])]
-            .into_iter()
-            .find(|u| !u.is_empty())
-            .map(|u| u.trim_end_matches('/').to_string());
+        let ups = [
+            str_at(&v, &["regionGtms", "presenceUPS"]),
+            str_at(&v, &["regionGtms", "unifiedPresence"]),
+        ]
+        .into_iter()
+        .find(|u| !u.is_empty())
+        .map(|u| u.trim_end_matches('/').to_string());
         if let Some(ups) = ups {
             self.presence = ups;
         }
@@ -438,14 +469,20 @@ impl Teams {
     /// Tells Teams I've read a chat up to `message_id` (its "consumption horizon": last read
     /// message, when, last read message), so it stops counting as unread everywhere.
     pub fn mark_chat_read(&mut self, chat_id: &str, message_id: &str) -> Result<(), String> {
-        let newest = self.newest_message.get(chat_id).filter(|n| n.parse::<i64>().unwrap_or(0) > message_id.parse::<i64>().unwrap_or(0));
+        let newest = self
+            .newest_message
+            .get(chat_id)
+            .filter(|n| n.parse::<i64>().unwrap_or(0) > message_id.parse::<i64>().unwrap_or(0));
         let message_id = newest.cloned().unwrap_or_else(|| message_id.to_string());
         if message_id.is_empty() {
             return Ok(());
         }
         let now = crate::auth::now_millis();
         let body = json!({ "consumptionhorizon": format!("{message_id};{now};{message_id}") });
-        let path = format!("/v1/users/ME/conversations/{}/properties?name=consumptionhorizon", urlencode(chat_id));
+        let path = format!(
+            "/v1/users/ME/conversations/{}/properties?name=consumptionhorizon",
+            urlencode(chat_id)
+        );
         let (status, text) = self.chat_put(&path, &body)?;
         if status.is_success() {
             // A channel's read state comes from the team list, which the aggregator's updates
@@ -454,12 +491,19 @@ impl Teams {
             self.marked_read.push(chat_id.to_string());
             Ok(())
         } else {
-            Err(format!("Marking the chat read failed ({status}). {}", text.chars().take(160).collect::<String>()))
+            Err(format!(
+                "Marking the chat read failed ({status}). {}",
+                text.chars().take(160).collect::<String>()
+            ))
         }
     }
 
     /// PUTs JSON to the chat service (a message property, for example).
-    pub(crate) fn chat_put(&mut self, path: &str, body: &Value) -> Result<(reqwest::StatusCode, String), String> {
+    pub(crate) fn chat_put(
+        &mut self,
+        path: &str,
+        body: &Value,
+    ) -> Result<(reqwest::StatusCode, String), String> {
         self.chat_request(|http, url| http.put(url).json(body), path)
     }
 
@@ -518,7 +562,11 @@ impl Teams {
     /// this client's, which only `messages` here moves on. Returns the chats marked read
     /// meanwhile, which the refreshed list still shows unread.
     pub fn adopt_chat_refresh(&mut self, refreshed: Teams) -> Vec<String> {
-        let marked_meanwhile: Vec<String> = self.marked_read.get(refreshed.marked_read.len()..).unwrap_or(&self.marked_read).to_vec();
+        let marked_meanwhile: Vec<String> = self
+            .marked_read
+            .get(refreshed.marked_read.len()..)
+            .unwrap_or(&self.marked_read)
+            .to_vec();
         self.chat_state = refreshed.chat_state;
         self.team_state = refreshed.team_state;
         self.chat_sync = refreshed.chat_sync;
@@ -591,7 +639,10 @@ impl Teams {
 
     /// The aggregator's full answer, for `--diagnose teams`.
     pub fn raw_csa(&mut self) -> Result<Value, String> {
-        self.csa_get("v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true", None)
+        self.csa_get(
+            "v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true",
+            None,
+        )
     }
 
     /// Keeps `chat_state` current the way the web client does: one full list on a cold start
@@ -599,13 +650,19 @@ impl Teams {
     /// only chats that changed. The full list alone can lag behind recent one-to-one chats,
     /// so the first update round runs straight after it.
     fn sync_chats(&mut self) -> Result<(), String> {
-        const UPDATES: &str = "v3/teams/users/me/updates?isPrefetch=false&enableMembershipSummary=true";
+        const UPDATES: &str =
+            "v3/teams/users/me/updates?isPrefetch=false&enableMembershipSummary=true";
         if self.chat_sync.is_none() {
-            let v = self.csa_get("v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true", None)?;
+            let v = self.csa_get(
+                "v1/teams/users/me?isPrefetch=false&enableMembershipSummary=true",
+                None,
+            )?;
             self.merge_chats(&v);
         }
         for _ in 0..5 {
-            let Some(token) = self.chat_sync.clone() else { break };
+            let Some(token) = self.chat_sync.clone() else {
+                break;
+            };
             let v = match self.csa_get(UPDATES, Some(&token)) {
                 Ok(v) => v,
                 Err(e) if self.chat_state.is_empty() => return Err(e),
@@ -647,7 +704,9 @@ impl Teams {
         let mut teams: Vec<&Value> = self
             .team_state
             .values()
-            .filter(|t| t["isDeleted"].as_bool() != Some(true) && t["isArchived"].as_bool() != Some(true))
+            .filter(|t| {
+                t["isDeleted"].as_bool() != Some(true) && t["isArchived"].as_bool() != Some(true)
+            })
             .collect();
         teams.sort_by_key(|t| str_at(t, &["displayName"]).to_lowercase());
         let mut out = Vec::new();
@@ -657,20 +716,34 @@ impl Teams {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter(|c| c["isDeleted"].as_bool() != Some(true) && c["isArchived"].as_bool() != Some(true))
+                .filter(|c| {
+                    c["isDeleted"].as_bool() != Some(true)
+                        && c["isArchived"].as_bool() != Some(true)
+                })
                 .collect();
-            channels.sort_by_key(|c| (c["isGeneral"].as_bool() != Some(true), str_at(c, &["displayName"]).to_lowercase()));
+            channels.sort_by_key(|c| {
+                (
+                    c["isGeneral"].as_bool() != Some(true),
+                    str_at(c, &["displayName"]).to_lowercase(),
+                )
+            });
             for c in channels {
                 let last = &c["lastMessage"];
                 let from_me = str_at(last, &["from"]).ends_with(&self.my_mri);
-                let body = html::preview_text(&crate::attachments::strip_ams_images(str_at(last, &["content"])));
+                let body = html::preview_text(&crate::attachments::strip_ams_images(str_at(
+                    last,
+                    &["content"],
+                )));
                 let sender = str_at(last, &["imDisplayName"]);
                 let preview = if body.is_empty() {
                     String::new()
                 } else if from_me {
                     format!("You: {body}")
                 } else if !sender.is_empty() {
-                    format!("{}: {body}", sender.split_whitespace().next().unwrap_or(sender))
+                    format!(
+                        "{}: {body}",
+                        sender.split_whitespace().next().unwrap_or(sender)
+                    )
                 } else {
                     body
                 };
@@ -683,7 +756,8 @@ impl Teams {
                     partner: None,
                     team: Some(team_name.clone()),
                     team_id: Some(str_at(team, &["id"]).to_string()),
-                    shown_in_teams: c["isGeneral"].as_bool() == Some(true) || c["isFavorite"].as_bool() == Some(true),
+                    shown_in_teams: c["isGeneral"].as_bool() == Some(true)
+                        || c["isFavorite"].as_bool() == Some(true),
                     meetup: None,
                 });
             }
@@ -737,7 +811,10 @@ impl Teams {
             } else if from_me {
                 format!("You: {body}")
             } else if !sender.is_empty() && c["isOneOnOne"].as_bool() != Some(true) {
-                format!("{}: {body}", sender.split_whitespace().next().unwrap_or(sender))
+                format!(
+                    "{}: {body}",
+                    sender.split_whitespace().next().unwrap_or(sender)
+                )
             } else {
                 body
             };
@@ -772,10 +849,20 @@ impl Teams {
     }
 
     fn title_from_members(&self, chat: &Value) -> String {
-        let members: Vec<String> = chat["members"].as_array().into_iter().flatten().filter_map(|m| m["mri"].as_str()).map(str::to_string).collect();
+        let members: Vec<String> = chat["members"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["mri"].as_str())
+            .map(str::to_string)
+            .collect();
         if chat["isOneOnOne"].as_bool() == Some(true) {
             // The other person's whole name.
-            let names: Vec<&String> = members.iter().filter(|m| **m != self.my_mri).filter_map(|m| self.names.get(m)).collect();
+            let names: Vec<&String> = members
+                .iter()
+                .filter(|m| **m != self.my_mri)
+                .filter_map(|m| self.names.get(m))
+                .collect();
             if let Some(name) = names.first() {
                 return name.to_string();
             }
@@ -787,7 +874,11 @@ impl Teams {
     /// members in alphabetical order and how many more there are ("Alexandra, David, Ilia, +7").
     fn group_title(&self, members: &[String]) -> Option<String> {
         let others: Vec<&String> = members.iter().filter(|m| **m != self.my_mri).collect();
-        let mut first_names: Vec<&str> = others.iter().filter_map(|m| self.names.get(*m)).map(|n| n.split_whitespace().next().unwrap_or(n)).collect();
+        let mut first_names: Vec<&str> = others
+            .iter()
+            .filter_map(|m| self.names.get(*m))
+            .map(|n| n.split_whitespace().next().unwrap_or(n))
+            .collect();
         first_names.sort_by_key(|n| n.to_lowercase());
         let named: Vec<&str> = first_names.into_iter().take(3).collect();
         if named.is_empty() {
@@ -797,7 +888,11 @@ impl Teams {
             return Some(named.join(", "));
         }
         // When some are left out, Teams' "+N" counts everyone else, us included.
-        Some(format!("{}, +{}", named.join(", "), members.len().max(others.len()) - named.len()))
+        Some(format!(
+            "{}, +{}",
+            named.join(", "),
+            members.len().max(others.len()) - named.len()
+        ))
     }
 
     /// A group chat's members (MRIs), from its thread, kept for the session: the chat
@@ -809,11 +904,20 @@ impl Teams {
         let path = format!("/v1/threads/{}?view=msnp24Equivalent", urlencode(chat_id));
         let members: Vec<String> = match self.chat_request(|http, url| http.get(url), &path) {
             Ok((status, body)) if status.is_success() => serde_json::from_str::<Value>(&body)
-                .map(|v| v["members"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).map(str::to_string).collect())
+                .map(|v| {
+                    v["members"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|m| m["id"].as_str())
+                        .map(str::to_string)
+                        .collect()
+                })
                 .unwrap_or_default(),
             _ => return Vec::new(),
         };
-        self.thread_members.insert(chat_id.to_string(), members.clone());
+        self.thread_members
+            .insert(chat_id.to_string(), members.clone());
         members
     }
 
@@ -846,7 +950,10 @@ impl Teams {
         let mut members: HashMap<String, Vec<String>> = HashMap::new();
         for c in &conversations {
             let id = str_at(c, &["id"]);
-            if id.ends_with("@thread.v2") && str_at(c, &["threadProperties", "topic"]).trim().is_empty() && self.one_on_one_partner(id).is_none() {
+            if id.ends_with("@thread.v2")
+                && str_at(c, &["threadProperties", "topic"]).trim().is_empty()
+                && self.one_on_one_partner(id).is_none()
+            {
                 let list = self.thread_members(id);
                 members.insert(id.to_string(), list);
             }
@@ -854,7 +961,13 @@ impl Teams {
         let partners: Vec<String> = conversations
             .iter()
             .filter_map(|c| self.one_on_one_partner(str_at(c, &["id"])))
-            .chain(members.values().flatten().filter(|m| **m != self.my_mri).cloned())
+            .chain(
+                members
+                    .values()
+                    .flatten()
+                    .filter(|m| **m != self.my_mri)
+                    .cloned(),
+            )
             .filter(|mri| !self.names.contains_key(mri))
             .collect();
         self.learn_names(partners);
@@ -894,7 +1007,10 @@ impl Teams {
             } else if from == self.my_mri {
                 format!("You: {body}")
             } else if partner.is_none() && !sender.is_empty() {
-                format!("{}: {body}", sender.split_whitespace().next().unwrap_or(&sender))
+                format!(
+                    "{}: {body}",
+                    sender.split_whitespace().next().unwrap_or(&sender)
+                )
             } else {
                 body
             };
@@ -917,7 +1033,9 @@ impl Teams {
     /// `19:<a>_<b>@unq.gbl.spaces` names the two people of a one-to-one chat by object id;
     /// returns the other person's MRI.
     fn one_on_one_partner(&self, chat_id: &str) -> Option<String> {
-        let ids = chat_id.strip_prefix("19:")?.strip_suffix("@unq.gbl.spaces")?;
+        let ids = chat_id
+            .strip_prefix("19:")?
+            .strip_suffix("@unq.gbl.spaces")?;
         let me = self.my_mri.strip_prefix("8:orgid:")?;
         let (a, b) = ids.split_once('_')?;
         let other = if a == me { b } else { a };
@@ -928,15 +1046,38 @@ impl Teams {
     pub fn meeting_info(&mut self, thread_id: &str) -> Result<MeetingInfo, String> {
         let state = self.raw_chat_state(thread_id).unwrap_or_default();
         let active = &state["activeMeetup"];
-        let initiator = active["groupCallInitiator"].as_str().unwrap_or_default().to_string();
-        let organizer = active["organizerId"].as_str().filter(|o| !o.is_empty()).map(|o| format!("8:orgid:{o}")).unwrap_or_default();
-        let wanted: Vec<String> = [&initiator, &organizer].into_iter().filter(|m| !m.is_empty() && !self.names.contains_key(*m)).cloned().collect();
+        let initiator = active["groupCallInitiator"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let organizer = active["organizerId"]
+            .as_str()
+            .filter(|o| !o.is_empty())
+            .map(|o| format!("8:orgid:{o}"))
+            .unwrap_or_default();
+        let wanted: Vec<String> = [&initiator, &organizer]
+            .into_iter()
+            .filter(|m| !m.is_empty() && !self.names.contains_key(*m))
+            .cloned()
+            .collect();
         if !wanted.is_empty() {
             self.learn_names(wanted);
         }
-        let (started, kind) = self.raw_messages(thread_id).map(|v| meeting_start(&v)).unwrap_or_default();
-        let name = |m: &str| (!m.is_empty()).then(|| self.names.get(m).cloned()).flatten();
-        Ok(MeetingInfo { started, started_by: name(&initiator), organizer: name(&organizer), kind })
+        let (started, kind) = self
+            .raw_messages(thread_id)
+            .map(|v| meeting_start(&v))
+            .unwrap_or_default();
+        let name = |m: &str| {
+            (!m.is_empty())
+                .then(|| self.names.get(m).cloned())
+                .flatten()
+        };
+        Ok(MeetingInfo {
+            started,
+            started_by: name(&initiator),
+            organizer: name(&organizer),
+            kind,
+        })
     }
 
     fn learn_names(&mut self, mut mris: Vec<String>) {
@@ -973,35 +1114,70 @@ impl Teams {
         let ic3 = self.auth.token(SCOPE_IC3).unwrap_or_default();
         let skype_bearer = self.auth.token(SCOPE_SKYPE).unwrap_or_default();
         let tries: Vec<(&str, String, String)> = vec![
-            ("Authorization: skype_token", "Authorization".into(), format!("skype_token {token}")),
-            ("Authentication: skypetoken=", "Authentication".into(), format!("skypetoken={token}")),
-            ("Bearer ic3", "Authorization".into(), format!("Bearer {ic3}")),
-            ("Bearer spaces", "Authorization".into(), format!("Bearer {skype_bearer}")),
+            (
+                "Authorization: skype_token",
+                "Authorization".into(),
+                format!("skype_token {token}"),
+            ),
+            (
+                "Authentication: skypetoken=",
+                "Authentication".into(),
+                format!("skypetoken={token}"),
+            ),
+            (
+                "Bearer ic3",
+                "Authorization".into(),
+                format!("Bearer {ic3}"),
+            ),
+            (
+                "Bearer spaces",
+                "Authorization".into(),
+                format!("Bearer {skype_bearer}"),
+            ),
         ];
         tries
             .into_iter()
-            .map(|(label, k, v)| match self.http.get(url).header(k, v).send() {
-                Ok(r) => {
-                    let st = r.status();
-                    let ct = r.headers().get("content-type").and_then(|c| c.to_str().ok()).unwrap_or("").to_string();
-                    let n = r.bytes().map(|b| b.len()).unwrap_or(0);
-                    format!("{label}: {st} {ct} {n} bytes")
-                }
-                Err(e) => format!("{label}: {e}"),
-            })
+            .map(
+                |(label, k, v)| match self.http.get(url).header(k, v).send() {
+                    Ok(r) => {
+                        let st = r.status();
+                        let ct = r
+                            .headers()
+                            .get("content-type")
+                            .and_then(|c| c.to_str().ok())
+                            .unwrap_or("")
+                            .to_string();
+                        let n = r.bytes().map(|b| b.len()).unwrap_or(0);
+                        format!("{label}: {st} {ct} {n} bytes")
+                    }
+                    Err(e) => format!("{label}: {e}"),
+                },
+            )
             .collect()
     }
 
     /// Which media-store hosts the auth service names, for `--diagnose`.
     pub fn describe_gtms(&mut self) -> String {
-        let Ok(bearer) = self.auth.token(SCOPE_SKYPE) else { return String::new() };
-        let Ok(resp) = self.http.post(AUTHZ_URL).bearer_auth(bearer).header("content-length", "0").send() else {
+        let Ok(bearer) = self.auth.token(SCOPE_SKYPE) else {
+            return String::new();
+        };
+        let Ok(resp) = self
+            .http
+            .post(AUTHZ_URL)
+            .bearer_auth(bearer)
+            .header("content-length", "0")
+            .send()
+        else {
             return String::new();
         };
         let v: Value = resp.json().unwrap_or_default();
         let g = v["regionGtms"].as_object().cloned().unwrap_or_default();
         g.iter()
-            .filter(|(k, _)| k.to_lowercase().contains("presence") || k.to_lowercase().contains("ups") || k.to_lowercase().contains("middletier"))
+            .filter(|(k, _)| {
+                k.to_lowercase().contains("presence")
+                    || k.to_lowercase().contains("ups")
+                    || k.to_lowercase().contains("middletier")
+            })
             .map(|(k, x)| format!("GTMS {k} = {x}"))
             .collect::<Vec<_>>()
             .join("\n")
@@ -1010,7 +1186,12 @@ impl Teams {
     /// The whole auth-service answer with tokens cut out, for `--diagnose calls`.
     pub fn raw_authz(&mut self) -> Result<Value, String> {
         let bearer = self.auth.token(SCOPE_SKYPE)?;
-        let resp = self.http.post(AUTHZ_URL).bearer_auth(bearer).header("content-length", "0").send()
+        let resp = self
+            .http
+            .post(AUTHZ_URL)
+            .bearer_auth(bearer)
+            .header("content-length", "0")
+            .send()
             .map_err(crate::api::unreachable("Teams"))?;
         let mut v: Value = resp.json().map_err(|e| e.to_string())?;
         v["tokens"] = Value::Null;
@@ -1019,7 +1200,13 @@ impl Teams {
 
     /// What a call needs from this session, collected here because the call runs on its
     /// own thread without access to `Teams`.
-    pub fn call_setup(&mut self, endpoint_id: &str, callee: &str, callee_name: &str, test: bool) -> Result<crate::call::CallSetup, String> {
+    pub fn call_setup(
+        &mut self,
+        endpoint_id: &str,
+        callee: &str,
+        callee_name: &str,
+        test: bool,
+    ) -> Result<crate::call::CallSetup, String> {
         let chat_id = self.open_chat_with(callee)?;
         let mut setup = self.call_setup_parts(endpoint_id)?;
         setup.callee_mri = callee.to_string();
@@ -1052,7 +1239,12 @@ impl Teams {
     }
 
     /// What joining the meeting going on in a chat needs.
-    pub fn meeting_setup(&mut self, endpoint_id: &str, meetup: &Meetup, title: &str) -> Result<crate::call::CallSetup, String> {
+    pub fn meeting_setup(
+        &mut self,
+        endpoint_id: &str,
+        meetup: &Meetup,
+        title: &str,
+    ) -> Result<crate::call::CallSetup, String> {
         let mut setup = self.call_setup_parts(endpoint_id)?;
         setup.callee_name = title.to_string();
         setup.chat_id = meetup.thread_id.clone();
@@ -1061,12 +1253,22 @@ impl Teams {
     }
 
     /// What answering an incoming call needs; `notice` is the decoded incoming-call push.
-    pub fn answer_setup(&mut self, endpoint_id: &str, notice: &Value) -> Result<crate::call::CallSetup, String> {
+    pub fn answer_setup(
+        &mut self,
+        endpoint_id: &str,
+        notice: &Value,
+    ) -> Result<crate::call::CallSetup, String> {
         let from = &notice["callNotification"]["from"];
         let mut setup = self.call_setup_parts(endpoint_id)?;
         setup.callee_mri = from["id"].as_str().unwrap_or_default().to_string();
-        setup.callee_name = from["displayName"].as_str().unwrap_or("Someone").to_string();
-        setup.chat_id = notice["groupChat"]["threadId"].as_str().unwrap_or_default().to_string();
+        setup.callee_name = from["displayName"]
+            .as_str()
+            .unwrap_or("Someone")
+            .to_string();
+        setup.chat_id = notice["groupChat"]["threadId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         setup.incoming = Some(notice.clone());
         Ok(setup)
     }
@@ -1075,7 +1277,12 @@ impl Teams {
     /// newest relevant first), the raw answer.
     pub fn search_raw(&mut self, query: &str, from: usize, size: usize) -> Result<Value, String> {
         let token = self.bearer(SCOPE_SEARCH)?;
-        let oid = self.my_mri.rsplit(':').next().unwrap_or_default().to_string();
+        let oid = self
+            .my_mri
+            .rsplit(':')
+            .next()
+            .unwrap_or_default()
+            .to_string();
         let anchor = format!("OID:{oid}@{}", self.tenant_id());
         let body = json!({
             "EntityRequests": [{
@@ -1111,7 +1318,10 @@ impl Teams {
         let status = resp.status();
         let text = resp.text().unwrap_or_default();
         if !status.is_success() {
-            return Err(format!("Search: {status} {}", text.chars().take(160).collect::<String>()));
+            return Err(format!(
+                "Search: {status} {}",
+                text.chars().take(160).collect::<String>()
+            ));
         }
         serde_json::from_str(&text).map_err(|e| e.to_string())
     }
@@ -1122,16 +1332,31 @@ impl Teams {
     }
 
     /// The person's calendar for `days` local days from `from`.
-    pub fn calendar(&mut self, from: chrono::NaiveDate, days: i64) -> Result<Vec<crate::calendar::CalendarEvent>, String> {
+    pub fn calendar(
+        &mut self,
+        from: chrono::NaiveDate,
+        days: i64,
+    ) -> Result<Vec<crate::calendar::CalendarEvent>, String> {
         let (start, end) = crate::calendar::range(from, days);
-        self.calendar_view_raw(&start, &end).map(|v| crate::calendar::parse(&v))
+        self.calendar_view_raw(&start, &end)
+            .map(|v| crate::calendar::parse(&v))
     }
 
     /// A request to the middle tier's calendar with the headers the web client sends.
-    fn calendar_request(&mut self, method: reqwest::Method, path: &str, body: Option<&Value>) -> Result<Value, String> {
+    fn calendar_request(
+        &mut self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, String> {
         let bearer = self.auth.token(SCOPE_SKYPE)?;
         let url = format!("{GATEWAY}/mt/part/{}/{path}", self.mt_partition());
-        let mut req = self.http.request(method, url).bearer_auth(bearer).header("x-ms-client-type", "web").header("x-ms-migration", "True");
+        let mut req = self
+            .http
+            .request(method, url)
+            .bearer_auth(bearer)
+            .header("x-ms-client-type", "web")
+            .header("x-ms-migration", "True");
         if let Some(b) = body {
             req = req.json(b);
         }
@@ -1139,7 +1364,10 @@ impl Teams {
         let status = resp.status();
         let text = resp.text().unwrap_or_default();
         if !status.is_success() {
-            return Err(format!("{status} {}", text.chars().take(200).collect::<String>()));
+            return Err(format!(
+                "{status} {}",
+                text.chars().take(200).collect::<String>()
+            ));
         }
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
@@ -1147,11 +1375,16 @@ impl Teams {
     /// Creates an event in the person's calendar (the web client's `createEvent`); a Teams
     /// meeting when `online`. Returns the created event as the middle tier gives it.
     pub fn create_event(&mut self, event: &crate::calendar::NewEvent) -> Result<Value, String> {
-        let path = format!("v2.0/me/calendars/default/events?isOnlineMeeting={}&shouldDecryptData=false", event.online);
+        let path = format!(
+            "v2.0/me/calendars/default/events?isOnlineMeeting={}&shouldDecryptData=false",
+            event.online
+        );
         // This endpoint only makes meetings: with nobody invited, the organizer is the attendee.
         let mut event = event.clone();
         if event.attendees.is_empty() && !self.auth.session.user_principal.is_empty() {
-            event.attendees.push(self.auth.session.user_principal.clone());
+            event
+                .attendees
+                .push(self.auth.session.user_principal.clone());
         }
         let mut body = serde_json::json!({"calendarEvent": event.to_json()});
         if event.online {
@@ -1161,16 +1394,23 @@ impl Teams {
                 .calendar_request(
                     reqwest::Method::POST,
                     "beta/me/calendarEvents/privateMeeting/schedulingService/create",
-                    Some(&serde_json::json!({"isStreamEnabled": false, "meetingType": "Scheduled"})),
+                    Some(
+                        &serde_json::json!({"isStreamEnabled": false, "meetingType": "Scheduled"}),
+                    ),
                 )
                 .map_err(|e| format!("Making the Teams meeting failed: {e}"))?;
-            let mut meeting = if made["value"].is_object() { made["value"].clone() } else { made };
+            let mut meeting = if made["value"].is_object() {
+                made["value"].clone()
+            } else {
+                made
+            };
             if let Some(o) = meeting.as_object_mut() {
                 o.remove("expiryTime");
             }
             body["schedulingServiceEvent"] = meeting;
         }
-        self.calendar_request(reqwest::Method::POST, &path, Some(&body)).map_err(|e| format!("Creating the event failed: {e}"))
+        self.calendar_request(reqwest::Method::POST, &path, Some(&body))
+            .map_err(|e| format!("Creating the event failed: {e}"))
     }
 
     /// Deletes an event from the person's calendar. For a meeting with others, `cancel` sends
@@ -1178,22 +1418,35 @@ impl Teams {
     pub fn delete_event(&mut self, id: &str, cancel: bool) -> Result<(), String> {
         let id = urlencode(id);
         if cancel {
-            self.calendar_request(reqwest::Method::POST, &format!("v2.0/me/calendars/events/{id}/cancel"), Some(&serde_json::json!({})))
-                .map_err(|e| format!("Cancelling the meeting failed: {e}"))?;
+            self.calendar_request(
+                reqwest::Method::POST,
+                &format!("v2.0/me/calendars/events/{id}/cancel"),
+                Some(&serde_json::json!({})),
+            )
+            .map_err(|e| format!("Cancelling the meeting failed: {e}"))?;
             return Ok(());
         }
-        self.calendar_request(reqwest::Method::DELETE, &format!("v2.0/me/calendars/events/{id}"), None)
-            .map(|_| ())
-            .map_err(|e| format!("Deleting the event failed: {e}"))
+        self.calendar_request(
+            reqwest::Method::DELETE,
+            &format!("v2.0/me/calendars/events/{id}"),
+            None,
+        )
+        .map(|_| ())
+        .map_err(|e| format!("Deleting the event failed: {e}"))
     }
 
     /// Accepts, tentatively accepts or declines an invitation (one occurrence of a series when
     /// `id` is an occurrence's), telling the organizer, as the web client's RSVP does.
     pub fn respond_event(&mut self, id: &str, rsvp: crate::calendar::Rsvp) -> Result<(), String> {
-        let body = serde_json::json!({"responseType": rsvp.as_api(), "sendResponse": true, "comment": ""});
-        self.calendar_request(reqwest::Method::PUT, &format!("v2.0/me/calendars/events/{}/respond", urlencode(id)), Some(&body))
-            .map(|_| ())
-            .map_err(|e| format!("Replying to the invitation failed: {e}"))
+        let body =
+            serde_json::json!({"responseType": rsvp.as_api(), "sendResponse": true, "comment": ""});
+        self.calendar_request(
+            reqwest::Method::PUT,
+            &format!("v2.0/me/calendars/events/{}/respond", urlencode(id)),
+            Some(&body),
+        )
+        .map(|_| ())
+        .map_err(|e| format!("Replying to the invitation failed: {e}"))
     }
 
     /// The person's calendar between two instants (RFC 3339, UTC), from the middle tier the web
@@ -1215,7 +1468,10 @@ impl Teams {
         let status = resp.status();
         let text = resp.text().unwrap_or_default();
         if !status.is_success() {
-            return Err(format!("Calendar: {status} {}", text.chars().take(160).collect::<String>()));
+            return Err(format!(
+                "Calendar: {status} {}",
+                text.chars().take(160).collect::<String>()
+            ));
         }
         serde_json::from_str(&text).map_err(|e| e.to_string())
     }
@@ -1256,9 +1512,15 @@ impl Teams {
         let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
         let mut out = Vec::new();
         // Message ids are their arrival times in ms, so the largest is the newest.
-        let newest = v["messages"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).max_by_key(|id| id.parse::<i64>().unwrap_or(0));
+        let newest = v["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["id"].as_str())
+            .max_by_key(|id| id.parse::<i64>().unwrap_or(0));
         if let Some(id) = newest {
-            self.newest_message.insert(chat_id.to_string(), id.to_string());
+            self.newest_message
+                .insert(chat_id.to_string(), id.to_string());
         }
         for m in v["messages"].as_array().into_iter().flatten() {
             if let Some(msg) = self.message_from(m) {
@@ -1292,7 +1554,9 @@ impl Teams {
                         let (without_quotes, found_quotes) = html::with_quotes(content);
                         quotes = found_quotes;
                         links = html::links(&without_quotes);
-                        let (t, found) = html::with_tables(&crate::attachments::strip_ams_images(&without_quotes));
+                        let (t, found) = html::with_tables(&crate::attachments::strip_ams_images(
+                            &without_quotes,
+                        ));
                         tables = found;
                         (t, false)
                     }
@@ -1378,7 +1642,11 @@ impl Teams {
         Some(Message {
             root_id: str_at(m, &["rootMessageId"]).to_string(),
             subject: str_at(m, &["properties", "subject"]).to_string(),
-            reactions: if is_event { Vec::new() } else { self.reactions_of(&m["properties"]["emotions"]) },
+            reactions: if is_event {
+                Vec::new()
+            } else {
+                self.reactions_of(&m["properties"]["emotions"])
+            },
             images,
             files,
             id: str_at(m, &["id"]).to_string(),
@@ -1390,7 +1658,9 @@ impl Teams {
             time_ms,
             is_event,
             call: None,
-            edited: !deleted && (!str_at(m, &["properties", "edittime"]).is_empty() || m["properties"]["edittime"].as_i64().is_some()),
+            edited: !deleted
+                && (!str_at(m, &["properties", "edittime"]).is_empty()
+                    || m["properties"]["edittime"].as_i64().is_some()),
             tables,
             quotes,
             card,
@@ -1401,7 +1671,9 @@ impl Teams {
     /// `properties.emotions`: `[{key, users: [{mri, time, value}]}]`, as a list or a JSON string.
     fn reactions_of(&self, prop: &Value) -> Vec<Reaction> {
         let list: Value = match prop {
-            Value::String(s) if !s.trim().is_empty() => serde_json::from_str(s).unwrap_or(Value::Null),
+            Value::String(s) if !s.trim().is_empty() => {
+                serde_json::from_str(s).unwrap_or(Value::Null)
+            }
             Value::Array(_) => prop.clone(),
             _ => Value::Null,
         };
@@ -1425,7 +1697,10 @@ impl Teams {
                         if *mri == self.my_mri {
                             "You".to_string()
                         } else {
-                            self.names.get(*mri).cloned().unwrap_or_else(|| "Someone".into())
+                            self.names
+                                .get(*mri)
+                                .cloned()
+                                .unwrap_or_else(|| "Someone".into())
                         }
                     })
                     .collect();
@@ -1441,7 +1716,13 @@ impl Teams {
 
     /// Adds or removes my reaction, as the web client does: PUT (add) or DELETE (remove) the
     /// message's `emotions` property.
-    pub fn react(&mut self, chat_id: &str, message_id: &str, key: &str, add: bool) -> Result<(), String> {
+    pub fn react(
+        &mut self,
+        chat_id: &str,
+        message_id: &str,
+        key: &str,
+        add: bool,
+    ) -> Result<(), String> {
         let path = format!(
             "/v1/users/ME/conversations/{}/messages/{}/properties?name=emotions",
             urlencode(chat_id),
@@ -1548,7 +1829,12 @@ impl Teams {
 
     /// Replaces the text of one of my messages, as the web client's edit does: the message
     /// again, under its own id.
-    pub fn edit_message(&mut self, chat_id: &str, message_id: &str, text: &str) -> Result<(), String> {
+    pub fn edit_message(
+        &mut self,
+        chat_id: &str,
+        message_id: &str,
+        text: &str,
+    ) -> Result<(), String> {
         let body = json!({
             "id": message_id,
             "type": "Message",
@@ -1559,9 +1845,17 @@ impl Teams {
             "contenttype": "Text",
             "imdisplayname": self.my_name(),
         });
-        let path = format!("/v1/users/ME/conversations/{}/messages/{}", urlencode(chat_id), urlencode(message_id));
+        let path = format!(
+            "/v1/users/ME/conversations/{}/messages/{}",
+            urlencode(chat_id),
+            urlencode(message_id)
+        );
         let (status, resp) = self.chat_request(|http, url| http.put(url).json(&body), &path)?;
-        if status.is_success() { Ok(()) } else { Err(http_error("Editing", status, &resp)) }
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(http_error("Editing", status, &resp))
+        }
     }
 
     /// Tells the others in the chat that I'm typing; Teams shows it for a few seconds.
@@ -1575,14 +1869,26 @@ impl Teams {
         });
         let path = format!("/v1/users/ME/conversations/{}/messages", urlencode(chat_id));
         let (status, resp) = self.chat_request(|http, url| http.post(url).json(&body), &path)?;
-        if status.is_success() { Ok(()) } else { Err(http_error("Typing", status, &resp)) }
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(http_error("Typing", status, &resp))
+        }
     }
 
     /// Deletes one of my messages; Teams then shows it as deleted to everyone.
     pub fn delete_message(&mut self, chat_id: &str, message_id: &str) -> Result<(), String> {
-        let path = format!("/v1/users/ME/conversations/{}/messages/{}?behavior=softDelete", urlencode(chat_id), urlencode(message_id));
+        let path = format!(
+            "/v1/users/ME/conversations/{}/messages/{}?behavior=softDelete",
+            urlencode(chat_id),
+            urlencode(message_id)
+        );
         let (status, resp) = self.chat_request(|http, url| http.delete(url), &path)?;
-        if status.is_success() { Ok(()) } else { Err(http_error("Deleting", status, &resp)) }
+        if status.is_success() {
+            Ok(())
+        } else {
+            Err(http_error("Deleting", status, &resp))
+        }
     }
 }
 
@@ -1623,7 +1929,10 @@ pub(crate) fn unreachable(service: &'static str) -> impl Fn(reqwest::Error) -> S
             format!("Can't reach {service}. Check your internet connection; NotTeams keeps trying.")
         } else {
             let detail = e.without_url().to_string();
-            format!("Couldn't reach {service}: {}", detail.chars().take(120).collect::<String>())
+            format!(
+                "Couldn't reach {service}: {}",
+                detail.chars().take(120).collect::<String>()
+            )
         }
     }
 }
@@ -1684,12 +1993,28 @@ mod call_event_tests {
     #[test]
     fn call_events_like_teams() {
         let ended = r#"<ended/><partlist alt="" count="2"><part identity="a"><duration>87</duration></part><part identity="b"><duration>86</duration></part></partlist><callEventType>callEnded</callEventType>"#;
-        assert_eq!(call_event(ended), Some(CallEvent { duration_secs: Some(87) }));
+        assert_eq!(
+            call_event(ended),
+            Some(CallEvent {
+                duration_secs: Some(87)
+            })
+        );
         assert_eq!(call_length(87), "1m 27s");
         assert_eq!(call_length(38), "38s");
-        assert_eq!(call_event(r#"<partlist alt =""></partlist><callEventType>callStarted</callEventType>"#), None);
-        let unanswered = r#"<ended/><partlist count="1"></partlist><callEventType>callEnded</callEventType>"#;
-        assert_eq!(call_event(unanswered), Some(CallEvent { duration_secs: None }));
+        assert_eq!(
+            call_event(
+                r#"<partlist alt =""></partlist><callEventType>callStarted</callEventType>"#
+            ),
+            None
+        );
+        let unanswered =
+            r#"<ended/><partlist count="1"></partlist><callEventType>callEnded</callEventType>"#;
+        assert_eq!(
+            call_event(unanswered),
+            Some(CallEvent {
+                duration_secs: None
+            })
+        );
     }
 }
 
@@ -1701,7 +2026,13 @@ mod shadow_member_tests {
     fn a_chat_nobody_wrote_in_yet_reads_as_empty() {
         let body = r#"{"errorCode":209,"message":"{\"subCode\":\"AclCheckFailed\",\"details\":\"Member role Shadow does not have the desired capability GetMessages in template type s"}"#;
         assert!(not_shown_to_me_yet(reqwest::StatusCode::FORBIDDEN, body));
-        assert!(!not_shown_to_me_yet(reqwest::StatusCode::FORBIDDEN, r#"{"errorCode":209,"message":"AclCheckFailed"}"#));
-        assert!(!not_shown_to_me_yet(reqwest::StatusCode::UNAUTHORIZED, body));
+        assert!(!not_shown_to_me_yet(
+            reqwest::StatusCode::FORBIDDEN,
+            r#"{"errorCode":209,"message":"AclCheckFailed"}"#
+        ));
+        assert!(!not_shown_to_me_yet(
+            reqwest::StatusCode::UNAUTHORIZED,
+            body
+        ));
     }
 }

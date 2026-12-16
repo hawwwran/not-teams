@@ -22,7 +22,11 @@ pub struct Notifier {
 impl Notifier {
     /// The chats that got a new message from someone else since the last look, except the
     /// chat that's open in a focused window.
-    pub fn new_chat_messages(&mut self, chats: &[Chat], open_and_focused: Option<&str>) -> Vec<String> {
+    pub fn new_chat_messages(
+        &mut self,
+        chats: &[Chat],
+        open_and_focused: Option<&str>,
+    ) -> Vec<String> {
         let first = self.chat_times.is_none();
         let known = self.chat_times.get_or_insert_with(HashMap::new);
         let mut news = Vec::new();
@@ -73,7 +77,10 @@ pub fn launcher_count(unread: usize) {
 
 #[cfg(target_os = "linux")]
 fn launcher_entry(unread: usize) {
-    let props = format!("{{'count': <int64 {unread}>, 'count-visible': <{}>}}", unread > 0);
+    let props = format!(
+        "{{'count': <int64 {unread}>, 'count-visible': <{}>}}",
+        unread > 0
+    );
     let app = format!("application://{}.desktop", crate::brand::APP_ID);
     std::thread::spawn(move || {
         let _ = std::process::Command::new("gdbus")
@@ -131,15 +138,26 @@ pub type NoteSender = std::sync::mpsc::Sender<NoteAction>;
 #[cfg(target_os = "linux")]
 /// Notification bodies may carry markup on some desktops; plain text stays plain.
 fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[cfg(target_os = "linux")]
 /// The picture beside a notification: the sender's profile picture when it's cached, else
 /// NotTeams' own icon.
 fn note_image(sender_mri: Option<&str>) -> Option<String> {
-    let person = sender_mri.map(crate::worker::picture_file).filter(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 0));
-    let app = dirs::data_dir().map(|d| d.join(format!("icons/hicolor/scalable/apps/{}.svg", crate::brand::APP_ID))).filter(|p| p.exists());
+    let person = sender_mri
+        .map(crate::worker::picture_file)
+        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 0));
+    let app = dirs::data_dir()
+        .map(|d| {
+            d.join(format!(
+                "icons/hicolor/scalable/apps/{}.svg",
+                crate::brand::APP_ID
+            ))
+        })
+        .filter(|p| p.exists());
     person.or(app).map(|p| p.to_string_lossy().into_owned())
 }
 
@@ -147,17 +165,29 @@ fn note_image(sender_mri: Option<&str>) -> Option<String> {
 /// Shared look: NotTeams' name and icon, tied to its desktop entry.
 fn base() -> notify_rust::Notification {
     let mut n = notify_rust::Notification::new();
-    n.appname(crate::brand::NAME).icon(crate::brand::APP_ID).hint(notify_rust::Hint::DesktopEntry(crate::brand::APP_ID.into()));
+    n.appname(crate::brand::NAME)
+        .icon(crate::brand::APP_ID)
+        .hint(notify_rust::Hint::DesktopEntry(crate::brand::APP_ID.into()));
     n
 }
 
 #[cfg(target_os = "linux")]
 /// A new message: who sent it (and where, in a group or channel) and what; clicking it opens
 /// that chat.
-pub fn message(chat_id: &str, title: &str, text: &str, sender_mri: Option<&str>, out: NoteSender, ctx: eframe::egui::Context) {
+pub fn message(
+    chat_id: &str,
+    title: &str,
+    text: &str,
+    sender_mri: Option<&str>,
+    out: NoteSender,
+    ctx: eframe::egui::Context,
+) {
     let body: String = text.chars().take(240).collect();
     let mut n = base();
-    n.summary(title).body(&escape(&body)).action("default", "Open").hint(notify_rust::Hint::Category("im.received".into()));
+    n.summary(title)
+        .body(&escape(&body))
+        .action("default", "Open")
+        .hint(notify_rust::Hint::Category("im.received".into()));
     if let Some(image) = note_image(sender_mri) {
         n.image_path(&image);
     }
@@ -187,7 +217,13 @@ impl CallNote {
 }
 
 #[cfg(target_os = "linux")]
-pub fn incoming_call(call_id: &str, caller: &str, caller_mri: Option<&str>, out: NoteSender, ctx: eframe::egui::Context) -> Option<CallNote> {
+pub fn incoming_call(
+    call_id: &str,
+    caller: &str,
+    caller_mri: Option<&str>,
+    out: NoteSender,
+    ctx: eframe::egui::Context,
+) -> Option<CallNote> {
     let mut n = base();
     if let Some(image) = note_image(caller_mri) {
         n.image_path(&image);
@@ -224,7 +260,13 @@ pub fn incoming_call(call_id: &str, caller: &str, caller_mri: Option<&str>, out:
 
 /// A meeting that just started in one of my chats; Join opens the check before joining.
 #[cfg(target_os = "linux")]
-pub fn meeting_started(chat_id: &str, title: &str, detail: &str, out: NoteSender, ctx: eframe::egui::Context) {
+pub fn meeting_started(
+    chat_id: &str,
+    title: &str,
+    detail: &str,
+    out: NoteSender,
+    ctx: eframe::egui::Context,
+) {
     let mut n = base();
     if let Some(image) = note_image(None) {
         n.image_path(&image);
@@ -254,7 +296,11 @@ pub fn meeting_started(chat_id: &str, title: &str, detail: &str, out: NoteSender
 
 /// A Teams meeting about to start, with a Join button.
 #[cfg(target_os = "linux")]
-pub fn meeting_reminder(event: &crate::calendar::CalendarEvent, out: NoteSender, ctx: eframe::egui::Context) {
+pub fn meeting_reminder(
+    event: &crate::calendar::CalendarEvent,
+    out: NoteSender,
+    ctx: eframe::egui::Context,
+) {
     let mut n = base();
     if let Some(image) = note_image(None) {
         n.image_path(&image);
@@ -288,7 +334,11 @@ fn reminder_text(event: &crate::calendar::CalendarEvent) -> String {
         1 => "Starts in 1 minute".to_string(),
         m => format!("Starts in {m} minutes"),
     };
-    format!("{when} · {} – {}", event.start.format("%H:%M"), event.end.format("%H:%M"))
+    format!(
+        "{when} · {} – {}",
+        event.start.format("%H:%M"),
+        event.end.format("%H:%M")
+    )
 }
 
 // Outside Linux the notification library shows only a title and a text: no picture and no
@@ -305,11 +355,21 @@ fn plain(summary: &str, body: &str) {
             let _ = notify_rust::set_application(crate::brand::APP_ID);
         });
     }
-    let _ = notify_rust::Notification::new().summary(summary).body(body).show();
+    let _ = notify_rust::Notification::new()
+        .summary(summary)
+        .body(body)
+        .show();
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn message(_chat_id: &str, title: &str, text: &str, _sender_mri: Option<&str>, _out: NoteSender, _ctx: eframe::egui::Context) {
+pub fn message(
+    _chat_id: &str,
+    title: &str,
+    text: &str,
+    _sender_mri: Option<&str>,
+    _out: NoteSender,
+    _ctx: eframe::egui::Context,
+) {
     plain(title, &text.chars().take(240).collect::<String>());
 }
 
@@ -322,17 +382,33 @@ impl CallNote {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn incoming_call(_call_id: &str, caller: &str, _caller_mri: Option<&str>, _out: NoteSender, _ctx: eframe::egui::Context) -> Option<CallNote> {
+pub fn incoming_call(
+    _call_id: &str,
+    caller: &str,
+    _caller_mri: Option<&str>,
+    _out: NoteSender,
+    _ctx: eframe::egui::Context,
+) -> Option<CallNote> {
     plain(&format!("{caller} is calling"), "Incoming call");
     Some(CallNote)
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn meeting_started(_chat_id: &str, title: &str, detail: &str, _out: NoteSender, _ctx: eframe::egui::Context) {
+pub fn meeting_started(
+    _chat_id: &str,
+    title: &str,
+    detail: &str,
+    _out: NoteSender,
+    _ctx: eframe::egui::Context,
+) {
     plain(&format!("Meeting started: {title}"), detail);
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn meeting_reminder(event: &crate::calendar::CalendarEvent, _out: NoteSender, _ctx: eframe::egui::Context) {
+pub fn meeting_reminder(
+    event: &crate::calendar::CalendarEvent,
+    _out: NoteSender,
+    _ctx: eframe::egui::Context,
+) {
     plain(&event.subject, &reminder_text(event));
 }

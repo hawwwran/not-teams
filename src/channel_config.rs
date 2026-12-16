@@ -1,7 +1,9 @@
 //! Choosing which teams and channels the list shows: all teams with a show switch, and per
 //! team all its channels. Kept in NotTeams' settings; Teams' own choice is the default.
 
-use eframe::egui::{self, Align, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{
+    self, Align, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2,
+};
 
 use crate::api::Chat;
 use crate::settings::Settings;
@@ -35,26 +37,38 @@ fn teams(chats: &[Chat]) -> Vec<(String, String)> {
 
 fn header(ui: &mut egui::Ui, title: &str, back: bool) -> Outcome {
     let mut outcome = Outcome::Nothing;
-    Frame::new().inner_margin(Margin::symmetric(20, 0)).show(ui, |ui| {
-        ui.set_height(56.0);
-        ui.horizontal_centered(|ui| {
-            if back
-                && ui
-                    .add(egui::Button::new(RichText::new("‹ All teams").color(brand())).frame(false))
-                    .clicked()
-            {
-                outcome = Outcome::Go(Page::Teams);
-            }
-            ui.label(RichText::new(title).font(theme::strong(16.0)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::close_button(ui, 24.0, fg_3()).on_hover_text("Done").clicked() {
-                    outcome = Outcome::Close;
+    Frame::new()
+        .inner_margin(Margin::symmetric(20, 0))
+        .show(ui, |ui| {
+            ui.set_height(56.0);
+            ui.horizontal_centered(|ui| {
+                if back
+                    && ui
+                        .add(
+                            egui::Button::new(RichText::new("‹ All teams").color(brand()))
+                                .frame(false),
+                        )
+                        .clicked()
+                {
+                    outcome = Outcome::Go(Page::Teams);
                 }
+                ui.label(RichText::new(title).font(theme::strong(16.0)));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::close_button(ui, 24.0, fg_3())
+                        .on_hover_text("Done")
+                        .clicked()
+                    {
+                        outcome = Outcome::Close;
+                    }
+                });
             });
         });
-    });
     let r = ui.max_rect();
-    ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, stroke_2()));
+    ui.painter().hline(
+        r.x_range(),
+        ui.cursor().top(),
+        Stroke::new(1.0_f32, stroke_2()),
+    );
     outcome
 }
 
@@ -72,7 +86,13 @@ fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 /// Draws the page; changes go straight into `settings` (`changed` is set so they get saved).
-pub fn show(ui: &mut egui::Ui, page: &Page, chats: &[Chat], settings: &mut Settings, changed: &mut bool) -> Outcome {
+pub fn show(
+    ui: &mut egui::Ui,
+    page: &Page,
+    chats: &[Chat],
+    settings: &mut Settings,
+    changed: &mut bool,
+) -> Outcome {
     let mut outcome = Outcome::Nothing;
     match page {
         Page::Teams => {
@@ -81,8 +101,14 @@ pub fn show(ui: &mut egui::Ui, page: &Page, chats: &[Chat], settings: &mut Setti
             }
         }
         Page::Team(id) => {
-            let name = teams(chats).into_iter().find(|(i, _)| i == id).map(|(_, n)| n).unwrap_or_default();
-            if let o @ (Outcome::Go(_) | Outcome::Close) = header(ui, &format!("Channels of {name}"), true) {
+            let name = teams(chats)
+                .into_iter()
+                .find(|(i, _)| i == id)
+                .map(|(_, n)| n)
+                .unwrap_or_default();
+            if let o @ (Outcome::Go(_) | Outcome::Close) =
+                header(ui, &format!("Channels of {name}"), true)
+            {
                 outcome = o;
             }
         }

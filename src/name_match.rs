@@ -25,8 +25,16 @@ pub fn fold(s: &str) -> String {
 /// before the @ counts, the domain being everyone's, unless the query has an @ itself.
 pub fn matches(query: &str, texts: &[&str]) -> bool {
     let whole: Vec<String> = texts.iter().map(|t| fold(t)).collect();
-    let texts: Vec<String> = texts.iter().map(|t| fold(name_part(t))).filter(|t| !t.is_empty()).collect();
-    let words: Vec<&str> = texts.iter().flat_map(|t| t.split(|c: char| !c.is_alphanumeric())).filter(|w| !w.is_empty()).collect();
+    let texts: Vec<String> = texts
+        .iter()
+        .map(|t| fold(name_part(t)))
+        .filter(|t| !t.is_empty())
+        .collect();
+    let words: Vec<&str> = texts
+        .iter()
+        .flat_map(|t| t.split(|c: char| !c.is_alphanumeric()))
+        .filter(|w| !w.is_empty())
+        .collect();
     fold(query).split_whitespace().all(|part| {
         (part.contains('@') && whole.iter().any(|t| t.contains(part)))
             || texts.iter().any(|t| t.contains(part))
@@ -59,7 +67,11 @@ fn by_word_starts(rest: &str, words: &[&str], used: &mut [bool]) -> bool {
             .collect();
         used[i] = true;
         // Longest piece first: "rd" tries "r" of one word before "rd" of the same word.
-        if common.iter().rev().any(|&n| by_word_starts(&rest[n..], words, used)) {
+        if common
+            .iter()
+            .rev()
+            .any(|&n| by_word_starts(&rest[n..], words, used))
+        {
             return true;
         }
         used[i] = false;
@@ -76,7 +88,18 @@ mod tests {
 
     #[test]
     fn starts_of_words_find_a_person() {
-        for q in ["jano", "JaNo", "jn", "jnov", "nova", "nováková", "novakova", "Jana N", "nov jan", "na"] {
+        for q in [
+            "jano",
+            "JaNo",
+            "jn",
+            "jnov",
+            "nova",
+            "nováková",
+            "novakova",
+            "Jana N",
+            "nov jan",
+            "na",
+        ] {
             assert!(matches(q, &[NAME, MAIL]), "{q}");
         }
     }
@@ -93,7 +116,10 @@ mod tests {
         assert!(matches("jnovakova@example.org", &[NAME, MAIL]));
         assert!(matches("JNovakova@Ex", &[NAME, MAIL]));
         assert!(!matches("jnovakova@other.org", &[NAME, MAIL]));
-        assert!(matches("office", &["Lunch @ Office"]), "only an address loses its domain");
+        assert!(
+            matches("office", &["Lunch @ Office"]),
+            "only an address loses its domain"
+        );
     }
 
     #[test]

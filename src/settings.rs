@@ -108,13 +108,23 @@ impl Settings {
     /// Whether a channel is in the list: its team isn't hidden, and it's shown here (or, when
     /// never changed here, shown in Teams).
     pub fn channel_visible(&self, chat: &crate::api::Chat) -> bool {
-        let team_hidden = chat.team_id.as_ref().is_some_and(|t| self.hidden_teams.contains(t));
-        !team_hidden && self.channel_shown.get(&chat.id).copied().unwrap_or(chat.shown_in_teams)
+        let team_hidden = chat
+            .team_id
+            .as_ref()
+            .is_some_and(|t| self.hidden_teams.contains(t));
+        !team_hidden
+            && self
+                .channel_shown
+                .get(&chat.id)
+                .copied()
+                .unwrap_or(chat.shown_in_teams)
     }
 
     /// Whether a chat is hidden from the list: hidden, and nothing written in it since.
     pub fn chat_hidden(&self, chat: &crate::api::Chat) -> bool {
-        self.hidden_chats.get(&chat.id).is_some_and(|at| chat.last_time_ms.unwrap_or(0) <= *at)
+        self.hidden_chats
+            .get(&chat.id)
+            .is_some_and(|at| chat.last_time_ms.unwrap_or(0) <= *at)
     }
 
     pub fn load() -> Settings {
@@ -152,7 +162,9 @@ pub struct Usage {
 }
 
 fn walk(dir: &Path, f: &mut dyn FnMut(&Path, &std::fs::Metadata)) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };
@@ -180,7 +192,9 @@ pub fn prune(max_age_days: u32) -> Usage {
     if max_age_days == 0 {
         return removed;
     }
-    let Some(cutoff) = SystemTime::now().checked_sub(Duration::from_secs(max_age_days as u64 * 86_400)) else {
+    let Some(cutoff) =
+        SystemTime::now().checked_sub(Duration::from_secs(max_age_days as u64 * 86_400))
+    else {
         return removed;
     };
     walk(&cache_root(), &mut |path, m| {

@@ -121,7 +121,11 @@ fn mask(icon: Icon, px: u32) -> Option<ColorImage> {
     let tree = resvg::usvg::Tree::from_data(icon.svg(), &resvg::usvg::Options::default()).ok()?;
     let scale = px as f32 / tree.size().width().max(tree.size().height());
     let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px)?;
-    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
     let pixels = pixmap
         .pixels()
         .iter()
@@ -140,25 +144,34 @@ fn cache() -> &'static Cache {
 /// Draws `icon` filling `rect`, in `colour`. Rendered at twice the size (and the screen's
 /// scale) so it stays sharp.
 pub fn paint(ui: &egui::Ui, rect: egui::Rect, icon: Icon, colour: Color32) {
-    let px = ((rect.width().max(rect.height()) * ui.ctx().pixels_per_point() * 2.0).round() as u32).clamp(16, 256);
+    let px = ((rect.width().max(rect.height()) * ui.ctx().pixels_per_point() * 2.0).round() as u32)
+        .clamp(16, 256);
     let tex = {
         let Ok(mut map) = cache().lock() else { return };
         map.entry((icon, px))
             .or_insert_with(|| {
                 let img = mask(icon, px)?;
-                Some(ui.ctx().load_texture(format!("icon-{icon:?}-{px}"), img, crate::theme::SMOOTH))
+                Some(ui.ctx().load_texture(
+                    format!("icon-{icon:?}-{px}"),
+                    img,
+                    crate::theme::SMOOTH,
+                ))
             })
             .clone()
     };
     if let Some(tex) = tex {
-        egui::Image::new((tex.id(), rect.size())).tint(colour).paint_at(ui, rect);
+        egui::Image::new((tex.id(), rect.size()))
+            .tint(colour)
+            .paint_at(ui, rect);
     }
 }
 
 /// An icon as a widget of `size`, for layouts.
 /// An icon that can be clicked.
 pub fn button(ui: &mut egui::Ui, icon: Icon, size: f32, colour: Color32) -> egui::Response {
-    show(ui, icon, size, colour).interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand)
+    show(ui, icon, size, colour)
+        .interact(egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn show(ui: &mut egui::Ui, icon: Icon, size: f32, colour: Color32) -> egui::Response {
@@ -174,9 +187,46 @@ mod tests {
     #[test]
     fn every_icon_renders() {
         for icon in [
-            Icon::Alert, Icon::AlertFilled, Icon::Chat, Icon::ChatFilled, Icon::Calendar, Icon::Search,
-            Icon::Settings, Icon::Compose, Icon::Attach, Icon::Send, Icon::SendFilled, Icon::Dismiss,
-            Icon::Reply, Icon::Mention, Icon::Comment, Icon::Hand, Icon::Emoji, Icon::Pin, Icon::PinOff, Icon::People, Icon::Grid, Icon::Speaker, Icon::Blur, Icon::ShareScreen, Icon::FullScreen, Icon::FullScreenExit, Icon::Extend, Icon::ExtendExit, Icon::ChevronLeft, Icon::ChevronRight, Icon::Clock, Icon::Location, Icon::Repeat, Icon::CheckCircle, Icon::QuestionCircle, Icon::DismissCircle, Icon::Person, Icon::Description, Icon::Edit, Icon::Delete,
+            Icon::Alert,
+            Icon::AlertFilled,
+            Icon::Chat,
+            Icon::ChatFilled,
+            Icon::Calendar,
+            Icon::Search,
+            Icon::Settings,
+            Icon::Compose,
+            Icon::Attach,
+            Icon::Send,
+            Icon::SendFilled,
+            Icon::Dismiss,
+            Icon::Reply,
+            Icon::Mention,
+            Icon::Comment,
+            Icon::Hand,
+            Icon::Emoji,
+            Icon::Pin,
+            Icon::PinOff,
+            Icon::People,
+            Icon::Grid,
+            Icon::Speaker,
+            Icon::Blur,
+            Icon::ShareScreen,
+            Icon::FullScreen,
+            Icon::FullScreenExit,
+            Icon::Extend,
+            Icon::ExtendExit,
+            Icon::ChevronLeft,
+            Icon::ChevronRight,
+            Icon::Clock,
+            Icon::Location,
+            Icon::Repeat,
+            Icon::CheckCircle,
+            Icon::QuestionCircle,
+            Icon::DismissCircle,
+            Icon::Person,
+            Icon::Description,
+            Icon::Edit,
+            Icon::Delete,
         ] {
             let m = mask(icon, 48).unwrap_or_else(|| panic!("{icon:?} didn't render"));
             assert!(m.pixels.iter().any(|p| p.a() > 0), "{icon:?} is empty");

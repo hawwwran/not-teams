@@ -62,7 +62,10 @@ const BLUETOOTH: &str = "bt:";
 
 /// PipeWire's objects (`pw-dump`), or `None` without PipeWire.
 fn pw_dump() -> Option<Vec<serde_json::Value>> {
-    let out = std::process::Command::new("pw-dump").stderr(std::process::Stdio::null()).output().ok()?;
+    let out = std::process::Command::new("pw-dump")
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
     out.status.success().then_some(())?;
     serde_json::from_slice(&out.stdout).ok()
 }
@@ -88,16 +91,26 @@ fn audio_devices(input: bool) -> Vec<Device> {
                     .or_else(|| p["node.description"].as_str())
                     .or_else(|| p["node.nick"].as_str())
                     .unwrap_or(node);
-                Some(Device { id: format!("{PIPEWIRE}{node}"), name: name.to_string() })
+                Some(Device {
+                    id: format!("{PIPEWIRE}{node}"),
+                    name: name.to_string(),
+                })
             })
             .collect();
         for dev in objects.iter().filter(|o| is_bluetooth(o)) {
             let p = props(dev);
-            let (Some(card), Some(name)) = (p["device.name"].as_str(), p["device.description"].as_str()) else { continue };
+            let (Some(card), Some(name)) =
+                (p["device.name"].as_str(), p["device.description"].as_str())
+            else {
+                continue;
+            };
             if input && headset_profile(dev).is_none() {
                 continue;
             }
-            list.push(Device { id: format!("{BLUETOOTH}{card}"), name: name.to_string() });
+            list.push(Device {
+                id: format!("{BLUETOOTH}{card}"),
+                name: name.to_string(),
+            });
         }
         return list;
     }
@@ -113,16 +126,28 @@ fn headset_profile(dev: &serde_json::Value) -> Option<u64> {
     let profiles = dev["info"]["params"]["EnumProfile"].as_array()?;
     let name = |p: &&serde_json::Value| p["name"].as_str().unwrap_or("").to_string();
     let available = |p: &&serde_json::Value| p["available"].as_str() != Some("no");
-    ["headset-head-unit-msbc", "headset-head-unit", "headset-head-unit-cvsd"]
-        .iter()
-        .find_map(|want| profiles.iter().filter(available).find(|p| name(p) == *want))
-        .or_else(|| profiles.iter().filter(available).find(|p| name(p).starts_with("headset-head-unit")))
-        .and_then(|p| p["index"].as_u64())
+    [
+        "headset-head-unit-msbc",
+        "headset-head-unit",
+        "headset-head-unit-cvsd",
+    ]
+    .iter()
+    .find_map(|want| profiles.iter().filter(available).find(|p| name(p) == *want))
+    .or_else(|| {
+        profiles
+            .iter()
+            .filter(available)
+            .find(|p| name(p).starts_with("headset-head-unit"))
+    })
+    .and_then(|p| p["index"].as_u64())
 }
 
 fn current_profile(dev: &serde_json::Value) -> Option<(u64, String)> {
     let p = dev["info"]["params"]["Profile"].as_array()?.first()?;
-    Some((p["index"].as_u64()?, p["name"].as_str().unwrap_or("").to_string()))
+    Some((
+        p["index"].as_u64()?,
+        p["name"].as_str().unwrap_or("").to_string(),
+    ))
 }
 
 /// A PipeWire tool that changes something. Inside a Flatpak, WirePlumber lets a client only
@@ -148,7 +173,15 @@ fn set_profile(device: u64, index: u64) -> bool {
     };
     let (device, index) = (device.to_string(), index.to_string());
     run("wpctl", &["set-profile", &device, &index])
-        || run("pw-cli", &["set-param", &device, "Profile", &format!("{{ index: {index}, save: false }}")])
+        || run(
+            "pw-cli",
+            &[
+                "set-param",
+                &device,
+                "Profile",
+                &format!("{{ index: {index}, save: false }}"),
+            ],
+        )
 }
 
 /// Puts a Bluetooth headset back in the profile it had before the call.
@@ -174,17 +207,26 @@ pub fn prepare(choice: &DeviceChoice) -> (DeviceChoice, Option<ProfileGuard>) {
     if !choice.microphone.starts_with(BLUETOOTH) && !choice.speaker.starts_with(BLUETOOTH) {
         return (resolved, None);
     }
-    let Some(objects) = pw_dump() else { return (resolved, None) };
+    let Some(objects) = pw_dump() else {
+        return (resolved, None);
+    };
     let device_of = |id: &str| {
         let card = id.strip_prefix(BLUETOOTH)?;
-        objects.iter().filter(|o| is_bluetooth(o)).find(|o| props(o)["device.name"] == card).cloned()
+        objects
+            .iter()
+            .filter(|o| is_bluetooth(o))
+            .find(|o| props(o)["device.name"] == card)
+            .cloned()
     };
     let mut guard = None;
     if let Some(dev) = device_of(&choice.microphone) {
         let id = dev["id"].as_u64().unwrap_or_default();
         if let (Some((now, name)), Some(headset)) = (current_profile(&dev), headset_profile(&dev)) {
             if !name.starts_with("headset-head-unit") && set_profile(id, headset) {
-                guard = Some(ProfileGuard { device: id, restore: now });
+                guard = Some(ProfileGuard {
+                    device: id,
+                    restore: now,
+                });
             }
         }
     }
@@ -193,7 +235,10 @@ pub fn prepare(choice: &DeviceChoice) -> (DeviceChoice, Option<ProfileGuard>) {
         let card = choice.strip_prefix(BLUETOOTH)?;
         for _ in 0..20 {
             let objects = pw_dump()?;
-            let dev = objects.iter().filter(|o| is_bluetooth(o)).find(|o| props(o)["device.name"] == card)?;
+            let dev = objects
+                .iter()
+                .filter(|o| is_bluetooth(o))
+                .find(|o| props(o)["device.name"] == card)?;
             let dev_id = dev["id"].as_u64()?;
             let node = objects
                 .iter()
@@ -208,7 +253,9 @@ pub fn prepare(choice: &DeviceChoice) -> (DeviceChoice, Option<ProfileGuard>) {
         None
     };
     if choice.microphone.starts_with(BLUETOOTH) {
-        resolved.microphone = node_for(&choice.microphone, "Audio/Source").map(|n| format!("{PIPEWIRE}{n}")).unwrap_or_default();
+        resolved.microphone = node_for(&choice.microphone, "Audio/Source")
+            .map(|n| format!("{PIPEWIRE}{n}"))
+            .unwrap_or_default();
     }
     // With the headset in its call profile, its sound comes from the headset's own sink too.
     let speaker = if choice.speaker.starts_with(BLUETOOTH) {
@@ -219,7 +266,9 @@ pub fn prepare(choice: &DeviceChoice) -> (DeviceChoice, Option<ProfileGuard>) {
         String::new()
     };
     if !speaker.is_empty() {
-        resolved.speaker = node_for(&speaker, "Audio/Sink").map(|n| format!("{PIPEWIRE}{n}")).unwrap_or_default();
+        resolved.speaker = node_for(&speaker, "Audio/Sink")
+            .map(|n| format!("{PIPEWIRE}{n}"))
+            .unwrap_or_default();
     }
     (resolved, guard)
 }
@@ -233,7 +282,13 @@ pub fn route_streams(choice: &DeviceChoice) -> usize {
     let ours: std::collections::HashSet<u64> = objects
         .iter()
         .filter(|o| o["type"].as_str().is_some_and(|t| t.ends_with(":Client")))
-        .filter(|o| props(o)["application.process.id"].as_str() == Some(&pid) || props(o)["application.process.id"].as_u64().map(|p| p.to_string()) == Some(pid.clone()))
+        .filter(|o| {
+            props(o)["application.process.id"].as_str() == Some(&pid)
+                || props(o)["application.process.id"]
+                    .as_u64()
+                    .map(|p| p.to_string())
+                    == Some(pid.clone())
+        })
         .filter_map(|o| o["id"].as_u64())
         .collect();
     let mut routed = 0;
@@ -252,7 +307,12 @@ pub fn route_streams(choice: &DeviceChoice) -> usize {
             Some(node) => cmd.args([id.to_string().as_str(), "target.object", node]),
             None => cmd.args(["-d", id.to_string().as_str(), "target.object"]),
         };
-        if cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success()) {
+        if cmd
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+        {
             routed += 1;
         }
     }
@@ -266,12 +326,20 @@ pub fn routed(id: &str) -> bool {
 
 fn alsa_devices(input: bool) -> Vec<Device> {
     let host = cpal::default_host();
-    let devices = if input { host.input_devices() } else { host.output_devices() };
+    let devices = if input {
+        host.input_devices()
+    } else {
+        host.output_devices()
+    };
     let mut out: Vec<Device> = devices
         .map(|d| {
             d.filter_map(|dev| {
                 let id = dev.id().ok()?.to_string();
-                let name = dev.description().ok().map(|d| d.name().to_string()).unwrap_or_else(|| id.clone());
+                let name = dev
+                    .description()
+                    .ok()
+                    .map(|d| d.name().to_string())
+                    .unwrap_or_else(|| id.clone());
                 Some(Device { id, name })
             })
             .collect()
@@ -295,8 +363,16 @@ fn cameras() -> Vec<Device> {
             if dev.enum_formats().map(|f| f.is_empty()).unwrap_or(true) {
                 return None;
             }
-            let name = dev.query_caps().map(|c| c.card).ok().or_else(|| node.name()).unwrap_or_default();
-            Some(Device { id: node.path().display().to_string(), name })
+            let name = dev
+                .query_caps()
+                .map(|c| c.card)
+                .ok()
+                .or_else(|| node.name())
+                .unwrap_or_default();
+            Some(Device {
+                id: node.path().display().to_string(),
+                name,
+            })
         })
         .collect()
 }
@@ -355,16 +431,29 @@ impl Catalog {
 /// Three pickers (microphone, speaker, camera); true when the choice changed. Each is a
 /// short list of choices rather than a dropdown: a dropdown's list opens as its own popup,
 /// and inside the call bar's popup that counts as a click outside and closes everything.
-pub fn pickers(ui: &mut eframe::egui::Ui, choice: &mut DeviceChoice, catalog: &mut Catalog) -> bool {
+pub fn pickers(
+    ui: &mut eframe::egui::Ui,
+    choice: &mut DeviceChoice,
+    catalog: &mut Catalog,
+) -> bool {
     pick_all(ui, choice, catalog, false)
 }
 
 /// The same choices as dropdowns in a grid, for Settings, where the lists would be long.
-pub fn dropdowns(ui: &mut eframe::egui::Ui, choice: &mut DeviceChoice, catalog: &mut Catalog) -> bool {
+pub fn dropdowns(
+    ui: &mut eframe::egui::Ui,
+    choice: &mut DeviceChoice,
+    catalog: &mut Catalog,
+) -> bool {
     pick_all(ui, choice, catalog, true)
 }
 
-fn pick_all(ui: &mut eframe::egui::Ui, choice: &mut DeviceChoice, catalog: &mut Catalog, dropdowns: bool) -> bool {
+fn pick_all(
+    ui: &mut eframe::egui::Ui,
+    choice: &mut DeviceChoice,
+    catalog: &mut Catalog,
+    dropdowns: bool,
+) -> bool {
     catalog.poll();
     if catalog.lists.is_none() {
         catalog.refresh(ui.ctx());
@@ -381,13 +470,16 @@ fn pick_all(ui: &mut eframe::egui::Ui, choice: &mut DeviceChoice, catalog: &mut 
         ("Camera", &mut choice.camera, &lists.cameras),
     ];
     if dropdowns {
-        eframe::egui::Grid::new("device-dropdowns").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
-            for (label, value, devices) in rows {
-                ui.label(eframe::egui::RichText::new(label).color(crate::theme::fg_1()));
-                changed |= dropdown(ui, label, value, devices);
-                ui.end_row();
-            }
-        });
+        eframe::egui::Grid::new("device-dropdowns")
+            .num_columns(2)
+            .spacing([16.0, 10.0])
+            .show(ui, |ui| {
+                for (label, value, devices) in rows {
+                    ui.label(eframe::egui::RichText::new(label).color(crate::theme::fg_1()));
+                    changed |= dropdown(ui, label, value, devices);
+                    ui.end_row();
+                }
+            });
     } else {
         for (i, (label, value, devices)) in rows.into_iter().enumerate() {
             if i > 0 {
@@ -411,17 +503,28 @@ fn picker(ui: &mut eframe::egui::Ui, label: &str, value: &mut String, devices: &
         ui.radio_value(value, d.id.clone(), &d.name);
     }
     if !value.is_empty() && !devices.iter().any(|d| d.id == *value) {
-        let _ = ui.radio(true, RichText::new(NOT_CONNECTED).color(crate::theme::fg_3()));
+        let _ = ui.radio(
+            true,
+            RichText::new(NOT_CONNECTED).color(crate::theme::fg_3()),
+        );
     }
     *value != before
 }
 
-fn dropdown(ui: &mut eframe::egui::Ui, label: &str, value: &mut String, devices: &[Device]) -> bool {
+fn dropdown(
+    ui: &mut eframe::egui::Ui,
+    label: &str,
+    value: &mut String,
+    devices: &[Device],
+) -> bool {
     let before = value.clone();
     let shown = if value.is_empty() {
         "System default".to_string()
     } else {
-        devices.iter().find(|d| d.id == *value).map_or_else(|| NOT_CONNECTED.to_string(), |d| d.name.clone())
+        devices
+            .iter()
+            .find(|d| d.id == *value)
+            .map_or_else(|| NOT_CONNECTED.to_string(), |d| d.name.clone())
     };
     eframe::egui::ComboBox::from_id_salt(("device", label))
         .selected_text(shown)
@@ -442,10 +545,16 @@ mod tests {
 
     #[test]
     fn old_bluetooth_node_choices_become_devices() {
-        let mut c = DeviceChoice { speaker: "pw:bluez_output.00_BB_43_60_BC_7F.1".into(), ..Default::default() };
+        let mut c = DeviceChoice {
+            speaker: "pw:bluez_output.00_BB_43_60_BC_7F.1".into(),
+            ..Default::default()
+        };
         c.normalize();
         assert_eq!(c.speaker, "bt:bluez_card.00_BB_43_60_BC_7F");
-        let mut keep = DeviceChoice { speaker: "pw:alsa_output.x".into(), ..Default::default() };
+        let mut keep = DeviceChoice {
+            speaker: "pw:alsa_output.x".into(),
+            ..Default::default()
+        };
         keep.normalize();
         assert_eq!(keep.speaker, "pw:alsa_output.x");
     }

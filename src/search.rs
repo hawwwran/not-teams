@@ -29,31 +29,66 @@ pub struct SearchPage {
 
 pub fn parse(v: &Value) -> SearchPage {
     let set = &v["EntitySets"][0]["ResultSets"][0];
-    let hits = set["Results"].as_array().into_iter().flatten().filter_map(hit_from).collect();
-    SearchPage { hits, total: set["Total"].as_u64().unwrap_or(0), more: set["MoreResultsAvailable"].as_bool() == Some(true) }
+    let hits = set["Results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(hit_from)
+        .collect();
+    SearchPage {
+        hits,
+        total: set["Total"].as_u64().unwrap_or(0),
+        more: set["MoreResultsAvailable"].as_bool() == Some(true),
+    }
 }
 
 fn hit_from(r: &Value) -> Option<SearchHit> {
     let s = &r["Source"];
     let ext = &s["Extensions"];
     // A reply in a chat or channel is "{thread};messageid={post}"; NotTeams opens the thread.
-    let conversation = s["ClientConversationId"].as_str().or_else(|| s["ClientThreadId"].as_str())?;
-    let chat_id = conversation.split(';').next().unwrap_or(conversation).to_string();
-    let message_id = s["InternetMessageId"].as_str().unwrap_or_default().to_string();
+    let conversation = s["ClientConversationId"]
+        .as_str()
+        .or_else(|| s["ClientThreadId"].as_str())?;
+    let chat_id = conversation
+        .split(';')
+        .next()
+        .unwrap_or(conversation)
+        .to_string();
+    let message_id = s["InternetMessageId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     if chat_id.is_empty() {
         return None;
     }
     let from = &s["From"]["EmailAddress"];
-    let text = r["HitHighlightedSummary"].as_str().filter(|t| !t.is_empty()).or_else(|| s["Preview"].as_str()).unwrap_or_default();
-    let time = s["DateTimeSent"].as_str().or_else(|| s["DateTimeReceived"].as_str()).and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&Local));
+    let text = r["HitHighlightedSummary"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .or_else(|| s["Preview"].as_str())
+        .unwrap_or_default();
+    let time = s["DateTimeSent"]
+        .as_str()
+        .or_else(|| s["DateTimeReceived"].as_str())
+        .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.with_timezone(&Local));
     Some(SearchHit {
         chat_id,
         message_id,
         sender: from["Name"].as_str().unwrap_or("Someone").to_string(),
-        sender_mri: ext["SkypeSpaces_ConversationPost_Extension_FromSkypeInternalId"].as_str().unwrap_or_default().to_string(),
+        sender_mri: ext["SkypeSpaces_ConversationPost_Extension_FromSkypeInternalId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
         time,
-        snippet: crate::html::to_plain_text(text).split_whitespace().collect::<Vec<_>>().join(" "),
-        thread_type: ext["SkypeSpaces_ConversationPost_Extension_ThreadType"].as_str().unwrap_or_default().to_string(),
+        snippet: crate::html::to_plain_text(text)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+        thread_type: ext["SkypeSpaces_ConversationPost_Extension_ThreadType"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
     })
 }
 
@@ -67,7 +102,11 @@ pub fn matches(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
         return Vec::new();
     }
     let mut found: Vec<std::ops::Range<usize>> = Vec::new();
-    for word in query.split_whitespace().map(|w| w.trim_matches('"').to_lowercase()).filter(|w| w.len() > 1) {
+    for word in query
+        .split_whitespace()
+        .map(|w| w.trim_matches('"').to_lowercase())
+        .filter(|w| w.len() > 1)
+    {
         let mut at = 0;
         while let Some(i) = lower[at..].find(&word) {
             let start = at + i;
@@ -99,12 +138,42 @@ pub fn sample(query: &str) -> SearchPage {
         thread_type: kind.into(),
     };
     let hits = vec![
-        hit("a", "Alex Sample", 1, format!("Can we move the {query} to Thursday? Wednesday is packed for me."), "chat"),
-        hit("b", "Robin Example", 5, format!("Notes from the {query}: we agreed on the new layout and the release date."), "meeting"),
-        hit("c", "Sam Placeholder", 30, format!("Sending the {query} invite for next week, let me know if the time works for everyone in the team."), "topic"),
-        hit("d", "Alex Sample", 80, format!("Thanks, the {query} went well."), "chat"),
+        hit(
+            "a",
+            "Alex Sample",
+            1,
+            format!("Can we move the {query} to Thursday? Wednesday is packed for me."),
+            "chat",
+        ),
+        hit(
+            "b",
+            "Robin Example",
+            5,
+            format!("Notes from the {query}: we agreed on the new layout and the release date."),
+            "meeting",
+        ),
+        hit(
+            "c",
+            "Sam Placeholder",
+            30,
+            format!(
+                "Sending the {query} invite for next week, let me know if the time works for everyone in the team."
+            ),
+            "topic",
+        ),
+        hit(
+            "d",
+            "Alex Sample",
+            80,
+            format!("Thanks, the {query} went well."),
+            "chat",
+        ),
     ];
-    SearchPage { total: 4, more: false, hits }
+    SearchPage {
+        total: 4,
+        more: false,
+        hits,
+    }
 }
 
 #[cfg(test)]
@@ -135,7 +204,13 @@ mod tests {
 
     #[test]
     fn marks_every_word_of_the_query() {
-        assert_eq!(matches("Meeting moved; the meeting room", "meeting room"), vec![0..7, 19..26, 27..31]);
-        assert!(matches("nothing", "x").is_empty(), "one-letter words aren't marked");
+        assert_eq!(
+            matches("Meeting moved; the meeting room", "meeting room"),
+            vec![0..7, 19..26, 27..31]
+        );
+        assert!(
+            matches("nothing", "x").is_empty(),
+            "one-letter words aren't marked"
+        );
     }
 }

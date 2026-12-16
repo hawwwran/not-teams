@@ -18,21 +18,26 @@ use std::time::{Duration, Instant};
 use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
 use rtc::rtp_transceiver::rtp_sender::{
-    RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters, RtpCodecKind,
+    RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters,
+    RtpCodecKind,
 };
 use serde_json::{Value, json};
 use webrtc::media_stream::Track;
 use webrtc::media_stream::track_local::TrackLocal;
 use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
 use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
-use webrtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit, RtpSender, RtpTransceiver};
 use webrtc::peer_connection::{
-    MediaEngine, PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
-    RTCIceGatheringState, RTCIceServer, RTCPeerConnectionState, RTCSessionDescription, Registry,
-    register_default_interceptors,
+    MediaEngine, PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler,
+    RTCConfigurationBuilder, RTCIceGatheringState, RTCIceServer, RTCPeerConnectionState,
+    RTCSessionDescription, Registry, register_default_interceptors,
+};
+use webrtc::rtp_transceiver::{
+    RTCRtpTransceiverDirection, RTCRtpTransceiverInit, RtpSender, RtpTransceiver,
 };
 
-use rtc::peer_connection::configuration::media_engine::{MIME_TYPE_H264, MIME_TYPE_OPUS, MIME_TYPE_PCMU};
+use rtc::peer_connection::configuration::media_engine::{
+    MIME_TYPE_H264, MIME_TYPE_OPUS, MIME_TYPE_PCMU,
+};
 
 use crate::audio;
 use crate::trouter;
@@ -168,7 +173,10 @@ impl CameraFeed {
         let camera = crate::camera::open(raw.clone(), path)?;
         let stop = Arc::new(AtomicBool::new(false));
         crate::blur::run(raw, video.local.clone(), video.blur.clone(), stop.clone());
-        Ok(CameraFeed { _camera: camera, stop })
+        Ok(CameraFeed {
+            _camera: camera,
+            stop,
+        })
     }
 }
 
@@ -181,7 +189,12 @@ impl Drop for CameraFeed {
 impl VideoFeeds {
     /// The latest picture of a video source, if a slot is showing it.
     pub fn picture_of(&self, source: u64) -> Option<Arc<crate::camera::Frame>> {
-        let slot = self.shown.lock().ok()?.iter().position(|s| *s == Some(source))?;
+        let slot = self
+            .shown
+            .lock()
+            .ok()?
+            .iter()
+            .position(|s| *s == Some(source))?;
         self.remotes[slot].lock().ok()?.clone()
     }
 }
@@ -304,7 +317,12 @@ pub fn start_call(setup: CallSetup, report: impl Fn(CallState) + Send + 'static)
             report(CallState::Ended(reason));
         })
         .expect("call thread");
-    CallHandle { commands: tx, levels, video, running }
+    CallHandle {
+        commands: tx,
+        levels,
+        video,
+        running,
+    }
 }
 
 /// A direct call that no device of the person answered within `DIRECT_ANSWER_WAIT`: each
@@ -336,21 +354,32 @@ fn run(
     // socket, since Trouter keeps one connection per endpoint id.
     let push = trouter::connect(&setup.trouter, &crate::api::new_uuid())?;
 
-
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let mut live = Live { rt, pc: None, leave_url: None, leg_url: None, answered: false };
-    let outcome = call(setup, commands, levels, &video, report, relay, &push, &mut live);
+    let mut live = Live {
+        rt,
+        pc: None,
+        leave_url: None,
+        leg_url: None,
+        answered: false,
+    };
+    let outcome = call(
+        setup, commands, levels, &video, report, relay, &push, &mut live,
+    );
     if let Ok(mut f) = video.local.lock() {
         *f = None;
     }
     // Each step is bounded and timed: until they're done the call shows as ending and a new
     // one can't start (a hang-up once took over ten seconds, 2026-12-01).
     let step = |name: &str, started: Instant, result: Result<(), String>| {
-        call_log(&format!("hanging up: {name} took {} ms{}", started.elapsed().as_millis(), result.err().map(|e| format!(" ({e})")).unwrap_or_default()));
+        call_log(&format!(
+            "hanging up: {name} took {} ms{}",
+            started.elapsed().as_millis(),
+            result.err().map(|e| format!(" ({e})")).unwrap_or_default()
+        ));
     };
     if let Some(url) = live.leg_url.take() {
         let t = Instant::now();
@@ -358,14 +387,26 @@ fn run(
     }
     if let Some(url) = live.leave_url.take() {
         let t = Instant::now();
-        step("leaving the conversation", t, leave(setup, &url, !live.answered));
+        step(
+            "leaving the conversation",
+            t,
+            leave(setup, &url, !live.answered),
+        );
     }
     if let Some(pc) = live.pc.take() {
         let t = Instant::now();
         // The timeout is made inside the runtime: made outside, it panics ("no reactor
         // running"), which ended the call thread before it said the call was over.
-        let closed = live.rt.block_on(async { tokio::time::timeout(HANG_UP_STEP, pc.close()).await });
-        step("closing the connection", t, closed.map_err(|_| "gave up".to_string()).and_then(|r| r.map_err(|e| e.to_string())));
+        let closed = live
+            .rt
+            .block_on(async { tokio::time::timeout(HANG_UP_STEP, pc.close()).await });
+        step(
+            "closing the connection",
+            t,
+            closed
+                .map_err(|_| "gave up".to_string())
+                .and_then(|r| r.map_err(|e| e.to_string())),
+        );
     }
     let t = Instant::now();
     live.rt.shutdown_timeout(Duration::from_secs(1));
@@ -396,7 +437,9 @@ fn call(
     let codec = match &setup.incoming {
         None => Codec::Opus,
         Some(notice) => match notice["callNotification"]["mediaContent"]["blob"].as_str() {
-            Some(offer) if direct_offer_in(notice) && !crate::sdp_ngc::offers_pcmu(offer) => Codec::Opus,
+            Some(offer) if direct_offer_in(notice) && !crate::sdp_ngc::offers_pcmu(offer) => {
+                Codec::Opus
+            }
             _ => Codec::Pcmu,
         },
     };
@@ -418,10 +461,26 @@ fn call(
     };
     // Which receive slot each SSRC the media processor sends video on belongs to.
     let slot_of: SlotOf = Default::default();
-    let mut media = live.rt.block_on(build_media(relay, state_tx, playback.clone(), codec, with_video.then(|| video.remotes.clone()), slot_of.clone(), video.screen_remote.clone(), video.talking.clone(), with_data, share_section, one_to_one))?;
+    let mut media = live.rt.block_on(build_media(
+        relay,
+        state_tx,
+        playback.clone(),
+        codec,
+        with_video.then(|| video.remotes.clone()),
+        slot_of.clone(),
+        video.screen_remote.clone(),
+        video.talking.clone(),
+        with_data,
+        share_section,
+        one_to_one,
+    ))?;
     let send_limits: crate::video::SendLimits = Default::default();
     // The data channel speaks to Teams' media processor; in a direct call nothing answers it.
-    let data_link = media.data.clone().filter(|_| with_data).map(|dc| crate::datalink::start(&live.rt, dc, send_limits.clone()));
+    let data_link = media
+        .data
+        .clone()
+        .filter(|_| with_data)
+        .map(|dc| crate::datalink::start(&live.rt, dc, send_limits.clone()));
     let pc = media.pc.clone();
     live.pc = Some(pc.clone());
 
@@ -429,11 +488,24 @@ fn call(
     // client makes them. Trouter delivers whatever arrives there to `push.incoming`.
     let agent = crate::api::new_uuid();
     let link = |kind: &str, name: &str| {
-        format!("{}callAgent/{agent}/{:08x}/{kind}/{name}/", push.surl, rand::random::<u32>())
+        format!(
+            "{}callAgent/{agent}/{:08x}/{kind}/{name}/",
+            push.surl,
+            rand::random::<u32>()
+        )
     };
     let mut offer_ngc = String::new();
     let signal = match &setup.incoming {
-        Some(notice) => accept_incoming(setup, notice, &mut media, &live.rt, &link, push, commands, &mut controls)?,
+        Some(notice) => accept_incoming(
+            setup,
+            notice,
+            &mut media,
+            &live.rt,
+            &link,
+            push,
+            commands,
+            &mut controls,
+        )?,
         None => {
             let offer = live.rt.block_on(media.local_sdp(None))?;
             offer_ngc = crate::sdp_ngc::to_ngc(&offer);
@@ -441,30 +513,70 @@ fn call(
                 // Asks the person's Teams to be the DTLS client, which makes us the server (see
                 // `one_to_one`). The stack's own `actpass` allows either. And says what video we
                 // take, as the web client does.
-                offer_ngc = crate::sdp_ngc::as_receiver(&offer_ngc.replace("a=setup:actpass", "a=setup:passive"));
+                offer_ngc = crate::sdp_ngc::as_receiver(
+                    &offer_ngc.replace("a=setup:actpass", "a=setup:passive"),
+                );
             }
             keep_call_sdp("our-call-offer.ngc.sdp", &offer_ngc);
             call_log(&format!("offer: {}", candidates(&offer_ngc)));
-            place_call(setup, &offer_ngc, &link, push, commands, &mut controls, report, &mut live.leave_url)?
+            place_call(
+                setup,
+                &offer_ngc,
+                &link,
+                push,
+                commands,
+                &mut controls,
+                report,
+                &mut live.leave_url,
+            )?
         }
     };
-    let (answer, add_url, chain_id, video_control, initial_roster, conv_links, renegotiation) = match signal {
-        Signal::Answered { blob, add_url, leave_url, leg_url, video_control, chain_id, roster, conv_links, renegotiation } => {
-            // Ringing a person through the conversation, the media processor answers at once;
-            // the call is answered when they join.
-            live.answered = !setup.rings_person() || setup.direct();
-            live.leave_url = leave_url;
-            live.leg_url = leg_url;
-            (blob, add_url, chain_id, video_control, roster, conv_links.unwrap_or_default(), renegotiation)
-        }
-        Signal::Over(reason) => return Ok(reason),
-    };
+    let (answer, add_url, chain_id, video_control, initial_roster, conv_links, renegotiation) =
+        match signal {
+            Signal::Answered {
+                blob,
+                add_url,
+                leave_url,
+                leg_url,
+                video_control,
+                chain_id,
+                roster,
+                conv_links,
+                renegotiation,
+            } => {
+                // Ringing a person through the conversation, the media processor answers at once;
+                // the call is answered when they join.
+                live.answered = !setup.rings_person() || setup.direct();
+                live.leave_url = leave_url;
+                live.leg_url = leg_url;
+                (
+                    blob,
+                    add_url,
+                    chain_id,
+                    video_control,
+                    roster,
+                    conv_links.unwrap_or_default(),
+                    renegotiation,
+                )
+            }
+            Signal::Over(reason) => return Ok(reason),
+        };
     // Where others' video can arrive: our video section's stream id in the answer.
-    let slots: Vec<crate::sdp_ngc::Slot> =
-        if media.video.is_some() { answer.as_deref().map(crate::sdp_ngc::receive_slots).unwrap_or_default() } else { Vec::new() };
+    let slots: Vec<crate::sdp_ngc::Slot> = if media.video.is_some() {
+        answer
+            .as_deref()
+            .map(crate::sdp_ngc::receive_slots)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let slots: Vec<crate::sdp_ngc::Slot> = slots.into_iter().take(SLOTS).collect();
     let camera_stream_id = answer.as_deref().and_then(crate::sdp_ngc::video_stream_id);
-    let share_slot = if media.share.is_some() { answer.as_deref().and_then(crate::sdp_ngc::share_slot) } else { None };
+    let share_slot = if media.share.is_some() {
+        answer.as_deref().and_then(crate::sdp_ngc::share_slot)
+    } else {
+        None
+    };
     if let Ok(mut map) = slot_of.lock() {
         for (i, slot) in slots.iter().enumerate() {
             if let Some(ssrc) = slot.ssrc {
@@ -478,7 +590,10 @@ fn call(
     call_log(&format!(
         "call with {} answered: video slots {:?}, video control {}",
         setup.callee_name,
-        slots.iter().map(|s| (s.mid.as_str(), s.stream)).collect::<Vec<_>>(),
+        slots
+            .iter()
+            .map(|s| (s.mid.as_str(), s.stream))
+            .collect::<Vec<_>>(),
         if video_control.is_some() { "yes" } else { "no" }
     ));
     if let Some(a) = answer.as_deref() {
@@ -488,58 +603,115 @@ fn call(
             let _ = std::fs::write(path, a);
         }
     }
-    let mut remote_videos = RemoteVideos { slots: vec![SlotState::default(); slots.len()], ..Default::default() };
-    let mut roster = Roster::default();
-    let take_roster = |pushed: &trouter::Pushed, remote_videos: &mut RemoteVideos, roster: &mut Roster| {
-        remote_videos.update(pushed, &setup.endpoint_id);
-        if roster.apply(pushed, &setup.my_mri, (&setup.callee_mri, &setup.callee_name)) {
-            let list = roster.list();
-            call_log(&format!(
-                "roster: {} others: {}",
-                list.len(),
-                list.iter().map(|p| format!("{} (audio {:?}, video {:?})", p.name, p.audio, p.video)).collect::<Vec<_>>().join(", ")
-            ));
-            if let Ok(mut shown) = video.participants.lock() {
-                *shown = list;
-            }
-            let waiting: Vec<(String, String)> = roster.waiting.iter().map(|(m, n)| (m.clone(), n.clone())).collect();
-            if !waiting.is_empty() {
-                call_log(&format!("lobby: {} waiting", waiting.len()));
-            }
-            if let Ok(mut l) = video.lobby.lock() {
-                *l = waiting;
-            }
-        }
+    let mut remote_videos = RemoteVideos {
+        slots: vec![SlotState::default(); slots.len()],
+        ..Default::default()
     };
+    let mut roster = Roster::default();
+    let take_roster =
+        |pushed: &trouter::Pushed, remote_videos: &mut RemoteVideos, roster: &mut Roster| {
+            remote_videos.update(pushed, &setup.endpoint_id);
+            if roster.apply(
+                pushed,
+                &setup.my_mri,
+                (&setup.callee_mri, &setup.callee_name),
+            ) {
+                let list = roster.list();
+                call_log(&format!(
+                    "roster: {} others: {}",
+                    list.len(),
+                    list.iter()
+                        .map(|p| format!("{} (audio {:?}, video {:?})", p.name, p.audio, p.video))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                if let Ok(mut shown) = video.participants.lock() {
+                    *shown = list;
+                }
+                let waiting: Vec<(String, String)> = roster
+                    .waiting
+                    .iter()
+                    .map(|(m, n)| (m.clone(), n.clone()))
+                    .collect();
+                if !waiting.is_empty() {
+                    call_log(&format!("lobby: {} waiting", waiting.len()));
+                }
+                if let Ok(mut l) = video.lobby.lock() {
+                    *l = waiting;
+                }
+            }
+        };
     if let Some(body) = initial_roster {
-        take_roster(&trouter::Pushed { url: "/conversation/rosterUpdate/".into(), body }, &mut remote_videos, &mut roster);
+        take_roster(
+            &trouter::Pushed {
+                url: "/conversation/rosterUpdate/".into(),
+                body,
+            },
+            &mut remote_videos,
+            &mut roster,
+        );
     }
     if let Some(answer) = answer {
         let std_answer = crate::sdp_ngc::from_ngc(&answer);
         live.rt.block_on(async {
-            let desc = RTCSessionDescription::answer(std_answer).map_err(|e| format!("Call answer: {e}"))?;
-            pc.set_remote_description(desc).await.map_err(|e| format!("Call answer: {e}"))
+            let desc = RTCSessionDescription::answer(std_answer)
+                .map_err(|e| format!("Call answer: {e}"))?;
+            pc.set_remote_description(desc)
+                .await
+                .map_err(|e| format!("Call answer: {e}"))
         })?;
     }
 
     // Media: microphone → encoder → track; the remote track was hooked up by the handler.
-    let mut choice = controls.devices.take().unwrap_or_else(|| setup.devices.clone());
-    let mut devices = audio::open(mic_tx.clone(), playback.clone(), controls.muted.clone(), levels.clone(), &choice)?;
-    live.rt.spawn(send_microphone(media.track.clone(), mic_rx, codec));
+    let mut choice = controls
+        .devices
+        .take()
+        .unwrap_or_else(|| setup.devices.clone());
+    let mut devices = audio::open(
+        mic_tx.clone(),
+        playback.clone(),
+        controls.muted.clone(),
+        levels.clone(),
+        &choice,
+    )?;
+    live.rt
+        .spawn(send_microphone(media.track.clone(), mic_rx, codec));
     if let Some(track) = media.video.clone() {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         // In meetings the media processor says how large our camera may be (`vdclc`).
         let camera_stream = camera_stream_id.map(|id| (send_limits.clone(), id as u64));
-        crate::video::encode_loop(video.local.clone(), controls.camera_on.clone(), tx, camera_stream);
-        live.rt.spawn(send_video(track, Arc::new(std::sync::Mutex::new(media.video_sender.clone())), rx, crate::video::FPS));
+        crate::video::encode_loop(
+            video.local.clone(),
+            controls.camera_on.clone(),
+            tx,
+            camera_stream,
+        );
+        live.rt.spawn(send_video(
+            track,
+            Arc::new(std::sync::Mutex::new(media.video_sender.clone())),
+            rx,
+            crate::video::FPS,
+        ));
     }
     let sharing_on = Arc::new(AtomicBool::new(false));
     if let Some(track) = media.share.clone() {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         // The media processor says how large our shared screen may be, as for the camera.
-        let share_stream = share_slot.as_ref().map(|slot| (send_limits.clone(), slot.stream as u64));
-        crate::video::encode_screen_loop(video.screen_local.clone(), sharing_on.clone(), tx, share_stream);
-        live.rt.spawn(send_video(track, media.share_sender.clone(), rx, crate::screen::FPS));
+        let share_stream = share_slot
+            .as_ref()
+            .map(|slot| (send_limits.clone(), slot.stream as u64));
+        crate::video::encode_screen_loop(
+            video.screen_local.clone(),
+            sharing_on.clone(),
+            tx,
+            share_stream,
+        );
+        live.rt.spawn(send_video(
+            track,
+            media.share_sender.clone(),
+            rx,
+            crate::screen::FPS,
+        ));
     }
     let mut camera: Option<CameraFeed> = None;
     let mut share: Option<crate::screen::Share> = None;
@@ -582,31 +754,49 @@ fn call(
             match state {
                 RTCPeerConnectionState::Connected if !connected => {
                     connected = true;
-                    if setup.incoming.is_some() || setup.host_only || setup.direct() || setup.meeting.is_some() {
+                    if setup.incoming.is_some()
+                        || setup.host_only
+                        || setup.direct()
+                        || setup.meeting.is_some()
+                    {
                         joined = true;
                         report(CallState::Connected);
                     } else {
-                        let url = add_url.as_deref().ok_or("Teams gave no way to add the other side to the call.")?;
+                        let url = add_url
+                            .as_deref()
+                            .ok_or("Teams gave no way to add the other side to the call.")?;
                         add_participant(setup, url, &setup.callee_mri, &link, &chain_id)?;
                         ring_deadline = Some(Instant::now() + RING_FOR);
                     }
                 }
-                RTCPeerConnectionState::Failed => return Err("The call's connection failed.".into()),
-                RTCPeerConnectionState::Disconnected | RTCPeerConnectionState::Closed if connected => {
+                RTCPeerConnectionState::Failed => {
+                    return Err("The call's connection failed.".into());
+                }
+                RTCPeerConnectionState::Disconnected | RTCPeerConnectionState::Closed
+                    if connected =>
+                {
                     return Ok("Call ended.".into());
                 }
                 _ => {}
             }
         }
-        if !setup.direct() && !slots.is_empty() && (video_control.is_some() || data_link.is_some()) {
+        if !setup.direct() && !slots.is_empty() && (video_control.is_some() || data_link.is_some())
+        {
             let control = (video_control.as_ref(), data_link.as_ref());
             let pinned = video.pinned.lock().ok().and_then(|p| p.clone());
             if remote_videos.plan_due(&pinned) {
-                let people = video.participants.lock().map(|p| p.clone()).unwrap_or_default();
+                let people = video
+                    .participants
+                    .lock()
+                    .map(|p| p.clone())
+                    .unwrap_or_default();
                 let talking = video.talking.lock().map(|t| t.clone()).unwrap_or_default();
                 let hidden = video.hidden.lock().map(|h| h.clone()).unwrap_or_default();
                 let order = video_order(&people, &talking, pinned.as_deref(), &hidden);
-                let pinned_source = pinned.as_deref().and_then(|m| people.iter().find(|p| p.mri == m)).and_then(|p| p.video);
+                let pinned_source = pinned
+                    .as_deref()
+                    .and_then(|m| people.iter().find(|p| p.mri == m))
+                    .and_then(|p| p.video);
                 for (i, source) in remote_videos.plan(&order) {
                     // A different person's video in this slot: drop the old picture until theirs arrives.
                     if let Ok(mut f) = video.remotes[i].lock() {
@@ -616,7 +806,8 @@ fn call(
                         shown[i] = u64::try_from(source).ok();
                     }
                     let big = pinned_source.is_some_and(|p| p as i64 == source) || order.len() <= 1;
-                    if let Err(e) = request_video(setup, control, &slots[i], source, big, &chain_id) {
+                    if let Err(e) = request_video(setup, control, &slots[i], source, big, &chain_id)
+                    {
                         eprintln!("call: video request failed: {e}");
                     }
                 }
@@ -624,9 +815,13 @@ fn call(
             for i in 0..slots.len() {
                 let picture = video.remotes[i].lock().ok().is_some_and(|f| f.is_some());
                 if let Some(source) = remote_videos.retry(i, picture) {
-                    call_log(&format!("no picture yet from source {source} in slot {i}; asking again (attempt {})", remote_videos.slots[i].attempts));
+                    call_log(&format!(
+                        "no picture yet from source {source} in slot {i}; asking again (attempt {})",
+                        remote_videos.slots[i].attempts
+                    ));
                     let big = order_is_single(&remote_videos);
-                    if let Err(e) = request_video(setup, control, &slots[i], source, big, &chain_id) {
+                    if let Err(e) = request_video(setup, control, &slots[i], source, big, &chain_id)
+                    {
                         eprintln!("call: video request failed: {e}");
                     }
                 }
@@ -635,9 +830,15 @@ fn call(
         if connected {
             // Our own share: start it, tell Teams once frames flow, stop it.
             if let Some(on) = controls.share.take() {
-                call_log(&format!("screen share: asked to {}", if on { "start" } else { "stop" }));
+                call_log(&format!(
+                    "screen share: asked to {}",
+                    if on { "start" } else { "stop" }
+                ));
                 if on && share.is_none() && media.share.is_some() {
-                    share = Some(crate::screen::start(video.screen_local.clone(), video.share_state.clone()));
+                    share = Some(crate::screen::start(
+                        video.screen_local.clone(),
+                        video.share_state.clone(),
+                    ));
                 } else if !on {
                     share = None;
                     if let Ok(mut st) = video.share_state.lock() {
@@ -645,19 +846,35 @@ fn call(
                     }
                 }
             }
-            let state = video.share_state.lock().map(|s| s.clone()).unwrap_or_default();
-            if share.is_some() && matches!(state, crate::screen::ShareState::Off | crate::screen::ShareState::Failed(_)) {
+            let state = video
+                .share_state
+                .lock()
+                .map(|s| s.clone())
+                .unwrap_or_default();
+            if share.is_some()
+                && matches!(
+                    state,
+                    crate::screen::ShareState::Off | crate::screen::ShareState::Failed(_)
+                )
+            {
                 share = None;
             }
             let sending = share.is_some() && state == crate::screen::ShareState::Sharing;
             if sending != share_announced {
-                match (video_control.as_ref().and_then(|c| c.update_media.clone()), direct_share.as_mut()) {
+                match (
+                    video_control.as_ref().and_then(|c| c.update_media.clone()),
+                    direct_share.as_mut(),
+                ) {
                     (Some(url), _) => {
                         media_request_id += 1;
                         sharing_on.store(sending, Ordering::Relaxed);
                         let body = json!({"UpdateMediaDescriptions": {"mediaDescriptions": media_descriptions(&offer_ngc, sending, media_request_id)}});
                         let result = post_json(setup, &url, &body, &chain_id);
-                        call_log(&format!("screen share {}: {:?}", if sending { "started" } else { "stopped" }, result.map(|_| ())));
+                        call_log(&format!(
+                            "screen share {}: {:?}",
+                            if sending { "started" } else { "stopped" },
+                            result.map(|_| ())
+                        ));
                         share_announced = sending;
                     }
                     // A one-to-one call announces a share by renegotiating; the share goes out
@@ -666,16 +883,22 @@ fn call(
                         if !sending {
                             sharing_on.store(false, Ordering::Relaxed);
                         }
-                        let camera = controls.camera_on.load(Ordering::Relaxed) && media.video.is_some();
+                        let camera =
+                            controls.camera_on.load(Ordering::Relaxed) && media.video.is_some();
                         match direct.offer(setup, &live.rt, &media, sending, camera, &link) {
-                            Ok(()) => call_log(&format!("screen share: offered to {}", if sending { "start" } else { "stop" })),
+                            Ok(()) => call_log(&format!(
+                                "screen share: offered to {}",
+                                if sending { "start" } else { "stop" }
+                            )),
                             Err(e) => {
                                 call_log(&format!("screen share: offer failed: {e}"));
                                 share_announced = false;
                                 if sending {
                                     share = None;
                                     if let Ok(mut st) = video.share_state.lock() {
-                                        *st = crate::screen::ShareState::Failed(format!("Couldn't share your screen: {e}"));
+                                        *st = crate::screen::ShareState::Failed(format!(
+                                            "Couldn't share your screen: {e}"
+                                        ));
                                     }
                                 }
                             }
@@ -686,21 +909,33 @@ fn call(
                         call_log("screen share: this call has no way to announce it");
                         share = None;
                         if let Ok(mut st) = video.share_state.lock() {
-                            *st = crate::screen::ShareState::Failed("This call gave no way to share your screen".into());
+                            *st = crate::screen::ShareState::Failed(
+                                "This call gave no way to share your screen".into(),
+                            );
                         }
                     }
                 }
             }
             // Someone else's share, unless we're sharing (Teams shows one at a time).
-            if let (Some(slot), true) = (share_slot.as_ref(), video_control.is_some() || data_link.is_some()) {
+            if let (Some(slot), true) = (
+                share_slot.as_ref(),
+                video_control.is_some() || data_link.is_some(),
+            ) {
                 let control = (video_control.as_ref(), data_link.as_ref());
                 let theirs = if share.is_some() {
                     None
                 } else {
-                    video.participants.lock().ok().and_then(|p| p.iter().find_map(|p| p.sharing))
+                    video
+                        .participants
+                        .lock()
+                        .ok()
+                        .and_then(|p| p.iter().find_map(|p| p.sharing))
                 };
                 let picture = video.screen_remote.lock().ok().is_some_and(|f| f.is_some());
-                if let Some(source) = screen_watch.change(theirs).or_else(|| screen_watch.retry(picture)) {
+                if let Some(source) = screen_watch
+                    .change(theirs)
+                    .or_else(|| screen_watch.retry(picture))
+                {
                     if source < 0 || !picture {
                         if let Ok(mut f) = video.screen_remote.lock() {
                             *f = None;
@@ -715,16 +950,23 @@ fn call(
         }
         if connected && Instant::now() >= next_summary {
             next_summary = Instant::now() + Duration::from_secs(5);
-            let report = live.rt.block_on(pc.get_stats(Instant::now(), webrtc::peer_connection::StatsSelector::None));
+            let report = live.rt.block_on(
+                pc.get_stats(Instant::now(), webrtc::peer_connection::StatsSelector::None),
+            );
             call_log(&inbound_summary(&report));
         }
         if debug && Instant::now() >= next_stats {
             next_stats = Instant::now() + Duration::from_secs(3);
-            let report = live.rt.block_on(pc.get_stats(Instant::now(), webrtc::peer_connection::StatsSelector::None));
+            let report = live.rt.block_on(
+                pc.get_stats(Instant::now(), webrtc::peer_connection::StatsSelector::None),
+            );
             for e in report.iter() {
                 use webrtc::peer_connection::RTCStatsReportEntry as E;
                 if matches!(e, E::Transport(_) | E::InboundRtp(_) | E::OutboundRtp(_)) {
-                    eprintln!("call stats: {}", format!("{e:?}").chars().take(2500).collect::<String>());
+                    eprintln!(
+                        "call stats: {}",
+                        format!("{e:?}").chars().take(2500).collect::<String>()
+                    );
                 }
             }
         }
@@ -746,7 +988,13 @@ fn call(
             if new.microphone != choice.microphone || new.speaker != choice.speaker {
                 // Close the old streams first: some ALSA devices can't be opened twice.
                 drop(devices);
-                devices = audio::open(mic_tx.clone(), playback.clone(), controls.muted.clone(), levels.clone(), &new)?;
+                devices = audio::open(
+                    mic_tx.clone(),
+                    playback.clone(),
+                    controls.muted.clone(),
+                    levels.clone(),
+                    &new,
+                )?;
             }
             if new.camera != choice.camera {
                 camera = None;
@@ -783,14 +1031,22 @@ fn call(
             meeting_actions(setup, &conv_links, &mut controls, &mut hand, &chain_id);
         }
         if connected && !controls.admit.is_empty() {
-            let to: Vec<Value> = controls.admit.drain(..).map(|id| json!({"id": id})).collect();
+            let to: Vec<Value> = controls
+                .admit
+                .drain(..)
+                .map(|id| json!({"id": id}))
+                .collect();
             if let Some(url) = conv_links["admit"].as_str() {
                 let body = json!({
                     "participants": {"from": from_participant(setup), "to": to},
                     "links": {"admitFailure": link("conversation", "admitFailure"), "admitSuccess": link("conversation", "admitSuccess")},
                 });
                 let result = post_json(setup, url, &body, &chain_id);
-                call_log(&format!("lobby: admitting {}: {:?}", to.len(), result.map(|_| ())));
+                call_log(&format!(
+                    "lobby: admitting {}: {:?}",
+                    to.len(),
+                    result.map(|_| ())
+                ));
             }
         }
         if !joined && ring_deadline.is_some_and(|d| Instant::now() > d) {
@@ -807,12 +1063,33 @@ fn call(
         let mut share_reply = direct_share.as_mut().and_then(|d| d.expired(&live.rt, &pc));
         if let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(100)) {
             if debug {
-                eprintln!("call: pushed {} {}", pushed.url.rsplit("/callAgent/").next().unwrap_or(""), pushed.body.to_string().chars().take(600).collect::<String>());
+                eprintln!(
+                    "call: pushed {} {}",
+                    pushed.url.rsplit("/callAgent/").next().unwrap_or(""),
+                    pushed
+                        .body
+                        .to_string()
+                        .chars()
+                        .take(600)
+                        .collect::<String>()
+                );
             }
-            let _ = push.replies.send(trouter::Reply::Answer(id, 200, Value::Null));
+            let _ = push
+                .replies
+                .send(trouter::Reply::Answer(id, 200, Value::Null));
             if pushed.url.contains("/call/mediaRenegotiation/") {
                 let layout = direct_share.as_ref().map(|d| &d.renegotiation.layout);
-                match renegotiate(setup, &pushed.body, &pc, &live.rt, &link, &slot_of, &video.screen_remote, share_announced, layout) {
+                match renegotiate(
+                    setup,
+                    &pushed.body,
+                    &pc,
+                    &live.rt,
+                    &link,
+                    &slot_of,
+                    &video.screen_remote,
+                    share_announced,
+                    layout,
+                ) {
                     Ok(done) => {
                         call_log("renegotiated media");
                         if let Some(direct) = direct_share.as_mut() {
@@ -826,9 +1103,14 @@ fn call(
                             }
                         }
                         // Their Teams sends its shared screen once we subscribe to it.
-                        if let Some(tag) = done.share_tag.filter(|t| subscribed_tag.as_deref() != Some(t.as_str())) {
+                        if let Some(tag) = done
+                            .share_tag
+                            .filter(|t| subscribed_tag.as_deref() != Some(t.as_str()))
+                        {
                             if p2p.is_empty() {
-                                call_log("their share: no data channel yet; subscribing once there is one");
+                                call_log(
+                                    "their share: no data channel yet; subscribing once there is one",
+                                );
                             }
                             for link in &p2p {
                                 link.subscribe(&tag);
@@ -840,15 +1122,26 @@ fn call(
                 }
             }
             if share_reply.is_none() {
-                share_reply = direct_share.as_mut().and_then(|d| d.reply(setup, &live.rt, &pc, &pushed));
+                share_reply = direct_share
+                    .as_mut()
+                    .and_then(|d| d.reply(setup, &live.rt, &pc, &pushed));
             }
             take_roster(&pushed, &mut remote_videos, &mut roster);
-            if pushed.url.contains("/conversation/receiveMessage/") && pushed.body["type"] == "Reaction" {
-                let from = pushed.body["from"]["id"].as_str().unwrap_or_default().to_string();
+            if pushed.url.contains("/conversation/receiveMessage/")
+                && pushed.body["type"] == "Reaction"
+            {
+                let from = pushed.body["from"]["id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
                 if from != setup.my_mri {
                     if let Ok(mut r) = video.reactions.lock() {
                         r.retain(|(_, _, at)| at.elapsed() < Duration::from_secs(10));
-                        for v in pushed.body["payload"]["values"].as_array().into_iter().flatten() {
+                        for v in pushed.body["payload"]["values"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                        {
                             if let Some(name) = v["name"].as_str() {
                                 r.push((from.clone(), name.to_string(), Instant::now()));
                             }
@@ -864,7 +1157,9 @@ fn call(
                 }
                 Some(CalleeNews::Left) if joined => return Ok(format!("{name} left the call.")),
                 // A host-only call goes on when an invitation fails; it was optional.
-                Some(CalleeNews::Refused(code)) if !setup.host_only => return Ok(refusal(name, code)),
+                Some(CalleeNews::Refused(code)) if !setup.host_only => {
+                    return Ok(refusal(name, code));
+                }
                 _ => {}
             }
             if let Some(reason) = ended_by_remote(&pushed, name) {
@@ -873,7 +1168,10 @@ fn call(
         }
         match share_reply {
             Some((sending, Ok(()))) => {
-                call_log(&format!("screen share {}", if sending { "started" } else { "stopped" }));
+                call_log(&format!(
+                    "screen share {}",
+                    if sending { "started" } else { "stopped" }
+                ));
                 sharing_on.store(sending, Ordering::Relaxed);
                 share_announced = sending;
             }
@@ -883,7 +1181,9 @@ fn call(
                 if sending {
                     share = None;
                     if let Ok(mut st) = video.share_state.lock() {
-                        *st = crate::screen::ShareState::Failed(format!("Couldn't share your screen: {e}"));
+                        *st = crate::screen::ShareState::Failed(format!(
+                            "Couldn't share your screen: {e}"
+                        ));
                     }
                 }
             }
@@ -935,7 +1235,10 @@ fn place_call(
     let status = resp.status();
     let conv: Value = resp.json().unwrap_or_default();
     if !status.is_success() {
-        let phrase = conv["operationFailure"]["phrase"].as_str().unwrap_or("").to_string();
+        let phrase = conv["operationFailure"]["phrase"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         return Err(format!("Teams refused the call ({status}). {phrase}"));
     }
     let leave_url = conv["links"]["leave"].as_str().map(str::to_string);
@@ -944,22 +1247,35 @@ fn place_call(
     call_log(&format!(
         "conversation joined: roster {} with {} participants (sequence {}), getAllParticipants link {}",
         conv["roster"]["type"],
-        conv["roster"]["participants"].as_object().map_or(0, |p| p.len()),
+        conv["roster"]["participants"]
+            .as_object()
+            .map_or(0, |p| p.len()),
         conv["roster"]["sequenceNumber"],
-        if conv["links"]["getAllParticipants"].is_string() { "yes" } else { "no" }
+        if conv["links"]["getAllParticipants"].is_string() {
+            "yes"
+        } else {
+            "no"
+        }
     ));
     let initial_roster = conv.get("roster").cloned();
     let conv_links = conv.get("links").cloned();
     // The conversation starts with only us; the person (or Echo) is added once our media is
     // up, as the web client does, and rings from then on.
-    let add_url = conv["links"]["addParticipantAndModality"].as_str().map(str::to_string);
+    let add_url = conv["links"]["addParticipantAndModality"]
+        .as_str()
+        .map(str::to_string);
     report(CallState::Ringing);
 
     // Wait for the media answer, answering every other callback with a plain 200. In a direct
     // call each of the person's devices sends its answer as it rings (`call/mediaAnswer`); the
     // acceptance then says which one picked up.
     let invited = Instant::now();
-    let deadline = invited + if setup.direct() { RING_FOR } else { Duration::from_secs(45) };
+    let deadline = invited
+        + if setup.direct() {
+            RING_FOR
+        } else {
+            Duration::from_secs(45)
+        };
     let mut device_answers: std::collections::HashMap<String, String> = Default::default();
     loop {
         if let Some(reason) = hang_up_requested(commands, controls) {
@@ -970,41 +1286,73 @@ fn place_call(
         }
         if Instant::now() > deadline {
             if setup.direct() {
-                return Ok(Signal::Over(format!("{} didn't answer.", setup.callee_name)));
+                return Ok(Signal::Over(format!(
+                    "{} didn't answer.",
+                    setup.callee_name
+                )));
             }
             return Err("Nobody answered.".into());
         }
-        let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(200)) else { continue };
+        let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(200)) else {
+            continue;
+        };
         if crate::brand::env("CALL_DEBUG").is_some() {
-            eprintln!("call: pushed {} {}", pushed.url.rsplit("/callAgent/").next().unwrap_or(""), pushed.body.to_string().chars().take(600).collect::<String>());
+            eprintln!(
+                "call: pushed {} {}",
+                pushed.url.rsplit("/callAgent/").next().unwrap_or(""),
+                pushed
+                    .body
+                    .to_string()
+                    .chars()
+                    .take(600)
+                    .collect::<String>()
+            );
         }
         // What the person's devices do with a direct invitation, for when none answers it.
         if setup.direct() {
-            let what = pushed.url.rsplit("/callAgent/").next().and_then(|r| r.split_once('/').map(|(_, rest)| rest)).unwrap_or("");
-            let reason = [&pushed.body["callEnd"], &pushed.body["conversationEnd"], &pushed.body["callRedirection"]]
-                .iter()
-                .find(|v| !v.is_null())
-                .map(|v| v.to_string().chars().take(200).collect::<String>())
-                .unwrap_or_default();
+            let what = pushed
+                .url
+                .rsplit("/callAgent/")
+                .next()
+                .and_then(|r| r.split_once('/').map(|(_, rest)| rest))
+                .unwrap_or("");
+            let reason = [
+                &pushed.body["callEnd"],
+                &pushed.body["conversationEnd"],
+                &pushed.body["callRedirection"],
+            ]
+            .iter()
+            .find(|v| !v.is_null())
+            .map(|v| v.to_string().chars().take(200).collect::<String>())
+            .unwrap_or_default();
             call_log(&format!("direct call: {what} {reason}"));
         }
         if pushed.url.contains("/call/mediaAnswer/") {
             let answer = &pushed.body["mediaAnswer"];
             if let Some(blob) = answer["mediaContent"]["blob"].as_str() {
-                let device = answer["sender"]["endpointId"].as_str().unwrap_or_default().to_string();
+                let device = answer["sender"]["endpointId"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
                 call_log(&format!("ringing: device {device} prepared its answer"));
                 device_answers.insert(device, blob.to_string());
             }
         }
         if pushed.url.contains("/call/acceptance/") {
-            let accepted_by = pushed.body["callAcceptance"]["acceptedBy"]["endpointId"].as_str().unwrap_or_default();
+            let accepted_by = pushed.body["callAcceptance"]["acceptedBy"]["endpointId"]
+                .as_str()
+                .unwrap_or_default();
             let blob = pushed.body["callAcceptance"]["mediaContent"]["blob"]
                 .as_str()
                 .map(str::to_string)
                 .or_else(|| device_answers.get(accepted_by).cloned())
                 .or_else(|| device_answers.values().next().cloned())
                 .unwrap_or_default();
-            call_log(&format!("accepted by device {accepted_by}; {} device answers; answer {}", device_answers.len(), if blob.is_empty() { "missing" } else { "found" }));
+            call_log(&format!(
+                "accepted by device {accepted_by}; {} device answers; answer {}",
+                device_answers.len(),
+                if blob.is_empty() { "missing" } else { "found" }
+            ));
             let ack = json!({"callAcceptanceAcknowledgement": {"links": {
                 "mediaRenegotiation": link("call", "mediaRenegotiation"),
                 "transfer": link("call", "transfer"),
@@ -1014,15 +1362,25 @@ fn place_call(
             if blob.is_empty() {
                 return Err("The call was answered without media.".into());
             }
-            let video_control = pushed.body["callAcceptance"]["links"]["controlVideoStreaming"].as_str().map(str::to_string);
+            let video_control = pushed.body["callAcceptance"]["links"]["controlVideoStreaming"]
+                .as_str()
+                .map(str::to_string);
             let links = &pushed.body["callAcceptance"]["links"];
             let video_control = video_control.map(|cvs| VideoControl {
                 control_streaming: cvs,
                 channel_parameters: links["applyChannelParameters"].as_str().map(str::to_string),
-                update_media: links["updateMediaDescriptions"].as_str().map(str::to_string),
+                update_media: links["updateMediaDescriptions"]
+                    .as_str()
+                    .map(str::to_string),
             });
             if setup.direct() {
-                call_log(&format!("acceptance links: {}", links.as_object().map(|l| l.keys().cloned().collect::<Vec<_>>().join(", ")).unwrap_or_default()));
+                call_log(&format!(
+                    "acceptance links: {}",
+                    links
+                        .as_object()
+                        .map(|l| l.keys().cloned().collect::<Vec<_>>().join(", "))
+                        .unwrap_or_default()
+                ));
             }
             // They took our offer, so our side of the DTLS connection is the other one.
             let role = match dtls_role(&blob) {
@@ -1030,15 +1388,33 @@ fn place_call(
                 Some("passive") => Some("active"),
                 _ => None,
             };
-            let renegotiation = links["mediaRenegotiation"].as_str().filter(|_| setup.direct()).map(|url| Renegotiation {
-                url: url.to_string(),
-                media_leg: body["callInvitation"]["mediaContent"]["mediaLegId"].as_str().unwrap_or_default().to_string(),
-                layout: crate::sdp_ngc::layout(ngc_offer),
-                role,
+            let renegotiation = links["mediaRenegotiation"]
+                .as_str()
+                .filter(|_| setup.direct())
+                .map(|url| Renegotiation {
+                    url: url.to_string(),
+                    media_leg: body["callInvitation"]["mediaContent"]["mediaLegId"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                    layout: crate::sdp_ngc::layout(ngc_offer),
+                    role,
+                });
+            return Ok(Signal::Answered {
+                blob: Some(blob),
+                add_url,
+                leave_url,
+                leg_url: None,
+                video_control,
+                chain_id,
+                roster: initial_roster,
+                conv_links,
+                renegotiation,
             });
-            return Ok(Signal::Answered { blob: Some(blob), add_url, leave_url, leg_url: None, video_control, chain_id, roster: initial_roster, conv_links, renegotiation });
         }
-        let _ = push.replies.send(trouter::Reply::Answer(id, 200, Value::Null));
+        let _ = push
+            .replies
+            .send(trouter::Reply::Answer(id, 200, Value::Null));
         if let Some(reason) = ended_by_remote(&pushed, &setup.callee_name) {
             return Ok(Signal::Over(reason));
         }
@@ -1069,7 +1445,8 @@ fn request_offer(
         "compatibleContentTypes": ["application/sdp-ngc-1.0"],
         "links": {"offerReady": link("call", "offerReady")},
     }});
-    post_json(setup, new_offer_url, &wants, chain_id).map_err(|e| format!("Couldn't answer: {e}"))?;
+    post_json(setup, new_offer_url, &wants, chain_id)
+        .map_err(|e| format!("Couldn't answer: {e}"))?;
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if let Some(reason) = hang_up_requested(commands, controls) {
@@ -1078,17 +1455,36 @@ fn request_offer(
         if Instant::now() > deadline {
             return Err("Teams didn't connect the call.".into());
         }
-        let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(200)) else { continue };
+        let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(200)) else {
+            continue;
+        };
         if debug {
-            eprintln!("call: pushed {} {}", pushed.url.rsplit("/callAgent/").next().unwrap_or(""), pushed.body.to_string().chars().take(300).collect::<String>());
+            eprintln!(
+                "call: pushed {} {}",
+                pushed.url.rsplit("/callAgent/").next().unwrap_or(""),
+                pushed
+                    .body
+                    .to_string()
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            );
         }
-        let _ = push.replies.send(trouter::Reply::Answer(id, 200, Value::Null));
+        let _ = push
+            .replies
+            .send(trouter::Reply::Answer(id, 200, Value::Null));
         if let Some(reason) = ended_by_remote(&pushed, &setup.callee_name) {
             return Ok(Requested::Over(reason));
         }
         let content = &pushed.body["mediaOfferReady"]["mediaContent"];
         if let Some(blob) = content["blob"].as_str() {
-            return Ok(Requested::Offer((blob.to_string(), content["mediaLegId"].as_str().unwrap_or_default().to_string())));
+            return Ok(Requested::Offer((
+                blob.to_string(),
+                content["mediaLegId"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+            )));
         }
     }
 }
@@ -1108,8 +1504,13 @@ fn accept_incoming(
 ) -> Result<Signal, String> {
     let debug = crate::brand::env("CALL_DEBUG").is_some();
     let gone = || "This call can't be answered any more.".to_string();
-    let chain_id = notice["debugContent"]["callId"].as_str().map(str::to_string).unwrap_or_else(crate::api::new_uuid);
-    let attach_url = notice["callNotification"]["links"]["attach"].as_str().ok_or_else(gone)?;
+    let chain_id = notice["debugContent"]["callId"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(crate::api::new_uuid);
+    let attach_url = notice["callNotification"]["links"]["attach"]
+        .as_str()
+        .ok_or_else(gone)?;
     let attach = json!({"attach": {"links": {
         "progress": link("call", "progress"),
         "mediaAnswer": link("call", "mediaAnswer"),
@@ -1117,7 +1518,8 @@ fn accept_incoming(
         "redirection": link("call", "redirection"),
         "end": link("call", "end"),
     }}});
-    let attached = post_json(setup, attach_url, &attach, &chain_id).map_err(|e| format!("Couldn't answer: {e}"))?;
+    let attached = post_json(setup, attach_url, &attach, &chain_id)
+        .map_err(|e| format!("Couldn't answer: {e}"))?;
     let leg = &attached["callInvitation"]["links"];
     let accept_url = leg["acceptance"].as_str().ok_or_else(gone)?;
     // A person's direct call carries their own offer, which we answer as the web client does;
@@ -1125,7 +1527,15 @@ fn accept_incoming(
     let direct_offer = notice["callNotification"]["mediaContent"]["blob"]
         .as_str()
         .filter(|_| direct_offer_in(notice))
-        .map(|blob| (blob.to_string(), notice["callNotification"]["mediaContent"]["mediaLegId"].as_str().unwrap_or_default().to_string()));
+        .map(|blob| {
+            (
+                blob.to_string(),
+                notice["callNotification"]["mediaContent"]["mediaLegId"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+            )
+        });
     let offer = match direct_offer {
         Some(offer) => {
             call_log("answering a direct call with the caller's own offer");
@@ -1133,7 +1543,15 @@ fn accept_incoming(
         }
         None => {
             let new_offer_url = leg["newOffer"].as_str().ok_or_else(gone)?;
-            request_offer(setup, new_offer_url, link, push, commands, controls, &chain_id)?
+            request_offer(
+                setup,
+                new_offer_url,
+                link,
+                push,
+                commands,
+                controls,
+                &chain_id,
+            )?
         }
     };
     let (offer, direct) = match offer {
@@ -1141,20 +1559,32 @@ fn accept_incoming(
         Requested::Direct(o) => (o, true),
         Requested::Over(reason) => return Ok(Signal::Over(reason)),
     };
-    let conv = if direct { crate::sdp_ngc::peer_offer(&offer.0) } else { crate::sdp_ngc::offer_from_mp(&offer.0) };
+    let conv = if direct {
+        crate::sdp_ngc::peer_offer(&offer.0)
+    } else {
+        crate::sdp_ngc::offer_from_mp(&offer.0)
+    };
     call_log(&format!("their offer: {}", candidates(&conv.sdp)));
-    let answer = rt.block_on(media.local_sdp(Some(conv.sdp.clone()))).inspect_err(|_| keep_offer("failed-answer", &offer.0, &conv.sdp))?;
+    let answer = rt
+        .block_on(media.local_sdp(Some(conv.sdp.clone())))
+        .inspect_err(|_| keep_offer("failed-answer", &offer.0, &conv.sdp))?;
     call_log(&format!("our answer: {}", candidates(&answer)));
     // The latest answered call's offer and answer, for working out a call that doesn't
     // connect (overwritten by the next one).
     keep_offer("last-answered", &offer.0, &conv.sdp);
     keep_call_sdp("their-call-offer.ngc.sdp", &offer.0);
-    let _ = std::fs::write(crate::brand::cache_dir().join("last-answered.answer.sdp"), &answer);
+    let _ = std::fs::write(
+        crate::brand::cache_dir().join("last-answered.answer.sdp"),
+        &answer,
+    );
     if debug {
         eprintln!("call: webrtc answer\n{answer}");
     }
     let ngc_answer = crate::sdp_ngc::answer_to_ngc(&answer, &conv);
-    let _ = std::fs::write(crate::brand::cache_dir().join("last-answered.answer.ngc.sdp"), &ngc_answer);
+    let _ = std::fs::write(
+        crate::brand::cache_dir().join("last-answered.answer.ngc.sdp"),
+        &ngc_answer,
+    );
     keep_call_sdp("our-call-answer.ngc.sdp", &ngc_answer);
     if debug {
         eprintln!("call: our answer\n{ngc_answer}");
@@ -1173,29 +1603,53 @@ fn accept_incoming(
             "newOffer": false,
         },
     }});
-    let accepted = post_json(setup, accept_url, &accept, &chain_id).map_err(|e| format!("Couldn't answer: {e}"))?;
+    let accepted = post_json(setup, accept_url, &accept, &chain_id)
+        .map_err(|e| format!("Couldn't answer: {e}"))?;
     if debug {
-        eprintln!("call: acceptance reply {}", accepted.to_string().chars().take(300).collect::<String>());
+        eprintln!(
+            "call: acceptance reply {}",
+            accepted.to_string().chars().take(300).collect::<String>()
+        );
     }
-    let leave_url = notice["conversationInvitation"]["conversationController"].as_str().map(|conv| {
-        let (base, query) = conv.split_once('?').unwrap_or((conv, ""));
-        format!("{base}/leave?{query}")
-    });
-    let leg_url = accepted["callAcceptanceAcknowledgement"]["links"]["callLeg"].as_str().map(str::to_string);
-    let renegotiation = accepted["callAcceptanceAcknowledgement"]["links"]["mediaRenegotiation"].as_str().filter(|_| direct).map(|url| Renegotiation {
-        url: url.to_string(),
-        media_leg: offer.1.clone(),
-        layout: crate::sdp_ngc::answer_layout(&ngc_answer, &conv),
-        role: dtls_role(&answer),
-    });
-    Ok(Signal::Answered { blob: None, add_url: None, leave_url, leg_url, video_control: None, chain_id, roster: None, conv_links: None, renegotiation })
+    let leave_url = notice["conversationInvitation"]["conversationController"]
+        .as_str()
+        .map(|conv| {
+            let (base, query) = conv.split_once('?').unwrap_or((conv, ""));
+            format!("{base}/leave?{query}")
+        });
+    let leg_url = accepted["callAcceptanceAcknowledgement"]["links"]["callLeg"]
+        .as_str()
+        .map(str::to_string);
+    let renegotiation = accepted["callAcceptanceAcknowledgement"]["links"]["mediaRenegotiation"]
+        .as_str()
+        .filter(|_| direct)
+        .map(|url| Renegotiation {
+            url: url.to_string(),
+            media_leg: offer.1.clone(),
+            layout: crate::sdp_ngc::answer_layout(&ngc_answer, &conv),
+            role: dtls_role(&answer),
+        });
+    Ok(Signal::Answered {
+        blob: None,
+        add_url: None,
+        leave_url,
+        leg_url,
+        video_control: None,
+        chain_id,
+        roster: None,
+        conv_links: None,
+        renegotiation,
+    })
 }
 
 /// How many call endpoints besides ours the conversation of an answered call still has;
 /// `None` when the conversation is gone.
 fn conversation_others(setup: &CallSetup, chain_id: &str) -> Option<usize> {
-    let conv = setup.incoming.as_ref()?["conversationInvitation"]["conversationController"].as_str()?;
-    let resp = calling_request(setup.trouter.http.get(conv), setup, chain_id).send().ok()?;
+    let conv =
+        setup.incoming.as_ref()?["conversationInvitation"]["conversationController"].as_str()?;
+    let resp = calling_request(setup.trouter.http.get(conv), setup, chain_id)
+        .send()
+        .ok()?;
     match resp.status().as_u16() {
         404 | 410 => return None,
         s if !(200..300).contains(&s) => return Some(usize::MAX),
@@ -1206,7 +1660,12 @@ fn conversation_others(setup: &CallSetup, chain_id: &str) -> Option<usize> {
         .as_object()?
         .values()
         .filter(|p| p["state"] == "active")
-        .map(|p| p["endpoints"].as_object().map(|e| e.values().filter(|x| x.get("call").is_some()).count()).unwrap_or(0))
+        .map(|p| {
+            p["endpoints"]
+                .as_object()
+                .map(|e| e.values().filter(|x| x.get("call").is_some()).count())
+                .unwrap_or(0)
+        })
         .sum();
     Some(endpoints.saturating_sub(1))
 }
@@ -1219,21 +1678,32 @@ fn post_json(setup: &CallSetup, url: &str, body: &Value, chain_id: &str) -> Resu
     let status = resp.status();
     let text = resp.text().unwrap_or_default();
     if !status.is_success() {
-        return Err(format!("{status} {}", text.chars().take(200).collect::<String>()));
+        return Err(format!(
+            "{status} {}",
+            text.chars().take(200).collect::<String>()
+        ));
     }
     Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
 /// Turns down a call that's ringing us.
 pub fn decline(setup: &CallSetup, notice: &Value) -> Result<(), String> {
-    let url = notice["callNotification"]["links"]["reject"].as_str().ok_or("Nothing to decline.")?;
-    let chain_id = notice["debugContent"]["callId"].as_str().unwrap_or_default();
+    let url = notice["callNotification"]["links"]["reject"]
+        .as_str()
+        .ok_or("Nothing to decline.")?;
+    let chain_id = notice["debugContent"]["callId"]
+        .as_str()
+        .unwrap_or_default();
     let body = json!({"callEnd": {"reason": "noError", "code": 603, "subCode": 0, "phrase": "CallDeclined", "resultCategories": ["Success"]}});
     let resp = calling_request(setup.trouter.http.delete(url), setup, chain_id)
         .json(&body)
         .send()
         .map_err(crate::api::unreachable("Teams calling"))?;
-    if resp.status().is_success() { Ok(()) } else { Err(format!("Declining failed ({}).", resp.status())) }
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        Err(format!("Declining failed ({}).", resp.status()))
+    }
 }
 
 /// Which shared screen we asked for, and when.
@@ -1259,7 +1729,12 @@ impl ScreenWatch {
     /// Asks again while no picture has come.
     fn retry(&mut self, picture: bool) -> Option<i64> {
         let source = self.requested?;
-        if picture || self.attempts >= VIDEO_RETRIES || self.asked_at.is_some_and(|t| t.elapsed() < VIDEO_RETRY_EVERY) {
+        if picture
+            || self.attempts >= VIDEO_RETRIES
+            || self
+                .asked_at
+                .is_some_and(|t| t.elapsed() < VIDEO_RETRY_EVERY)
+        {
             return None;
         }
         self.asked_at = Some(Instant::now());
@@ -1328,12 +1803,23 @@ struct SlotState {
 
 /// The videos to show, most wanted first: the pinned person, then whoever spoke most recently,
 /// then the rest with their camera on; nobody hidden from the stage.
-fn video_order(people: &[Participant], talking: &std::collections::HashMap<u64, Instant>, pinned: Option<&str>, hidden: &std::collections::HashSet<String>) -> Vec<u64> {
-    let mut with_video: Vec<&Participant> = people.iter().filter(|p| p.video.is_some() && !hidden.contains(&p.mri)).collect();
+fn video_order(
+    people: &[Participant],
+    talking: &std::collections::HashMap<u64, Instant>,
+    pinned: Option<&str>,
+    hidden: &std::collections::HashSet<String>,
+) -> Vec<u64> {
+    let mut with_video: Vec<&Participant> = people
+        .iter()
+        .filter(|p| p.video.is_some() && !hidden.contains(&p.mri))
+        .collect();
     let spoke = |p: &Participant| p.audio.and_then(|a| talking.get(&a)).copied();
     with_video.sort_by(|a, b| {
         let pin = |p: &Participant| pinned == Some(p.mri.as_str());
-        pin(b).cmp(&pin(a)).then(spoke(b).cmp(&spoke(a))).then(a.video.cmp(&b.video))
+        pin(b)
+            .cmp(&pin(a))
+            .then(spoke(b).cmp(&spoke(a)))
+            .then(a.video.cmp(&b.video))
     });
     with_video.iter().filter_map(|p| p.video).collect()
 }
@@ -1362,7 +1848,9 @@ impl Roster {
         if !pushed.url.contains("/conversation/rosterUpdate/") {
             return false;
         }
-        let Some(participants) = pushed.body["participants"].as_object() else { return false };
+        let Some(participants) = pushed.body["participants"].as_object() else {
+            return false;
+        };
         let before = (self.people.clone(), self.waiting.clone());
         for (mri, p) in participants {
             // My other devices (a phone in the same meeting) aren't other people.
@@ -1375,49 +1863,110 @@ impl Roster {
                 continue;
             }
             let in_lobby = p["endpoints"].as_object().is_some_and(|eps| {
-                !eps.is_empty() && eps.values().all(|e| e["call"].is_null() && (!e["lobby"].is_null() || e["modalityJoined"] == "Lobby"))
+                !eps.is_empty()
+                    && eps.values().all(|e| {
+                        e["call"].is_null()
+                            && (!e["lobby"].is_null() || e["modalityJoined"] == "Lobby")
+                    })
             });
             if in_lobby {
                 self.people.remove(mri);
-                let name = p["details"]["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or("Guest");
+                let name = p["details"]["displayName"]
+                    .as_str()
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or("Guest");
                 self.waiting.insert(mri.clone(), name.to_string());
                 continue;
             }
             self.waiting.remove(mri);
-            let video = p["endpoints"].as_object().into_iter().flatten().find_map(|(_, e)| {
-                e["call"]["mediaStreams"].as_array().into_iter().flatten().find_map(|s| {
-                    (s["type"] == "video" && s["label"] == "main-video" && matches!(s["direction"].as_str(), Some("sendrecv" | "sendonly")))
-                        .then(|| s["sourceId"].as_u64())
+            let video = p["endpoints"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .find_map(|(_, e)| {
+                    e["call"]["mediaStreams"]
+                        .as_array()
+                        .into_iter()
                         .flatten()
-                })
-            });
-            let audio = p["endpoints"].as_object().into_iter().flatten().find_map(|(_, e)| {
-                e["call"]["mediaStreams"].as_array().into_iter().flatten().find_map(|s| (s["type"] == "audio").then(|| s["sourceId"].as_u64()).flatten())
-            });
-            let name = p["details"]["displayName"].as_str().filter(|n| !n.is_empty());
-            let entry = self.people.entry(mri.clone()).or_insert_with(|| Participant { mri: mri.clone(), name: String::new(), video: None, audio: None, hand: false, hand_rank: None, muted: false, sharing: None });
+                        .find_map(|s| {
+                            (s["type"] == "video"
+                                && s["label"] == "main-video"
+                                && matches!(s["direction"].as_str(), Some("sendrecv" | "sendonly")))
+                            .then(|| s["sourceId"].as_u64())
+                            .flatten()
+                        })
+                });
+            let audio = p["endpoints"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .find_map(|(_, e)| {
+                    e["call"]["mediaStreams"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find_map(|s| {
+                            (s["type"] == "audio")
+                                .then(|| s["sourceId"].as_u64())
+                                .flatten()
+                        })
+                });
+            let name = p["details"]["displayName"]
+                .as_str()
+                .filter(|n| !n.is_empty());
+            let entry = self
+                .people
+                .entry(mri.clone())
+                .or_insert_with(|| Participant {
+                    mri: mri.clone(),
+                    name: String::new(),
+                    video: None,
+                    audio: None,
+                    hand: false,
+                    hand_rank: None,
+                    muted: false,
+                    sharing: None,
+                });
             if let Some(n) = name {
                 entry.name = n.to_string();
             }
             if entry.name.is_empty() {
-                entry.name = if mri == known.0 && !known.1.is_empty() { known.1.to_string() } else { "Guest".into() };
+                entry.name = if mri == known.0 && !known.1.is_empty() {
+                    known.1.to_string()
+                } else {
+                    "Guest".into()
+                };
             }
             entry.video = video;
             entry.audio = audio;
-            let hand = p["publishedStates"].as_array().and_then(|s| s.iter().find(|x| x["stateType"] == "raiseHands"));
+            let hand = p["publishedStates"]
+                .as_array()
+                .and_then(|s| s.iter().find(|x| x["stateType"] == "raiseHands"));
             entry.hand = hand.is_some();
             entry.hand_rank = hand.and_then(|h| h["typeRank"].as_u64());
-            entry.sharing = p["endpoints"].as_object().into_iter().flatten().find_map(|(_, e)| {
-                e["call"]["mediaStreams"].as_array().into_iter().flatten().find_map(|s| {
-                    (s["type"] == "applicationsharing-video" && matches!(s["direction"].as_str(), Some("sendrecv" | "sendonly")))
-                        .then(|| s["sourceId"].as_u64())
+            entry.sharing = p["endpoints"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .find_map(|(_, e)| {
+                    e["call"]["mediaStreams"]
+                        .as_array()
+                        .into_iter()
                         .flatten()
-                })
-            });
+                        .find_map(|s| {
+                            (s["type"] == "applicationsharing-video"
+                                && matches!(s["direction"].as_str(), Some("sendrecv" | "sendonly")))
+                            .then(|| s["sourceId"].as_u64())
+                            .flatten()
+                        })
+                });
             entry.muted = p["endpoints"].as_object().is_some_and(|eps| {
                 eps.values().any(|e| {
                     e["endpointState"]["state"]["isMuted"] == true
-                        || e["call"]["mediaStreams"].as_array().is_some_and(|s| s.iter().any(|x| x["type"] == "audio" && x["serverMuted"] == true))
+                        || e["call"]["mediaStreams"].as_array().is_some_and(|s| {
+                            s.iter()
+                                .any(|x| x["type"] == "audio" && x["serverMuted"] == true)
+                        })
                 })
             });
         }
@@ -1426,7 +1975,12 @@ impl Roster {
 
     fn list(&self) -> Vec<Participant> {
         let mut list: Vec<Participant> = self.people.values().cloned().collect();
-        list.sort_by(|a, b| b.video.is_some().cmp(&a.video.is_some()).then(a.name.cmp(&b.name)));
+        list.sort_by(|a, b| {
+            b.video
+                .is_some()
+                .cmp(&a.video.is_some())
+                .then(a.name.cmp(&b.name))
+        });
         list
     }
 }
@@ -1442,17 +1996,28 @@ impl RemoteVideos {
         if !pushed.url.contains("/conversation/rosterUpdate/") {
             return;
         }
-        let Some(participants) = pushed.body["participants"].as_object() else { return };
+        let Some(participants) = pushed.body["participants"].as_object() else {
+            return;
+        };
         for p in participants.values() {
             let active = p["state"] == "active";
             for (endpoint, e) in p["endpoints"].as_object().into_iter().flatten() {
                 if endpoint == ours {
                     continue;
                 }
-                let video = e["call"]["mediaStreams"].as_array().into_iter().flatten().find(|s| {
-                    s["type"] == "video" && s["label"] == "main-video" && matches!(s["direction"].as_str(), Some("sendrecv" | "sendonly"))
-                });
-                match video.and_then(|s| s["sourceId"].as_u64()).filter(|_| active) {
+                let video = e["call"]["mediaStreams"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|s| {
+                        s["type"] == "video"
+                            && s["label"] == "main-video"
+                            && matches!(s["direction"].as_str(), Some("sendrecv" | "sendonly"))
+                    });
+                match video
+                    .and_then(|s| s["sourceId"].as_u64())
+                    .filter(|_| active)
+                {
                     Some(id) => self.sending.insert(endpoint.clone(), id),
                     None => self.sending.remove(endpoint),
                 };
@@ -1482,7 +2047,12 @@ impl RemoteVideos {
     /// slot it already has. Returns the requests to send: (slot, source), `-1` stopping one.
     fn plan(&mut self, order: &[u64]) -> Vec<(usize, i64)> {
         let sending: Vec<u64> = self.sending.values().copied().collect();
-        let want: Vec<u64> = order.iter().copied().filter(|s| sending.contains(s)).take(self.slots.len()).collect();
+        let want: Vec<u64> = order
+            .iter()
+            .copied()
+            .filter(|s| sending.contains(s))
+            .take(self.slots.len())
+            .collect();
         let mut changes: Vec<(usize, i64)> = Vec::new();
         for (i, slot) in self.slots.iter_mut().enumerate() {
             if slot.source.is_some_and(|s| !want.contains(&s)) {
@@ -1494,8 +2064,14 @@ impl RemoteVideos {
             if self.slots.iter().any(|s| s.source == Some(source)) {
                 continue;
             }
-            let Some(i) = self.slots.iter().position(|s| s.source.is_none()) else { break };
-            self.slots[i] = SlotState { source: Some(source), asked_at: Some(Instant::now()), attempts: 1 };
+            let Some(i) = self.slots.iter().position(|s| s.source.is_none()) else {
+                break;
+            };
+            self.slots[i] = SlotState {
+                source: Some(source),
+                asked_at: Some(Instant::now()),
+                attempts: 1,
+            };
             changes.retain(|c| c.0 != i);
             changes.push((i, source as i64));
         }
@@ -1506,7 +2082,10 @@ impl RemoteVideos {
     fn retry(&mut self, slot: usize, picture_arrived: bool) -> Option<i64> {
         let s = self.slots.get_mut(slot)?;
         let source = s.source?;
-        if picture_arrived || s.attempts >= VIDEO_RETRIES || s.asked_at.is_some_and(|t| t.elapsed() < VIDEO_RETRY_EVERY) {
+        if picture_arrived
+            || s.attempts >= VIDEO_RETRIES
+            || s.asked_at.is_some_and(|t| t.elapsed() < VIDEO_RETRY_EVERY)
+        {
             return None;
         }
         s.asked_at = Some(Instant::now());
@@ -1543,11 +2122,15 @@ fn renegotiate(
     layout: Option<&crate::sdp_ngc::Layout>,
 ) -> Result<Renegotiated, String> {
     let negotiation = &body["mediaNegotiation"];
-    let offered = negotiation["mediaContent"]["blob"].as_str().ok_or("no offer in it")?;
+    let offered = negotiation["mediaContent"]["blob"]
+        .as_str()
+        .ok_or("no offer in it")?;
     keep_call_sdp("their-offer.ngc.sdp", offered);
     let named = layout.map(|l| crate::sdp_ngc::name_sections(offered, l));
     let blob = named.as_deref().unwrap_or(offered);
-    let answer_url = negotiation["links"]["mediaAnswer"].as_str().ok_or("no answer link in it")?;
+    let answer_url = negotiation["links"]["mediaAnswer"]
+        .as_str()
+        .ok_or("no answer link in it")?;
     let conv = crate::sdp_ngc::peer_offer(blob);
     // Their shared screen comes on its own section: shown as a share, not as their camera.
     // When the section is turned off again, the share is over.
@@ -1564,11 +2147,17 @@ fn renegotiate(
         }
         _ => {}
     }
-    let answer = rt.block_on(answer_offer(pc, &conv.sdp)).inspect_err(|_| keep_offer("failed-renegotiation", blob, &conv.sdp))?;
+    let answer = rt
+        .block_on(answer_offer(pc, &conv.sdp))
+        .inspect_err(|_| keep_offer("failed-renegotiation", blob, &conv.sdp))?;
     // What we take part in, as the web client says it: a screen share is only sent to a side
     // that answers as its viewer.
     let mut modalities = vec!["Audio"];
-    if conv.sdp.split("\r\nm=").any(|sec| sec.starts_with("video ") && !sec.starts_with("video 0 ") && !sec.contains("a=label:applicationsharing-video")) {
+    if conv.sdp.split("\r\nm=").any(|sec| {
+        sec.starts_with("video ")
+            && !sec.starts_with("video 0 ")
+            && !sec.contains("a=label:applicationsharing-video")
+    }) {
         modalities.push("Video");
     }
     if conv.share_ssrc.is_some() {
@@ -1595,9 +2184,16 @@ fn renegotiate(
         },
     }});
     post_json(setup, answer_url, &body, &crate::api::new_uuid())?;
-    let share_tag = negotiation["mediaContent"]["negotiationTag"].as_str().filter(|_| conv.share_ssrc.is_some()).map(str::to_string);
+    let share_tag = negotiation["mediaContent"]["negotiationTag"]
+        .as_str()
+        .filter(|_| conv.share_ssrc.is_some())
+        .map(str::to_string);
     let camera_on = sends_camera(&conv.sdp);
-    Ok(Renegotiated { layout: crate::sdp_ngc::answer_layout(&ngc_answer, &conv), share_tag, camera_on })
+    Ok(Renegotiated {
+        layout: crate::sdp_ngc::answer_layout(&ngc_answer, &conv),
+        share_tag,
+        camera_on,
+    })
 }
 
 /// Takes the other side's offer (standard SDP) and makes our answer. When that fails after the
@@ -1618,7 +2214,10 @@ async fn answer_offer(pc: &Arc<dyn PeerConnection>, std_offer: &str) -> Result<S
         }
         return Err(e);
     }
-    pc.local_description().await.map(|d| d.sdp).ok_or_else(|| "no local answer".to_string())
+    pc.local_description()
+        .await
+        .map(|d| d.sdp)
+        .ok_or_else(|| "no local answer".to_string())
 }
 
 /// Makes every section the other side sends on one we receive on. The WebRTC stack turns a
@@ -1630,11 +2229,20 @@ async fn answer_offer(pc: &Arc<dyn PeerConnection>, std_offer: &str) -> Result<S
 async fn receive_what_they_send(pc: &Arc<dyn PeerConnection>, std_offer: &str) {
     let sending = sending_sections(std_offer);
     for t in pc.get_transceivers().await {
-        let Ok(Some(mid)) = t.mid().await else { continue };
-        let Some((_, share)) = sending.iter().find(|(m, _)| *m == mid) else { continue };
+        let Ok(Some(mid)) = t.mid().await else {
+            continue;
+        };
+        let Some((_, share)) = sending.iter().find(|(m, _)| *m == mid) else {
+            continue;
+        };
         let wanted = match (t.direction().await, share) {
-            (Ok(RTCRtpTransceiverDirection::Sendonly | RTCRtpTransceiverDirection::Sendrecv), true) => RTCRtpTransceiverDirection::Recvonly,
-            (Ok(RTCRtpTransceiverDirection::Sendonly), false) => RTCRtpTransceiverDirection::Sendrecv,
+            (
+                Ok(RTCRtpTransceiverDirection::Sendonly | RTCRtpTransceiverDirection::Sendrecv),
+                true,
+            ) => RTCRtpTransceiverDirection::Recvonly,
+            (Ok(RTCRtpTransceiverDirection::Sendonly), false) => {
+                RTCRtpTransceiverDirection::Sendrecv
+            }
             _ => continue,
         };
         let _ = t.set_direction(wanted).await;
@@ -1648,7 +2256,9 @@ fn sends_camera(sdp: &str) -> bool {
         sec.starts_with("video ")
             && sec.split_whitespace().nth(1) != Some("0")
             && !sec.contains(crate::sdp_ngc::SHARE_LABEL)
-            && !sec.lines().any(|l| matches!(l.trim_end_matches('\r'), "a=recvonly" | "a=inactive"))
+            && !sec
+                .lines()
+                .any(|l| matches!(l.trim_end_matches('\r'), "a=recvonly" | "a=inactive"))
     })
 }
 
@@ -1657,11 +2267,21 @@ fn sends_camera(sdp: &str) -> bool {
 fn sending_sections(sdp: &str) -> Vec<(String, bool)> {
     sdp.split("\nm=")
         .skip(1)
-        .filter(|sec| (sec.starts_with("audio ") || sec.starts_with("video ")) && sec.split_whitespace().nth(1) != Some("0"))
-        .filter(|sec| !sec.lines().any(|l| matches!(l.trim_end_matches('\r'), "a=recvonly" | "a=inactive")))
+        .filter(|sec| {
+            (sec.starts_with("audio ") || sec.starts_with("video "))
+                && sec.split_whitespace().nth(1) != Some("0")
+        })
+        .filter(|sec| {
+            !sec.lines()
+                .any(|l| matches!(l.trim_end_matches('\r'), "a=recvonly" | "a=inactive"))
+        })
         .filter_map(|sec| {
-            let mid = sec.lines().find_map(|l| l.trim_end_matches('\r').strip_prefix("a=mid:"))?;
-            let share = sec.lines().any(|l| l.trim_end_matches('\r') == format!("a=label:{}", crate::sdp_ngc::SHARE_LABEL));
+            let mid = sec
+                .lines()
+                .find_map(|l| l.trim_end_matches('\r').strip_prefix("a=mid:"))?;
+            let share = sec.lines().any(|l| {
+                l.trim_end_matches('\r') == format!("a=label:{}", crate::sdp_ngc::SHARE_LABEL)
+            });
             Some((mid.to_string(), share))
         })
         .collect()
@@ -1679,11 +2299,13 @@ struct Renegotiation {
 
 /// The DTLS role an SDP states for its writer (`a=setup:`), when it's a settled one.
 fn dtls_role(sdp: &str) -> Option<&'static str> {
-    sdp.lines().find_map(|l| match l.trim_end_matches('\r').strip_prefix("a=setup:")? {
-        "active" => Some("active"),
-        "passive" => Some("passive"),
-        _ => None,
-    })
+    sdp.lines().find_map(
+        |l| match l.trim_end_matches('\r').strip_prefix("a=setup:")? {
+            "active" => Some("active"),
+            "passive" => Some("passive"),
+            _ => None,
+        },
+    )
 }
 
 /// Our screen share in a one-to-one call. As the web client does it, a share is announced by
@@ -1714,11 +2336,36 @@ const SHARE_ANSWER_WAIT: Duration = Duration::from_secs(20);
 impl DirectShare {
     /// Offers our share starting (`sending`) or stopping; `camera`: ours is on.
     #[allow(clippy::too_many_arguments)]
-    fn offer(&mut self, setup: &CallSetup, rt: &tokio::runtime::Runtime, media: &Media, sending: bool, camera: bool, link: &dyn Fn(&str, &str) -> String) -> Result<(), String> {
+    fn offer(
+        &mut self,
+        setup: &CallSetup,
+        rt: &tokio::runtime::Runtime,
+        media: &Media,
+        sending: bool,
+        camera: bool,
+        link: &dyn Fn(&str, &str) -> String,
+    ) -> Result<(), String> {
         let track = media.share.as_ref().ok_or("this call has no video")?;
-        let std = rt.block_on(share_offer(&media.pc, track, &media.share_sender, &mut self.transceiver, sending))?;
-        let crate::sdp_ngc::Reoffer { ngc, layout } = crate::sdp_ngc::reoffer_to_ngc(&std, &self.renegotiation.layout, self.renegotiation.role);
-        keep_call_sdp(if sending { "our-share-offer.ngc.sdp" } else { "our-share-stop-offer.ngc.sdp" }, &ngc);
+        let std = rt.block_on(share_offer(
+            &media.pc,
+            track,
+            &media.share_sender,
+            &mut self.transceiver,
+            sending,
+        ))?;
+        let crate::sdp_ngc::Reoffer { ngc, layout } = crate::sdp_ngc::reoffer_to_ngc(
+            &std,
+            &self.renegotiation.layout,
+            self.renegotiation.role,
+        );
+        keep_call_sdp(
+            if sending {
+                "our-share-offer.ngc.sdp"
+            } else {
+                "our-share-stop-offer.ngc.sdp"
+            },
+            &ngc,
+        );
         let mut content = json!({
             "blob": ngc,
             "contentType": "application/sdp-ngc-1.0",
@@ -1729,7 +2376,8 @@ impl DirectShare {
         });
         if sending {
             self.count += 1;
-            content["negotiationTag"] = json!(format!("{};ss_{}", setup.participant_id, self.count));
+            content["negotiationTag"] =
+                json!(format!("{};ss_{}", setup.participant_id, self.count));
         }
         let body = json!({"mediaNegotiation": {
             "callModalities": offered_modalities(sending, camera),
@@ -1737,17 +2385,33 @@ impl DirectShare {
             "links": {"mediaAnswer": link("call", "mediaAnswer"), "rejection": link("call", "rejection")},
             "mediaContent": content,
         }});
-        if let Err(e) = post_json(setup, &self.renegotiation.url, &body, &crate::api::new_uuid()) {
+        if let Err(e) = post_json(
+            setup,
+            &self.renegotiation.url,
+            &body,
+            &crate::api::new_uuid(),
+        ) {
             rt.block_on(rollback_offer(&media.pc));
             return Err(format!("Teams refused it ({e})"));
         }
-        self.pending = Some(PendingOffer { sending, layout, std, since: Instant::now() });
+        self.pending = Some(PendingOffer {
+            sending,
+            layout,
+            std,
+            since: Instant::now(),
+        });
         Ok(())
     }
 
     /// The other side's reply to our offer, when `pushed` is one: whether the offer started the
     /// share, and how it went.
-    fn reply(&mut self, setup: &CallSetup, rt: &tokio::runtime::Runtime, pc: &Arc<dyn PeerConnection>, pushed: &trouter::Pushed) -> Option<(bool, Result<(), String>)> {
+    fn reply(
+        &mut self,
+        setup: &CallSetup,
+        rt: &tokio::runtime::Runtime,
+        pc: &Arc<dyn PeerConnection>,
+        pushed: &trouter::Pushed,
+    ) -> Option<(bool, Result<(), String>)> {
         let answered = pushed.url.contains("/call/mediaAnswer/");
         if !answered && !pushed.url.contains("/call/rejection/") {
             return None;
@@ -1756,7 +2420,15 @@ impl DirectShare {
         let result = if answered {
             self.take_answer(setup, rt, pc, &pushed.body, &pending)
         } else {
-            call_log(&format!("screen share: turned down: {}", pushed.body.to_string().chars().take(600).collect::<String>()));
+            call_log(&format!(
+                "screen share: turned down: {}",
+                pushed
+                    .body
+                    .to_string()
+                    .chars()
+                    .take(600)
+                    .collect::<String>()
+            ));
             Err("the other side turned it down".to_string())
         };
         if result.is_err() {
@@ -1765,14 +2437,25 @@ impl DirectShare {
         Some((pending.sending, result))
     }
 
-    fn take_answer(&mut self, setup: &CallSetup, rt: &tokio::runtime::Runtime, pc: &Arc<dyn PeerConnection>, body: &Value, pending: &PendingOffer) -> Result<(), String> {
+    fn take_answer(
+        &mut self,
+        setup: &CallSetup,
+        rt: &tokio::runtime::Runtime,
+        pc: &Arc<dyn PeerConnection>,
+        body: &Value,
+        pending: &PendingOffer,
+    ) -> Result<(), String> {
         let answer = &body["mediaAnswer"];
-        let blob = answer["mediaContent"]["blob"].as_str().ok_or("the answer had no media")?;
+        let blob = answer["mediaContent"]["blob"]
+            .as_str()
+            .ok_or("the answer had no media")?;
         keep_call_sdp("their-share-answer.ngc.sdp", blob);
         let std = crate::sdp_ngc::reoffer_answer(blob, &pending.layout, &pending.std);
         let taken = rt.block_on(async {
             let desc = RTCSessionDescription::answer(std.clone()).map_err(|e| e.to_string())?;
-            pc.set_remote_description(desc).await.map_err(|e| e.to_string())
+            pc.set_remote_description(desc)
+                .await
+                .map_err(|e| e.to_string())
         });
         if let Err(e) = taken {
             keep_offer("failed-share-answer", blob, &std);
@@ -1780,22 +2463,33 @@ impl DirectShare {
         }
         self.renegotiation.layout = pending.layout.clone();
         if let Some(url) = answer["links"]["mediaAcknowledgement"].as_str() {
-            let acknowledged = calling_request(setup.trouter.http.post(url), setup, &crate::api::new_uuid()).send();
+            let acknowledged =
+                calling_request(setup.trouter.http.post(url), setup, &crate::api::new_uuid())
+                    .send();
             if let Err(e) = acknowledged {
-                call_log(&format!("screen share: acknowledging the answer failed: {e}"));
+                call_log(&format!(
+                    "screen share: acknowledging the answer failed: {e}"
+                ));
             }
         }
         Ok(())
     }
 
     /// Gives up on an offer that got no answer in time.
-    fn expired(&mut self, rt: &tokio::runtime::Runtime, pc: &Arc<dyn PeerConnection>) -> Option<(bool, Result<(), String>)> {
+    fn expired(
+        &mut self,
+        rt: &tokio::runtime::Runtime,
+        pc: &Arc<dyn PeerConnection>,
+    ) -> Option<(bool, Result<(), String>)> {
         if self.pending.as_ref()?.since.elapsed() < SHARE_ANSWER_WAIT {
             return None;
         }
         let pending = self.pending.take()?;
         rt.block_on(rollback_offer(pc));
-        Some((pending.sending, Err("the other side didn't answer".to_string())))
+        Some((
+            pending.sending,
+            Err("the other side didn't answer".to_string()),
+        ))
     }
 }
 
@@ -1826,7 +2520,10 @@ async fn share_offer(
     let err = |e: webrtc::error::Error| e.to_string();
     if sending {
         let reused = match transceiver.as_ref() {
-            Some(t) => t.set_direction(RTCRtpTransceiverDirection::Sendonly).await.is_ok(),
+            Some(t) => t
+                .set_direction(RTCRtpTransceiverDirection::Sendonly)
+                .await
+                .is_ok(),
             None => false,
         };
         if !reused {
@@ -1835,7 +2532,11 @@ async fn share_offer(
                 streams: vec![],
                 send_encodings: vec![],
             };
-            *transceiver = Some(pc.add_transceiver_from_track(track.clone() as Arc<dyn TrackLocal>, Some(init)).await.map_err(err)?);
+            *transceiver = Some(
+                pc.add_transceiver_from_track(track.clone() as Arc<dyn TrackLocal>, Some(init))
+                    .await
+                    .map_err(err)?,
+            );
         }
         let current = match transceiver.as_ref() {
             Some(t) => t.sender().await.ok().flatten(),
@@ -1849,11 +2550,16 @@ async fn share_offer(
         // share turns the same section back on, as the other side's Teams does with its own.
         // Never stopped: webrtc-rs can't take a stopped transceiver back, and stopping one it
         // already stopped does nothing, which left the offer saying we still send.
-        t.set_direction(RTCRtpTransceiverDirection::Inactive).await.map_err(err)?;
+        t.set_direction(RTCRtpTransceiverDirection::Inactive)
+            .await
+            .map_err(err)?;
     }
     let offer = pc.create_offer(None).await.map_err(err)?;
     pc.set_local_description(offer).await.map_err(err)?;
-    pc.local_description().await.map(|d| d.sdp).ok_or_else(|| "no local offer".to_string())
+    pc.local_description()
+        .await
+        .map(|d| d.sdp)
+        .ok_or_else(|| "no local offer".to_string())
 }
 
 /// Takes back an offer of ours that wasn't answered, so the call can renegotiate again.
@@ -1895,21 +2601,36 @@ fn request_video(
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let (mid, msid) = (&slot.mid, &slot.stream);
     if let Some(link) = data.filter(|l| l.ready()) {
-        let mut fmtp: serde_json::Map<String, Value> = DATA_FMTP.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let mut fmtp: serde_json::Map<String, Value> = DATA_FMTP
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect();
         if !big {
             // A tile among several: up to 960×540 is plenty and spares the line.
             fmtp.insert("max-fs".into(), json!(2040));
             fmtp.insert("max-mbps".into(), json!(61200));
         }
-        link.request_source(SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1, source, *msid, Value::Object(fmtp));
-        call_log(&format!("video request: source {source} into slot {msid} (mid {mid}) over the data channel"));
+        link.request_source(
+            SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1,
+            source,
+            *msid,
+            Value::Object(fmtp),
+        );
+        call_log(&format!(
+            "video request: source {source} into slot {msid} (mid {mid}) over the data channel"
+        ));
         return Ok(());
     }
     let Some(control) = control else {
-        call_log(&format!("video request for source {source} waits for the data channel"));
+        call_log(&format!(
+            "video request for source {source} waits for the data channel"
+        ));
         return Err("The data channel isn't ready yet.".into());
     };
-    let fmtp: serde_json::Map<String, Value> = RECEIVE_FMTP.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+    let fmtp: serde_json::Map<String, Value> = RECEIVE_FMTP
+        .iter()
+        .map(|(k, v)| (k.to_string(), json!(v)))
+        .collect();
     if crate::brand::env("CALL_DEBUG").is_some() {
         eprintln!("call: requesting video source {source} into slot {msid} (mid {mid})");
     }
@@ -1925,21 +2646,32 @@ fn request_video(
         }}});
         result = post_json(setup, url, &body, chain_id).map(|_| ());
     }
-    let fmtp_text = RECEIVE_FMTP.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(";");
+    let fmtp_text = RECEIVE_FMTP
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(";");
     let body = json!({"controlVideoStreaming": {
         "sequenceNumber": SEQUENCE.fetch_add(1, Ordering::Relaxed) + 1,
         "globalTimeStamp": chrono::Local::now().format("%a %b %d %Y %H:%M:%S GMT%z").to_string(),
         "controlInfo": [{"control": "start", "sourceId": source, "streamMsid": msid, "fmtParams": fmtp_text}],
     }});
     let fallback = post_json(setup, &control.control_streaming, &body, chain_id).map(|_| ());
-    call_log(&format!("video request: source {source} into slot {msid} (mid {mid}): channel parameters {result:?}, control streaming {fallback:?}"));
+    call_log(&format!(
+        "video request: source {source} into slot {msid} (mid {mid}): channel parameters {result:?}, control streaming {fallback:?}"
+    ));
     result.or(fallback)
 }
 
 /// What the web client puts in its data-channel source requests: the largest picture it can
 /// take (frame size in macroblocks, macroblocks per second, frames per second × 100).
 static DATA_FMTP: std::sync::LazyLock<[(&str, Value); 4]> = std::sync::LazyLock::new(|| {
-    [("max-fs", json!(8160)), ("max-mbps", json!(244800)), ("max-fps", json!(3000)), ("profile-level-id", json!("64001f"))]
+    [
+        ("max-fs", json!(8160)),
+        ("max-mbps", json!(244800)),
+        ("max-fps", json!(3000)),
+        ("profile-level-id", json!("64001f")),
+    ]
 });
 
 /// How long a person's phone rings before we give up, like Teams.
@@ -1963,12 +2695,20 @@ fn callee_news(pushed: &trouter::Pushed, callee: &str) -> Option<CalleeNews> {
         // The SIP-style answer sits in the call controller's part of each participant's
         // transaction end (487 timeout, 603 declined...); the outer code is the conversation's.
         let end = &b["participantInfos"][0]["transactionEnd"];
-        let code = [&end["callControllerTransactionEnd"]["code"], &end["code"], &b["code"], &b["operationFailure"]["code"]]
-            .iter()
-            .find_map(|v| v.as_i64())
-            .unwrap_or(0);
+        let code = [
+            &end["callControllerTransactionEnd"]["code"],
+            &end["code"],
+            &b["code"],
+            &b["operationFailure"]["code"],
+        ]
+        .iter()
+        .find_map(|v| v.as_i64())
+        .unwrap_or(0);
         if crate::brand::env("CALL_DEBUG").is_some() {
-            eprintln!("call: add failed {}", b.to_string().chars().take(800).collect::<String>());
+            eprintln!(
+                "call: add failed {}",
+                b.to_string().chars().take(800).collect::<String>()
+            );
         }
         return Some(CalleeNews::Refused(code));
     }
@@ -2008,7 +2748,13 @@ struct RaisedHand {
 /// Raises or lowers our hand and sends reactions, the way the web client does: `publishState`
 /// of type `raiseHands`, `removeState` with the id it returned, and `sendMessage` of type
 /// `Reaction`. Only meetings and group calls have these links.
-fn meeting_actions(setup: &CallSetup, links: &Value, controls: &mut Controls, hand: &mut RaisedHand, chain_id: &str) {
+fn meeting_actions(
+    setup: &CallSetup,
+    links: &Value,
+    controls: &mut Controls,
+    hand: &mut RaisedHand,
+    chain_id: &str,
+) {
     let link = |name: &str| links[name].as_str().map(str::to_string);
     // Others see us muted from our endpoint state; the silence we send doesn't tell them.
     let muted = controls.muted.load(Ordering::Relaxed);
@@ -2020,27 +2766,38 @@ fn meeting_actions(setup: &CallSetup, links: &Value, controls: &mut Controls, ha
                 "endpointState": {"endpointStateSequenceNumber": hand.endpoint_sequence, "endpointProperties": {"preheatProperties": 0}, "state": {"isMuted": muted}},
             });
             if let Err(e) = post_json(setup, &url, &body, chain_id) {
-                call_log(&format!("telling others we're {} failed: {e}", if muted { "muted" } else { "unmuted" }));
+                call_log(&format!(
+                    "telling others we're {} failed: {e}",
+                    if muted { "muted" } else { "unmuted" }
+                ));
             }
         }
         hand.muted_told = Some(muted);
     }
     match controls.hand.take() {
         Some(true) if hand.state_id.is_none() => {
-            let Some(url) = link("publishState") else { return call_log("raise hand: no link in this call") };
+            let Some(url) = link("publishState") else {
+                return call_log("raise hand: no link in this call");
+            };
             hand.sequence += 1;
             let body = json!({
                 "from": from_participant(setup),
                 "publishedState": {"content": {"skinTone": 0}, "level": "user", "stateType": "raiseHands", "sequenceNumber": hand.sequence},
             });
             match post_json(setup, &url, &body, chain_id) {
-                Ok(v) => hand.state_id = v["publishStateResponse"]["stateId"].as_str().map(str::to_string),
+                Ok(v) => {
+                    hand.state_id = v["publishStateResponse"]["stateId"]
+                        .as_str()
+                        .map(str::to_string)
+                }
                 Err(e) => call_log(&format!("raise hand failed: {e}")),
             }
             call_log(&format!("hand raised: {}", hand.state_id.is_some()));
         }
         Some(false) => {
-            let (Some(url), Some(id)) = (link("removeState"), hand.state_id.take()) else { return };
+            let (Some(url), Some(id)) = (link("removeState"), hand.state_id.take()) else {
+                return;
+            };
             hand.sequence += 1;
             let body = json!({"from": from_participant(setup), "sequenceNumber": hand.sequence, "scope": "specified", "stateIds": [id]});
             if let Err(e) = post_json(setup, &url, &body, chain_id) {
@@ -2050,7 +2807,9 @@ fn meeting_actions(setup: &CallSetup, links: &Value, controls: &mut Controls, ha
         _ => {}
     }
     for name in controls.reactions.drain(..) {
-        let Some(url) = link("sendMessage") else { return call_log("reaction: no link in this call") };
+        let Some(url) = link("sendMessage") else {
+            return call_log("reaction: no link in this call");
+        };
         let body = json!({
             "from": from_participant(setup),
             "messageContent": [{
@@ -2067,7 +2826,10 @@ fn meeting_actions(setup: &CallSetup, links: &Value, controls: &mut Controls, ha
     }
 }
 
-fn hang_up_requested(commands: &mpsc::Receiver<CallCmd>, controls: &mut Controls) -> Option<String> {
+fn hang_up_requested(
+    commands: &mpsc::Receiver<CallCmd>,
+    controls: &mut Controls,
+) -> Option<String> {
     loop {
         match commands.try_recv() {
             Ok(CallCmd::HangUp) => return Some("Call ended.".into()),
@@ -2132,7 +2894,10 @@ fn add_participant(
         .send()
         .map_err(crate::api::unreachable("Teams calling"))?;
     if !resp.status().is_success() {
-        return Err(format!("Teams couldn't add the other side to the call ({}).", resp.status()));
+        return Err(format!(
+            "Teams couldn't add the other side to the call ({}).",
+            resp.status()
+        ));
     }
     Ok(())
 }
@@ -2143,12 +2908,16 @@ const HANG_UP_STEP: Duration = Duration::from_secs(3);
 /// Ends our leg of an answered call; the same `callEnd` shape declining takes.
 fn end_leg(setup: &CallSetup, url: &str) -> Result<(), String> {
     let body = json!({"callEnd": {"reason": "noError", "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated", "resultCategories": ["Success"]}});
-    calling_request(setup.trouter.http.delete(url), setup, &crate::api::new_uuid())
-        .timeout(HANG_UP_STEP)
-        .json(&body)
-        .send()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    calling_request(
+        setup.trouter.http.delete(url),
+        setup,
+        &crate::api::new_uuid(),
+    )
+    .timeout(HANG_UP_STEP)
+    .json(&body)
+    .send()
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 /// Leaves the conversation. Before anyone answered (`cancel`) it carries the web client's
@@ -2183,8 +2952,18 @@ fn from_participant(setup: &CallSetup) -> Value {
 fn client_location() -> String {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
-        .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty() && s != "C" && s != "POSIX"))
-        .and_then(|l| l.split(['.', '@']).next()?.split('_').nth(1).map(str::to_uppercase))
+        .find_map(|v| {
+            std::env::var(v)
+                .ok()
+                .filter(|s| !s.is_empty() && s != "C" && s != "POSIX")
+        })
+        .and_then(|l| {
+            l.split(['.', '@'])
+                .next()?
+                .split('_')
+                .nth(1)
+                .map(str::to_uppercase)
+        })
         .filter(|c| c.len() == 2)
         .unwrap_or_default()
 }
@@ -2203,9 +2982,15 @@ fn epconv_body(setup: &CallSetup, ngc_offer: &str, link: &dyn Fn(&str, &str) -> 
     body
 }
 
-fn epconv_template(setup: &CallSetup, ngc_offer: &str, link: &dyn Fn(&str, &str) -> String) -> Value {
+fn epconv_template(
+    setup: &CallSetup,
+    ngc_offer: &str,
+    link: &dyn Fn(&str, &str) -> String,
+) -> Value {
     let conv = |name: &str| link("conversation", name);
-    let media_leg: String = (0..32).map(|_| format!("{:X}", rand::random::<u8>() % 16)).collect();
+    let media_leg: String = (0..32)
+        .map(|_| format!("{:X}", rand::random::<u8>() % 16))
+        .collect();
     json!({
         "conversationRequest": {
             "conversationType": null,
@@ -2323,7 +3108,9 @@ fn relay_credentials(setup: &CallSetup) -> Result<RTCIceServer, String> {
         .header("x-skypetoken", &setup.trouter.skype_token)
         .send()
         .map_err(crate::api::unreachable("Teams media relays"))?;
-    let v: Value = resp.json().map_err(|e| format!("Media relay answer: {e}"))?;
+    let v: Value = resp
+        .json()
+        .map_err(|e| format!("Media relay answer: {e}"))?;
     let host = match setup.region.as_str() {
         "amer" | "noam" => "gateway-us.az.relay.teams.cloud.microsoft",
         "emea" | "euro" => "gateway-eu.az.relay.teams.cloud.microsoft",
@@ -2336,7 +3123,10 @@ fn relay_credentials(setup: &CallSetup) -> Result<RTCIceServer, String> {
     let server = turn_server(host).unwrap_or_else(|| format!("{host}:3478"));
     call_log(&format!("media relay: {server}"));
     Ok(RTCIceServer {
-        urls: vec![format!("stun:{server}"), format!("turn:{server}?transport=udp")],
+        urls: vec![
+            format!("stun:{server}"),
+            format!("turn:{server}?transport=udp"),
+        ],
         username: v["username"].as_str().unwrap_or_default().to_string(),
         credential: v["password"].as_str().unwrap_or_default().to_string(),
         ..Default::default()
@@ -2373,7 +3163,10 @@ fn turn_server(host: &str) -> Option<String> {
                 // ALTERNATE-SERVER: family, port, IPv4 address (not XOR-ed).
                 0x8023 if len >= 8 && value[1] == 0x01 => {
                     let port = u16::from_be_bytes([value[2], value[3]]);
-                    alternate = Some(SocketAddr::from(([value[4], value[5], value[6], value[7]], port)));
+                    alternate = Some(SocketAddr::from((
+                        [value[4], value[5], value[6], value[7]],
+                        port,
+                    )));
                 }
                 _ => {}
             }
@@ -2395,13 +3188,17 @@ enum Codec {
 }
 
 fn h264_codec() -> RTCRtpCodecParameters {
-    let fb = |typ: &str, parameter: &str| rtc::rtp_transceiver::rtp_sender::RTCPFeedback { typ: typ.into(), parameter: parameter.into() };
+    let fb = |typ: &str, parameter: &str| rtc::rtp_transceiver::rtp_sender::RTCPFeedback {
+        typ: typ.into(),
+        parameter: parameter.into(),
+    };
     RTCRtpCodecParameters {
         rtp_codec: RTCRtpCodec {
             mime_type: MIME_TYPE_H264.to_owned(),
             clock_rate: 90_000,
             channels: 0,
-            sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42c01f".to_owned(),
+            sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42c01f"
+                .to_owned(),
             rtcp_feedback: vec![fb("nack", ""), fb("nack", "pli"), fb("ccm", "fir")],
         },
         payload_type: H264_PT,
@@ -2412,7 +3209,13 @@ fn h264_codec() -> RTCRtpCodecParameters {
 impl Codec {
     fn params(self) -> RTCRtpCodecParameters {
         let (mime, clock_rate, channels, fmtp, pt) = match self {
-            Codec::Opus => (MIME_TYPE_OPUS, audio::RATE, 2, "minptime=10;useinbandfec=1", OPUS_PT),
+            Codec::Opus => (
+                MIME_TYPE_OPUS,
+                audio::RATE,
+                2,
+                "minptime=10;useinbandfec=1",
+                OPUS_PT,
+            ),
             Codec::Pcmu => (MIME_TYPE_PCMU, crate::g711::RATE, 1, "", PCMU_PT),
         };
         RTCRtpCodecParameters {
@@ -2464,24 +3267,42 @@ impl PeerConnectionEventHandler for Handler {
     }
 
     async fn on_data_channel(&self, channel: Arc<dyn webrtc::data_channel::DataChannel>) {
-        call_log(&format!("the other side opened data channel {:?}", channel.label().await.unwrap_or_default()));
+        call_log(&format!(
+            "the other side opened data channel {:?}",
+            channel.label().await.unwrap_or_default()
+        ));
         if let Ok(mut slot) = self.their_channel.lock() {
             *slot = Some(channel);
         }
     }
 
     async fn on_track(&self, track: Arc<dyn TrackRemote>) {
-        call_log(&format!("remote track {:?} ssrcs {:?}", track.kind().await, track.ssrcs().await));
+        call_log(&format!(
+            "remote track {:?} ssrcs {:?}",
+            track.kind().await,
+            track.ssrcs().await
+        ));
         if track.kind().await == RtpCodecKind::Video {
             if let Some(remotes) = &self.remote_video {
                 let ssrc = track.ssrcs().await.first().copied();
-                let slot = ssrc.and_then(|s| self.slot_of.lock().ok()?.get(&s).copied()).unwrap_or(0);
-                let target = if slot == SCREEN_SLOT { self.screen.clone() } else { remotes[slot.min(remotes.len() - 1)].clone() };
+                let slot = ssrc
+                    .and_then(|s| self.slot_of.lock().ok()?.get(&s).copied())
+                    .unwrap_or(0);
+                let target = if slot == SCREEN_SLOT {
+                    self.screen.clone()
+                } else {
+                    remotes[slot.min(remotes.len() - 1)].clone()
+                };
                 tokio::spawn(play_video(track, target));
             }
             return;
         }
-        tokio::spawn(play_remote(track, self.playback.clone(), self.codec, self.talking.clone()));
+        tokio::spawn(play_remote(
+            track,
+            self.playback.clone(),
+            self.codec,
+            self.talking.clone(),
+        ));
     }
 }
 
@@ -2534,19 +3355,29 @@ impl Media {
         };
         self.pc.set_local_description(local).await.map_err(err)?;
         let _ = tokio::time::timeout(Duration::from_secs(5), self.gathered.recv()).await;
-        Ok(self.pc.local_description().await.ok_or("Call setup: no local description")?.sdp)
+        Ok(self
+            .pc
+            .local_description()
+            .await
+            .ok_or("Call setup: no local description")?
+            .sdp)
     }
 }
 
 /// Whether an incoming call's notice is a person's direct call carrying their own offer
 /// (otherwise Teams' media processor makes us one when asked).
 pub fn direct_offer_in(notice: &Value) -> bool {
-    notice["conversationInvitation"]["isMultiParty"] == false && notice["callNotification"]["mediaContent"]["blob"].is_string()
+    notice["conversationInvitation"]["isMultiParty"] == false
+        && notice["callNotification"]["mediaContent"]["blob"].is_string()
 }
 
 /// "3 host, 2 public, 2 relay candidates; address c=IN IP4 …": what an SDP offers to connect.
 fn candidates(sdp: &str) -> String {
-    let count = |typ: &str| sdp.lines().filter(|l| l.starts_with("a=candidate:") && l.contains(&format!(" typ {typ}"))).count();
+    let count = |typ: &str| {
+        sdp.lines()
+            .filter(|l| l.starts_with("a=candidate:") && l.contains(&format!(" typ {typ}")))
+            .count()
+    };
     format!(
         "{} host, {} public, {} relay candidates; address {}",
         count("host"),
@@ -2605,12 +3436,18 @@ async fn build_media(
 ) -> Result<Media, String> {
     let err = |e: webrtc::error::Error| format!("Call setup: {e}");
     let mut engine = MediaEngine::default();
-    engine.register_codec(codec.params(), RtpCodecKind::Audio).map_err(err)?;
+    engine
+        .register_codec(codec.params(), RtpCodecKind::Audio)
+        .map_err(err)?;
     if remote_video.is_some() {
-        engine.register_codec(h264_codec(), RtpCodecKind::Video).map_err(err)?;
+        engine
+            .register_codec(h264_codec(), RtpCodecKind::Video)
+            .map_err(err)?;
     }
     let registry = register_default_interceptors(Registry::new(), &mut engine).map_err(err)?;
-    let config = RTCConfigurationBuilder::new().with_ice_servers(vec![relay]).build();
+    let config = RTCConfigurationBuilder::new()
+        .with_ice_servers(vec![relay])
+        .build();
     let (gathered_tx, gathered) = tokio::sync::mpsc::unbounded_channel();
     let their_channel: TheirChannel = Default::default();
     let handler = Arc::new(Handler {
@@ -2634,7 +3471,9 @@ async fn build_media(
     // A person's Teams opens the data channel itself, whichever DTLS side it is; webrtc-rs
     // takes that only on the DTLS server's side, so we're that side in calls between two people.
     if one_to_one {
-        let settings = webrtc::peer_connection::SettingEngineBuilder::new().with_answering_dtls_role(rtc::peer_connection::transport::RTCDtlsRole::Server).build();
+        let settings = webrtc::peer_connection::SettingEngineBuilder::new()
+            .with_answering_dtls_role(rtc::peer_connection::transport::RTCDtlsRole::Server)
+            .build();
         builder = builder.with_setting_engine(settings);
     }
     let pc = builder.build().await.map_err(err)?;
@@ -2660,7 +3499,9 @@ async fn build_media(
         )
         .map_err(err)?,
     );
-    pc.add_track(track.clone() as Arc<dyn TrackLocal>).await.map_err(err)?;
+    pc.add_track(track.clone() as Arc<dyn TrackLocal>)
+        .await
+        .map_err(err)?;
     let mut video_sender = None;
     let video = match remote_video {
         Some(_) => {
@@ -2684,7 +3525,10 @@ async fn build_media(
                 )
                 .map_err(err)?,
             );
-            let sender = pc.add_track(v.clone() as Arc<dyn TrackLocal>).await.map_err(err)?;
+            let sender = pc
+                .add_track(v.clone() as Arc<dyn TrackLocal>)
+                .await
+                .map_err(err)?;
             video_sender = Some(sender);
             // A second video section only for receiving: the media processor sends the
             // other participant's video into its slot when asked (see `request_video`). Our
@@ -2696,27 +3540,29 @@ async fn build_media(
             // none: the other side's video comes on the main video section, and a second
             // "main-video" section in the offer keeps some Teams clients (desktop) from ringing.
             for n in 0..if with_data { SLOTS } else { 0 } {
-            let slot = Arc::new(
-                TrackLocalStaticSample::new(
-                    Instant::now(),
-                    MediaStreamTrack::new(
-                        "notteams-receive".into(),
-                        format!("notteams-receive-video-{n}"),
-                        format!("receive-video-{n}"),
-                        RtpCodecKind::Video,
-                        vec![RTCRtpEncodingParameters {
-                            rtp_coding_parameters: RTCRtpCodingParameters {
-                                ssrc: Some(rand::random::<u32>()),
+                let slot = Arc::new(
+                    TrackLocalStaticSample::new(
+                        Instant::now(),
+                        MediaStreamTrack::new(
+                            "notteams-receive".into(),
+                            format!("notteams-receive-video-{n}"),
+                            format!("receive-video-{n}"),
+                            RtpCodecKind::Video,
+                            vec![RTCRtpEncodingParameters {
+                                rtp_coding_parameters: RTCRtpCodingParameters {
+                                    ssrc: Some(rand::random::<u32>()),
+                                    ..Default::default()
+                                },
+                                codec: h264_codec().rtp_codec,
                                 ..Default::default()
-                            },
-                            codec: h264_codec().rtp_codec,
-                            ..Default::default()
-                        }],
-                    ),
-                )
-                .map_err(err)?,
-            );
-            pc.add_track(slot as Arc<dyn TrackLocal>).await.map_err(err)?;
+                            }],
+                        ),
+                    )
+                    .map_err(err)?,
+                );
+                pc.add_track(slot as Arc<dyn TrackLocal>)
+                    .await
+                    .map_err(err)?;
             }
             Some(v)
         }
@@ -2737,7 +3583,10 @@ async fn build_media(
                     crate::sdp_ngc::SHARE_LABEL.into(),
                     RtpCodecKind::Video,
                     vec![RTCRtpEncodingParameters {
-                        rtp_coding_parameters: RTCRtpCodingParameters { ssrc: Some(rand::random::<u32>()), ..Default::default() },
+                        rtp_coding_parameters: RTCRtpCodingParameters {
+                            ssrc: Some(rand::random::<u32>()),
+                            ..Default::default()
+                        },
                         codec: h264_codec().rtp_codec,
                         ..Default::default()
                     }],
@@ -2746,7 +3595,10 @@ async fn build_media(
             .map_err(err)?,
         );
         if share_section == ShareSection::Offered {
-            let transceiver = pc.add_transceiver_from_track(t.clone() as Arc<dyn TrackLocal>, None).await.map_err(err)?;
+            let transceiver = pc
+                .add_transceiver_from_track(t.clone() as Arc<dyn TrackLocal>, None)
+                .await
+                .map_err(err)?;
             if let Ok(mut slot) = share_sender.lock() {
                 *slot = transceiver.sender().await.ok().flatten();
             }
@@ -2756,8 +3608,27 @@ async fn build_media(
     }
     // Created before the offer, as the web client does, so the offer carries its section. In a
     // one-to-one call it carries the share subscriptions (`p2plink`).
-    let data = if share_section == ShareSection::Offered || one_to_one { Some(pc.create_data_channel(crate::datalink::LABEL, None).await.map_err(err)?) } else { None };
-    Ok(Media { pc, track, video, video_sender, data, share, share_sender, share_transceiver, their_channel, gathered })
+    let data = if share_section == ShareSection::Offered || one_to_one {
+        Some(
+            pc.create_data_channel(crate::datalink::LABEL, None)
+                .await
+                .map_err(err)?,
+        )
+    } else {
+        None
+    };
+    Ok(Media {
+        pc,
+        track,
+        video,
+        video_sender,
+        data,
+        share,
+        share_sender,
+        share_transceiver,
+        their_channel,
+        gathered,
+    })
 }
 
 async fn send_microphone(
@@ -2767,7 +3638,9 @@ async fn send_microphone(
 ) {
     let mut encoder = match codec {
         Codec::Opus => {
-            let Ok(mut e) = opus::Encoder::new(audio::RATE, opus::Channels::Mono, opus::Application::Voip) else {
+            let Ok(mut e) =
+                opus::Encoder::new(audio::RATE, opus::Channels::Mono, opus::Application::Voip)
+            else {
                 return;
             };
             let _ = e.set_inband_fec(true);
@@ -2776,7 +3649,9 @@ async fn send_microphone(
         Codec::Pcmu => None,
     };
     let pt = codec.params().payload_type;
-    let Some(ssrc) = track.ssrcs().await.first().copied() else { return };
+    let Some(ssrc) = track.ssrcs().await.first().copied() else {
+        return;
+    };
     let mut packet = vec![0u8; 1500];
     while let Some(frame) = frames.recv().await {
         let data = match encoder.as_mut() {
@@ -2800,8 +3675,15 @@ async fn send_microphone(
     }
 }
 
-async fn send_video(track: Arc<TrackLocalStaticSample>, sender: SenderSlot, mut frames: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>, fps: u32) {
-    let Some(ssrc) = track.ssrcs().await.first().copied() else { return };
+async fn send_video(
+    track: Arc<TrackLocalStaticSample>,
+    sender: SenderSlot,
+    mut frames: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+    fps: u32,
+) {
+    let Some(ssrc) = track.ssrcs().await.first().copied() else {
+        return;
+    };
     // The media processor takes 107; a person's client offers its own number (102...), and a
     // renegotiation can change it, so it's looked up now and then, and for each new sender.
     let mut pt = H264_PT;
@@ -2815,7 +3697,12 @@ async fn send_video(track: Arc<TrackLocalStaticSample>, sender: SenderSlot, mut 
         };
         if frames_sent % 30 == 0 || new_sender {
             if let Some(s) = &current {
-                if let Some(p) = s.get_parameters().await.ok().and_then(|p| p.rtp_parameters.codecs.first().map(|c| c.payload_type)) {
+                if let Some(p) = s
+                    .get_parameters()
+                    .await
+                    .ok()
+                    .and_then(|p| p.rtp_parameters.codecs.first().map(|c| c.payload_type))
+                {
                     pt = p;
                 }
             }
@@ -2880,20 +3767,33 @@ async fn play_video(track: Arc<dyn TrackRemote>, latest: crate::camera::Latest) 
     // changes when the slot gets someone else's video.
     let mut source: Option<u64> = None;
     while let Some(event) = track.poll().await {
-        let TrackRemoteEvent::OnRtpPacket(packet) = event else { continue };
+        let TrackRemoteEvent::OnRtpPacket(packet) = event else {
+            continue;
+        };
         if let Some(c) = packet.header.csrc.first().map(|c| *c as u64) {
             if source != Some(c) {
-                call_log(&format!("video on ssrc {} now from source {c}", packet.header.ssrc));
+                call_log(&format!(
+                    "video on ssrc {} now from source {c}",
+                    packet.header.ssrc
+                ));
                 source = Some(c);
             }
         }
         let picture = latest.lock().ok().and_then(|f| f.as_ref().map(|f| f.seq));
         if keyframes.due(picture) {
             let ssrc = packet.header.ssrc;
-            let pli = rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication { sender_ssrc: 0, media_ssrc: ssrc };
+            let pli =
+                rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication {
+                    sender_ssrc: 0,
+                    media_ssrc: ssrc,
+                };
             let sent = track.write_rtcp(vec![Box::new(pli)]).await;
             if keyframes.asked <= 3 || keyframes.asked % 20 == 0 {
-                call_log(&format!("video on ssrc {ssrc}: no picture yet, asked for a keyframe (#{}): {:?}", keyframes.asked, sent.map(|_| ())));
+                call_log(&format!(
+                    "video on ssrc {ssrc}: no picture yet, asked for a keyframe (#{}): {:?}",
+                    keyframes.asked,
+                    sent.map(|_| ())
+                ));
             }
         }
         // Locks onto the first payload type seen: H.264's number varies with who offered it,
@@ -2905,7 +3805,10 @@ async fn play_video(track: Arc<dyn TrackRemote>, latest: crate::camera::Latest) 
         if let Some(unit) = depacketizer.push(&packet.payload, packet.header.marker) {
             units += 1;
             if units == 1 || units % 300 == 0 {
-                call_log(&format!("video received: unit #{units}, {} bytes", unit.len()));
+                call_log(&format!(
+                    "video received: unit #{units}, {} bytes",
+                    unit.len()
+                ));
             }
             if tx.send((unit, source)).is_err() {
                 return;
@@ -2914,18 +3817,31 @@ async fn play_video(track: Arc<dyn TrackRemote>, latest: crate::camera::Latest) 
     }
 }
 
-async fn play_remote(track: Arc<dyn TrackRemote>, playback: audio::Playback, codec: Codec, talking: Talking) {
+async fn play_remote(
+    track: Arc<dyn TrackRemote>,
+    playback: audio::Playback,
+    codec: Codec,
+    talking: Talking,
+) {
     let mut heard = std::collections::HashSet::new();
-    let Ok(mut decoder) = opus::Decoder::new(audio::RATE, opus::Channels::Mono) else { return };
+    let Ok(mut decoder) = opus::Decoder::new(audio::RATE, opus::Channels::Mono) else {
+        return;
+    };
     let mut pcm = vec![0i16; audio::FRAME * 6];
     let mut last = 0i16;
     let debug = crate::brand::env("CALL_DEBUG").is_some();
     let mut seen = 0u64;
     while let Some(event) = track.poll().await {
-        let TrackRemoteEvent::OnRtpPacket(packet) = event else { continue };
+        let TrackRemoteEvent::OnRtpPacket(packet) = event else {
+            continue;
+        };
         seen += 1;
         if debug && (seen < 4 || seen % 250 == 0) {
-            eprintln!("call: rtp #{seen} pt {} {} bytes", packet.header.payload_type, packet.payload.len());
+            eprintln!(
+                "call: rtp #{seen} pt {} {} bytes",
+                packet.header.payload_type,
+                packet.payload.len()
+            );
         }
         if !packet.header.csrc.is_empty() {
             let now = Instant::now();
@@ -2950,7 +3866,11 @@ async fn play_remote(track: Arc<dyn TrackRemote>, playback: audio::Playback, cod
                 }
             }
             (Codec::Pcmu, PCMU_PT | PCMA_PT) => {
-                let samples = crate::g711::decode_to_48k(&packet.payload, packet.header.payload_type == PCMA_PT, &mut last);
+                let samples = crate::g711::decode_to_48k(
+                    &packet.payload,
+                    packet.header.payload_type == PCMA_PT,
+                    &mut last,
+                );
                 audio::push_playback(&playback, &samples);
             }
             _ => {}
@@ -2964,13 +3884,25 @@ fn inbound_summary(report: &webrtc::peer_connection::RTCStatsReport) -> String {
     use webrtc::peer_connection::RTCStatsReportEntry as E;
     let field = |text: &str, name: &str| -> Option<String> {
         let i = text.find(&format!("{name}: "))? + name.len() + 2;
-        Some(text[i..].split([',', ' ', '}']).next()?.trim_matches('"').to_string())
+        Some(
+            text[i..]
+                .split([',', ' ', '}'])
+                .next()?
+                .trim_matches('"')
+                .to_string(),
+        )
     };
     let mut parts = Vec::new();
     for e in report.iter() {
         let text = format!("{e:?}");
         match e {
-            E::Transport(_) => parts.insert(0, format!("in: {} B", field(&text, "bytes_received").unwrap_or_default())),
+            E::Transport(_) => parts.insert(
+                0,
+                format!(
+                    "in: {} B",
+                    field(&text, "bytes_received").unwrap_or_default()
+                ),
+            ),
             E::InboundRtp(_) => parts.push(format!(
                 "{} {}: {} pkts",
                 field(&text, "kind").unwrap_or_default().to_lowercase(),
@@ -2979,10 +3911,15 @@ fn inbound_summary(report: &webrtc::peer_connection::RTCStatsReport) -> String {
             )),
             // Our video going out (camera, screen), so a share nobody sees can be told apart
             // from one that never left.
-            E::OutboundRtp(_) if field(&text, "kind").is_some_and(|k| k.eq_ignore_ascii_case("video")) => {
+            E::OutboundRtp(_)
+                if field(&text, "kind").is_some_and(|k| k.eq_ignore_ascii_case("video")) =>
+            {
                 let sent = field(&text, "packets_sent").unwrap_or_default();
                 if sent != "0" {
-                    parts.push(format!("out video {}: {sent} pkts", field(&text, "ssrc").unwrap_or_default()));
+                    parts.push(format!(
+                        "out video {}: {sent} pkts",
+                        field(&text, "ssrc").unwrap_or_default()
+                    ));
                 }
             }
             _ => {}
@@ -3004,8 +3941,16 @@ pub fn call_log(line: &str) {
             let _ = std::fs::write(&path, &text[start..]);
         }
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        let _ = writeln!(f, "{} {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = writeln!(
+            f,
+            "{} {line}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+        );
     }
 }
 
@@ -3013,9 +3958,13 @@ pub fn call_log(line: &str) {
 pub fn decode_gz_field(v: &Value) -> Option<Value> {
     use base64::Engine;
     use std::io::Read;
-    let raw = base64::engine::general_purpose::STANDARD.decode(v.as_str()?.trim()).ok()?;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(v.as_str()?.trim())
+        .ok()?;
     let mut text = String::new();
-    flate2::read::GzDecoder::new(raw.as_slice()).read_to_string(&mut text).ok()?;
+    flate2::read::GzDecoder::new(raw.as_slice())
+        .read_to_string(&mut text)
+        .ok()?;
     serde_json::from_str(&text).ok()
 }
 
@@ -3037,8 +3986,16 @@ impl log::Log for StackLog {
         if meta.target().starts_with("arboard") {
             return meta.level() <= log::Level::Warn;
         }
-        let max = if crate::brand::env("CALL_DEBUG").is_some() || data_channel_detail(meta.target()) { log::Level::Debug } else { log::Level::Warn };
-        meta.level() <= max && (meta.target().starts_with("rtc") || meta.target().starts_with("webrtc") || meta.target().starts_with("interceptor"))
+        let max = if crate::brand::env("CALL_DEBUG").is_some() || data_channel_detail(meta.target())
+        {
+            log::Level::Debug
+        } else {
+            log::Level::Warn
+        };
+        meta.level() <= max
+            && (meta.target().starts_with("rtc")
+                || meta.target().starts_with("webrtc")
+                || meta.target().starts_with("interceptor"))
     }
 
     fn log(&self, record: &log::Record<'_>) {
@@ -3046,20 +4003,33 @@ impl log::Log for StackLog {
             return;
         }
         if record.target().starts_with("arboard") {
-            crate::clipboard::note(&format!("[{} {}] {}", record.level(), record.target(), record.args()));
+            crate::clipboard::note(&format!(
+                "[{} {}] {}",
+                record.level(),
+                record.target(),
+                record.args()
+            ));
             return;
         }
         if record.level() > log::Level::Warn && data_channel_detail(record.target()) {
             // Every packet passing the handlers says so; those lines would fill the allowance.
             let text = record.args().to_string();
-            if text.contains("ypass") || text.contains("data channel message from handle_") || DATA_CHANNEL_DETAIL.fetch_add(1, Ordering::Relaxed) >= DATA_CHANNEL_DETAIL_LINES {
+            if text.contains("ypass")
+                || text.contains("data channel message from handle_")
+                || DATA_CHANNEL_DETAIL.fetch_add(1, Ordering::Relaxed) >= DATA_CHANNEL_DETAIL_LINES
+            {
                 return;
             }
         }
         let text = record.args().to_string();
         // Expected while a call sets up (media before encryption is ready) or on any busy
         // network (local discovery); hundreds of these would hide what matters.
-        const ROUTINE: [&str; 4] = ["srtp_context is not set yet", "mDNS answers", "not a valid local candidate", "unhandled STUN packet"];
+        const ROUTINE: [&str; 4] = [
+            "srtp_context is not set yet",
+            "mDNS answers",
+            "not a valid local candidate",
+            "unhandled STUN packet",
+        ];
         if record.level() > log::Level::Error && ROUTINE.iter().any(|r| text.contains(r)) {
             return;
         }
@@ -3082,13 +4052,35 @@ pub fn install_stack_log() {
 pub fn direct_request_for_inspection(mut setup: CallSetup, surl: &str) -> Result<Value, String> {
     setup.endpoint_id = crate::incoming::web_calling_endpoint(&setup.endpoint_id);
     let relay = relay_credentials(&setup)?;
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(|e| e.to_string())?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
     let (states, _states_rx) = mpsc::channel();
     let feeds = VideoFeeds::default();
     let agent = crate::api::new_uuid();
-    let link = |kind: &str, name: &str| format!("{surl}callAgent/{agent}/{:08x}/{kind}/{name}/", rand::random::<u32>());
+    let link = |kind: &str, name: &str| {
+        format!(
+            "{surl}callAgent/{agent}/{:08x}/{kind}/{name}/",
+            rand::random::<u32>()
+        )
+    };
     rt.block_on(async {
-        let mut media = build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Offered, false).await?;
+        let mut media = build_media(
+            relay,
+            states,
+            Default::default(),
+            Codec::Opus,
+            Some(feeds.remotes.clone()),
+            Default::default(),
+            feeds.screen_remote.clone(),
+            feeds.talking.clone(),
+            false,
+            ShareSection::Offered,
+            false,
+        )
+        .await?;
         let offer = media.local_sdp(None).await?;
         let _ = media.pc.close().await;
         Ok(epconv_body(&setup, &crate::sdp_ngc::to_ngc(&offer), &link))
@@ -3098,12 +4090,32 @@ pub fn direct_request_for_inspection(mut setup: CallSetup, surl: &str) -> Result
 /// The offer a call to a person sends, in Teams' dialect, for comparing with the web client's
 /// (`notteams --diagnose offer`). Builds the media without calling anyone.
 pub fn direct_offer_for_inspection() -> Result<String, String> {
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(|e| e.to_string())?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
     let (states, _states_rx) = mpsc::channel();
     let feeds = VideoFeeds::default();
-    let relay = RTCIceServer { urls: vec![], ..Default::default() };
+    let relay = RTCIceServer {
+        urls: vec![],
+        ..Default::default()
+    };
     rt.block_on(async {
-        let mut media = build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Offered, false).await?;
+        let mut media = build_media(
+            relay,
+            states,
+            Default::default(),
+            Codec::Opus,
+            Some(feeds.remotes.clone()),
+            Default::default(),
+            feeds.screen_remote.clone(),
+            feeds.talking.clone(),
+            false,
+            ShareSection::Offered,
+            false,
+        )
+        .await?;
         let offer = media.local_sdp(None).await?;
         let _ = media.pc.close().await;
         Ok(crate::sdp_ngc::to_ngc(&offer))
@@ -3132,8 +4144,12 @@ mod tests {
         rt.block_on(async {
             let err = |e: webrtc::error::Error| e.to_string();
             let mut engine = MediaEngine::default();
-            engine.register_codec(Codec::Opus.params(), RtpCodecKind::Audio).map_err(err)?;
-            engine.register_codec(h264_codec(), RtpCodecKind::Video).map_err(err)?;
+            engine
+                .register_codec(Codec::Opus.params(), RtpCodecKind::Audio)
+                .map_err(err)?;
+            engine
+                .register_codec(h264_codec(), RtpCodecKind::Video)
+                .map_err(err)?;
             let pc = PeerConnectionBuilder::new()
                 .with_media_engine(engine)
                 .with_handler(Arc::new(Quiet))
@@ -3142,7 +4158,9 @@ mod tests {
                 .build()
                 .await
                 .map_err(err)?;
-            pc.set_remote_description(RTCSessionDescription::offer(sdp).map_err(err)?).await.map_err(err)
+            pc.set_remote_description(RTCSessionDescription::offer(sdp).map_err(err)?)
+                .await
+                .map_err(err)
         })
     }
 
@@ -3166,7 +4184,10 @@ mod tests {
         );
         let raw = crate::sdp_ngc::from_ngc(&offer);
         let raw_result = webrtc_takes(raw);
-        assert!(raw_result.as_ref().is_err_and(|e| e.contains("ice-ufrag")), "the raw offer shows the problem: {raw_result:?}");
+        assert!(
+            raw_result.as_ref().is_err_and(|e| e.contains("ice-ufrag")),
+            "the raw offer shows the problem: {raw_result:?}"
+        );
         let conv = crate::sdp_ngc::peer_offer(&offer);
         webrtc_takes(conv.sdp.clone()).unwrap_or_else(|e| panic!("{e}\n{}", conv.sdp));
     }
@@ -3186,15 +4207,30 @@ mod tests {
     }
 
     fn peer_sdp(bundle: &str, sections: &[String]) -> String {
-        format!("v=0\r\no=- 1 2 IN IP4 192.0.2.10\r\ns=session\r\nc=IN IP4 192.0.2.10\r\nb=CT:4000\r\nt=0 0\r\na=group:BUNDLE {bundle}\r\n{}", sections.concat())
+        format!(
+            "v=0\r\no=- 1 2 IN IP4 192.0.2.10\r\ns=session\r\nc=IN IP4 192.0.2.10\r\nb=CT:4000\r\nt=0 0\r\na=group:BUNDLE {bundle}\r\n{}",
+            sections.concat()
+        )
     }
 
     fn audio(setup: &str, direction: &str) -> String {
-        peer_section("m=audio 50000 RTP/SAVP 102 0", Some("audio_0"), &format!("a=x-ssrc-range:1000-1000\r\na=rtpmap:102 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\na=setup:{setup}\r\na={direction}\r\n"))
+        peer_section(
+            "m=audio 50000 RTP/SAVP 102 0",
+            Some("audio_0"),
+            &format!(
+                "a=x-ssrc-range:1000-1000\r\na=rtpmap:102 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\na=setup:{setup}\r\na={direction}\r\n"
+            ),
+        )
     }
 
     fn camera(setup: &str, direction: &str) -> String {
-        peer_section("m=video 50000 RTP/SAVP 107", Some("video_1"), &format!("a=x-ssrc-range:2000-2099\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\na=label:main-video\r\na=setup:{setup}\r\na={direction}\r\n"))
+        peer_section(
+            "m=video 50000 RTP/SAVP 107",
+            Some("video_1"),
+            &format!(
+                "a=x-ssrc-range:2000-2099\r\na=rtpmap:107 H264/90000\r\na=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\na=label:main-video\r\na=setup:{setup}\r\na={direction}\r\n"
+            ),
+        )
     }
 
     /// The other side's answer to our share offer `ngc`: our sections in order, the declined
@@ -3205,7 +4241,11 @@ mod tests {
         for (section, (mid, declined)) in ngc.split("\r\nm=").skip(1).zip(layout) {
             let share = section.contains("a=label:applicationsharing-video");
             let offered_off = section.split_whitespace().nth(1) == Some("0");
-            let kind = section.split_whitespace().next().unwrap_or_default().trim_start_matches("m=");
+            let kind = section
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim_start_matches("m=");
             sections.push(match kind {
                 _ if offered_off => peer_section(declined, None, ""),
                 "audio" => peer_section("m=audio 50000 RTP/SAVP 102 0", Some(mid), "a=x-ssrc-range:1000-1000\r\na=rtpmap:102 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\na=setup:active\r\na=sendrecv\r\n"),
@@ -3218,7 +4258,10 @@ mod tests {
                 ),
                 _ => peer_section(declined, None, ""),
             });
-            if !sections.last().is_some_and(|s| s.split_whitespace().nth(1) == Some("0")) {
+            if !sections
+                .last()
+                .is_some_and(|s| s.split_whitespace().nth(1) == Some("0"))
+            {
                 bundle.push(mid.clone());
             }
         }
@@ -3236,11 +4279,19 @@ mod tests {
         transceiver: &mut Option<Arc<dyn RtpTransceiver>>,
         role: Option<&'static str>,
     ) -> crate::sdp_ngc::Reoffer {
-        let std = share_offer(&pc, &track, &slot, transceiver, sending).await.expect("our offer");
+        let std = share_offer(&pc, &track, &slot, transceiver, sending)
+            .await
+            .expect("our offer");
         let offer = crate::sdp_ngc::reoffer_to_ngc(&std, &layout, role);
-        let theirs = crate::sdp_ngc::reoffer_answer(&peer_share_answer(&offer.ngc, &offer.layout), &offer.layout, &std);
+        let theirs = crate::sdp_ngc::reoffer_answer(
+            &peer_share_answer(&offer.ngc, &offer.layout),
+            &offer.layout,
+            &std,
+        );
         let desc = RTCSessionDescription::answer(theirs.clone()).expect("an answer");
-        pc.set_remote_description(desc).await.unwrap_or_else(|e| panic!("{e}\n--- ours\n{std}\n--- theirs\n{theirs}"));
+        pc.set_remote_description(desc)
+            .await
+            .unwrap_or_else(|e| panic!("{e}\n--- ours\n{std}\n--- theirs\n{theirs}"));
         offer
     }
 
@@ -3249,7 +4300,10 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().expect("a runtime");
         let (states, _states_rx) = mpsc::channel();
         let feeds = VideoFeeds::default();
-        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        let relay = RTCIceServer {
+            urls: vec![],
+            ..Default::default()
+        };
         rt.block_on(async {
             let mut media = build_media(relay, states, Default::default(), Codec::Pcmu, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Later, true)
                 .await
@@ -3331,14 +4385,37 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().expect("a runtime");
         let (states, _states_rx) = mpsc::channel();
         let feeds = VideoFeeds::default();
-        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        let relay = RTCIceServer {
+            urls: vec![],
+            ..Default::default()
+        };
         rt.block_on(async {
-            let mut media = build_media(relay, states, Default::default(), Codec::Pcmu, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Later, true)
-                .await
-                .expect("media");
-            let offer = |direction: &str| peer_sdp("audio_0 video_1", &[audio("actpass", "sendrecv"), camera("actpass", direction)]);
+            let mut media = build_media(
+                relay,
+                states,
+                Default::default(),
+                Codec::Pcmu,
+                Some(feeds.remotes.clone()),
+                Default::default(),
+                feeds.screen_remote.clone(),
+                feeds.talking.clone(),
+                false,
+                ShareSection::Later,
+                true,
+            )
+            .await
+            .expect("media");
+            let offer = |direction: &str| {
+                peer_sdp(
+                    "audio_0 video_1",
+                    &[audio("actpass", "sendrecv"), camera("actpass", direction)],
+                )
+            };
             let conv = crate::sdp_ngc::peer_offer(&offer("sendrecv"));
-            media.local_sdp(Some(conv.sdp.clone())).await.expect("our answer");
+            media
+                .local_sdp(Some(conv.sdp.clone()))
+                .await
+                .expect("our answer");
             // Their section receive-only (their share before they share), then sending.
             let conv = crate::sdp_ngc::peer_offer(&offer("recvonly"));
             let answer = answer_offer(&media.pc, &conv.sdp).await.expect("an answer");
@@ -3346,7 +4423,10 @@ mod tests {
             let conv = crate::sdp_ngc::peer_offer(&offer("sendonly"));
             let answer = answer_offer(&media.pc, &conv.sdp).await.expect("an answer");
             let video = answer.split("\nm=video").nth(1).unwrap_or_default();
-            assert!(video.contains("a=recvonly") || video.contains("a=sendrecv"), "we receive their video: {answer}");
+            assert!(
+                video.contains("a=recvonly") || video.contains("a=sendrecv"),
+                "we receive their video: {answer}"
+            );
             let _ = media.pc.close().await;
         });
     }
@@ -3356,7 +4436,10 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().expect("a runtime");
         let (states, _states_rx) = mpsc::channel();
         let feeds = VideoFeeds::default();
-        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        let relay = RTCIceServer {
+            urls: vec![],
+            ..Default::default()
+        };
         rt.block_on(async {
             let mut media = build_media(relay, states, Default::default(), Codec::Pcmu, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Later, true)
                 .await
@@ -3394,7 +4477,10 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().expect("a runtime");
         let (states, _states_rx) = mpsc::channel();
         let feeds = VideoFeeds::default();
-        let relay = RTCIceServer { urls: vec![], ..Default::default() };
+        let relay = RTCIceServer {
+            urls: vec![],
+            ..Default::default()
+        };
         rt.block_on(async {
             let mut media = build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Offered, true)
                 .await
@@ -3469,7 +4555,10 @@ mod tests {
     #[test]
     fn a_keyframe_is_asked_for_until_pictures_come() {
         let mut ask = KeyframeAsk::default();
-        assert!(ask.due(None), "the first packet with nothing shown asks at once");
+        assert!(
+            ask.due(None),
+            "the first packet with nothing shown asks at once"
+        );
         assert!(!ask.due(None), "not again straight away");
         ask.since = ask.since.map(|s| s - KEYFRAME_WAIT);
         ask.asked_at = ask.asked_at.map(|s| s - KEYFRAME_WAIT);
@@ -3482,15 +4571,24 @@ mod tests {
     fn a_camera_turned_off_is_seen() {
         let on = "v=0\r\nm=audio 9 X 0\r\na=mid:a\r\nm=video 9 X 107\r\na=mid:cam\r\na=label:main-video\r\n";
         assert!(sends_camera(on));
-        assert!(!sends_camera(&on.replace("a=label:main-video", "a=label:main-video\r\na=recvonly")));
+        assert!(!sends_camera(&on.replace(
+            "a=label:main-video",
+            "a=label:main-video\r\na=recvonly"
+        )));
         assert!(!sends_camera(&on.replace("m=video 9", "m=video 0")));
-        assert!(!sends_camera("v=0\r\nm=audio 9 X 0\r\na=mid:a\r\n"), "audio isn't a camera");
+        assert!(
+            !sends_camera("v=0\r\nm=audio 9 X 0\r\na=mid:a\r\n"),
+            "audio isn't a camera"
+        );
     }
 
     #[test]
     fn they_send_on_sections_not_marked_otherwise() {
         let sdp = "v=0\r\nm=audio 9 X 0\r\na=mid:a\r\nm=video 9 X 107\r\na=mid:cam\r\na=recvonly\r\nm=video 9 X 107\r\na=mid:share\r\na=label:applicationsharing-video\r\na=sendonly\r\nm=video 0 X 107\r\na=mid:off\r\n";
-        assert_eq!(sending_sections(sdp), [("a".to_string(), false), ("share".to_string(), true)]);
+        assert_eq!(
+            sending_sections(sdp),
+            [("a".to_string(), false), ("share".to_string(), true)]
+        );
     }
 
     #[test]
@@ -3499,7 +4597,10 @@ mod tests {
         let lobby = json!({"lobby": {"mediaStreams": [{"type": "audio", "sourceId": 201}]}, "modalityJoined": "Lobby"});
         assert!(roster.apply(&delta("8:teamsvisitor:x", lobby), "8:orgid:me", ("", "")));
         assert!(roster.people.is_empty(), "not in the meeting yet");
-        assert_eq!(roster.waiting.get("8:teamsvisitor:x").map(String::as_str), Some("Visitor"));
+        assert_eq!(
+            roster.waiting.get("8:teamsvisitor:x").map(String::as_str),
+            Some("Visitor")
+        );
 
         let admitted = json!({"call": {"mediaStreams": [{"type": "audio", "sourceId": 201}]}, "modalityJoined": "Call"});
         assert!(roster.apply(&delta("8:teamsvisitor:x", admitted), "8:orgid:me", ("", "")));
@@ -3515,15 +4616,40 @@ mod hang_up {
     /// Hanging up closes the connection within its time limit, without a panic.
     #[test]
     fn a_connection_closes_on_hang_up() {
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
         let (states, _rx) = mpsc::channel();
         let feeds = VideoFeeds::default();
-        let relay = RTCIceServer { urls: vec![], ..Default::default() };
-        let mut media = rt.block_on(build_media(relay, states, Default::default(), Codec::Opus, Some(feeds.remotes.clone()), Default::default(), feeds.screen_remote.clone(), feeds.talking.clone(), false, ShareSection::Offered, true)).unwrap();
+        let relay = RTCIceServer {
+            urls: vec![],
+            ..Default::default()
+        };
+        let mut media = rt
+            .block_on(build_media(
+                relay,
+                states,
+                Default::default(),
+                Codec::Opus,
+                Some(feeds.remotes.clone()),
+                Default::default(),
+                feeds.screen_remote.clone(),
+                feeds.talking.clone(),
+                false,
+                ShareSection::Offered,
+                true,
+            ))
+            .unwrap();
         let _ = rt.block_on(media.local_sdp(None));
         let pc = media.pc.clone();
         let closed = rt.block_on(async { tokio::time::timeout(HANG_UP_STEP, pc.close()).await });
-        assert!(matches!(closed, Ok(Ok(()))), "closed: {:?}", closed.map(|r| r.map_err(|e| e.to_string())));
+        assert!(
+            matches!(closed, Ok(Ok(()))),
+            "closed: {:?}",
+            closed.map(|r| r.map_err(|e| e.to_string()))
+        );
         rt.shutdown_timeout(Duration::from_secs(1));
     }
 }

@@ -51,9 +51,11 @@ pub fn alaw_decode(byte: u8) -> i16 {
 /// speech) and μ-law encoding.
 pub fn encode_frame_48k(frame: &[i16]) -> Vec<u8> {
     let mut out = Vec::with_capacity(FRAME);
-    out.extend(frame
-        .chunks(6)
-        .map(|c| ulaw_encode((c.iter().map(|&s| s as i32).sum::<i32>() / c.len() as i32) as i16)));
+    out.extend(
+        frame.chunks(6).map(|c| {
+            ulaw_encode((c.iter().map(|&s| s as i32).sum::<i32>() / c.len() as i32) as i16)
+        }),
+    );
     out
 }
 
@@ -79,7 +81,10 @@ mod tests {
     fn ulaw_round_trip_is_close() {
         for s in [-32000i16, -5000, -100, 0, 100, 5000, 32000] {
             let back = ulaw_decode(ulaw_encode(s));
-            assert!((back as i32 - s as i32).abs() <= (s as i32).abs() / 16 + 8, "{s} -> {back}");
+            assert!(
+                (back as i32 - s as i32).abs() <= (s as i32).abs() / 16 + 8,
+                "{s} -> {back}"
+            );
         }
     }
 

@@ -24,13 +24,46 @@ macro_rules! icons {
 }
 
 icons!(
-    "like", "heart", "laugh", "surprised", "sad", "angry", "muscle", "check", "fire", "clap",
-    "party", "smile", "wink", "cry", "thinking", "ok", "pray", "eyes", "hundred", "rofl",
+    "like",
+    "heart",
+    "laugh",
+    "surprised",
+    "sad",
+    "angry",
+    "muscle",
+    "check",
+    "fire",
+    "clap",
+    "party",
+    "smile",
+    "wink",
+    "cry",
+    "thinking",
+    "ok",
+    "pray",
+    "eyes",
+    "hundred",
+    "rofl",
     // Unicorn mode's friends (src/unicorn.rs).
-    "unicorn", "rainbow", "sparkles", "rocket", "trex", "cat",
+    "unicorn",
+    "rainbow",
+    "sparkles",
+    "rocket",
+    "trex",
+    "cat",
     // ...and its friends after dark.
-    "skull", "ghost", "bat", "spider", "spider_web", "crescent_moon", "candle", "coffin", "eye",
-    "black_cat", "broken_heart", "wilted_flower",
+    "skull",
+    "ghost",
+    "bat",
+    "spider",
+    "spider_web",
+    "crescent_moon",
+    "candle",
+    "coffin",
+    "eye",
+    "black_cat",
+    "broken_heart",
+    "wilted_flower",
     // The unicorn recoloured, with red eyes.
     "nightmare",
 );
@@ -103,15 +136,20 @@ fn set() -> &'static Set {
     SET.get_or_init(|| {
         use std::io::Read;
         let mut bytes = Vec::new();
-        let read = flate2::read::ZlibDecoder::new(&include_bytes!("../assets/emoji/all.bin")[..]).read_to_end(&mut bytes);
+        let read = flate2::read::ZlibDecoder::new(&include_bytes!("../assets/emoji/all.bin")[..])
+            .read_to_end(&mut bytes);
         let mut index = HashMap::new();
         if read.is_ok() && bytes.starts_with(b"NTEMOJI1") {
             let mut at = 8;
             while at < bytes.len() {
                 let key_len = bytes[at] as usize;
-                let Some(key) = bytes.get(at + 1..at + 1 + key_len) else { break };
+                let Some(key) = bytes.get(at + 1..at + 1 + key_len) else {
+                    break;
+                };
                 let len_at = at + 1 + key_len;
-                let Some(len) = bytes.get(len_at..len_at + 4) else { break };
+                let Some(len) = bytes.get(len_at..len_at + 4) else {
+                    break;
+                };
                 let start = len_at + 4;
                 let end = start + u32::from_le_bytes([len[0], len[1], len[2], len[3]]) as usize;
                 if end > bytes.len() {
@@ -121,8 +159,16 @@ fn set() -> &'static Set {
                 at = end;
             }
         }
-        let firsts = index.keys().filter_map(|k| u32::from_str_radix(k.split('-').next()?, 16).ok()).filter_map(char::from_u32).collect();
-        Set { bytes, index, firsts }
+        let firsts = index
+            .keys()
+            .filter_map(|k| u32::from_str_radix(k.split('-').next()?, 16).ok())
+            .filter_map(char::from_u32)
+            .collect();
+        Set {
+            bytes,
+            index,
+            firsts,
+        }
     })
 }
 
@@ -153,7 +199,9 @@ fn emoji_by_default(c: char) -> bool {
 pub fn find(text: &str) -> Option<std::ops::Range<usize>> {
     for (start, base) in text.char_indices() {
         // Letters (Czech ones too) are never emoji; skip them before any lookup.
-        if ((base as u32) < 0x2000 && !matches!(base, '0'..='9' | '#' | '*' | '\u{A9}' | '\u{AE}')) || !set().firsts.contains(&base) {
+        if ((base as u32) < 0x2000 && !matches!(base, '0'..='9' | '#' | '*' | '\u{A9}' | '\u{AE}'))
+            || !set().firsts.contains(&base)
+        {
             continue;
         }
         // The cluster: the base, its selectors, skin tone and keycap mark, and further emoji
@@ -164,7 +212,11 @@ pub fn find(text: &str) -> Option<std::ops::Range<usize>> {
         let mut first_end = None;
         let mut rest = text[base_end..].chars().peekable();
         while let Some(&c) = rest.peek() {
-            if c == '\u{FE0F}' || c == '\u{20E3}' || SKIN_TONES.contains(&c) || ('\u{E0020}'..='\u{E007F}').contains(&c) {
+            if c == '\u{FE0F}'
+                || c == '\u{20E3}'
+                || SKIN_TONES.contains(&c)
+                || ('\u{E0020}'..='\u{E007F}').contains(&c)
+            {
                 end += c.len_utf8();
                 rest.next();
             } else if c == '\u{200D}' {
@@ -183,7 +235,11 @@ pub fn find(text: &str) -> Option<std::ops::Range<usize>> {
         let first_end = first_end.unwrap_or(end);
         let found = if set().index.contains_key(&key_of(text[start..end].chars())) {
             Some(end)
-        } else if joined && set().index.contains_key(&key_of(text[start..first_end].chars())) {
+        } else if joined
+            && set()
+                .index
+                .contains_key(&key_of(text[start..first_end].chars()))
+        {
             Some(first_end)
         } else {
             None
@@ -193,7 +249,10 @@ pub fn find(text: &str) -> Option<std::ops::Range<usize>> {
             let shown_as_emoji = if base.is_ascii() {
                 piece.contains('\u{20E3}')
             } else {
-                base as u32 >= 0x1F000 || emoji_by_default(base) || piece.contains('\u{FE0F}') || piece.chars().any(|c| SKIN_TONES.contains(&c))
+                base as u32 >= 0x1F000
+                    || emoji_by_default(base)
+                    || piece.contains('\u{FE0F}')
+                    || piece.chars().any(|c| SKIN_TONES.contains(&c))
             };
             if shown_as_emoji {
                 return Some(start..end);
@@ -253,7 +312,11 @@ impl Icons {
             .entry(key)
             .or_insert_with_key(|key| {
                 let svg = &set().bytes[set().index.get(key)?.clone()];
-                Some(ctx.load_texture(format!("emoji-{key}"), rasterise(svg)?, crate::theme::SMOOTH))
+                Some(ctx.load_texture(
+                    format!("emoji-{key}"),
+                    rasterise(svg)?,
+                    crate::theme::SMOOTH,
+                ))
             })
             .clone()
     }
@@ -266,13 +329,48 @@ mod tests {
     #[test]
     fn every_bundled_icon_renders() {
         for name in [
-            "like", "heart", "laugh", "surprised", "sad", "angry", "muscle", "check", "fire", "clap",
-            "party", "smile", "wink", "cry", "thinking", "ok", "pray", "eyes", "hundred", "rofl",
-            "unicorn", "rainbow", "sparkles", "rocket", "trex", "cat",
-            "skull", "ghost", "bat", "spider", "spider_web", "crescent_moon", "candle", "coffin", "eye",
-            "black_cat", "broken_heart", "wilted_flower", "nightmare",
+            "like",
+            "heart",
+            "laugh",
+            "surprised",
+            "sad",
+            "angry",
+            "muscle",
+            "check",
+            "fire",
+            "clap",
+            "party",
+            "smile",
+            "wink",
+            "cry",
+            "thinking",
+            "ok",
+            "pray",
+            "eyes",
+            "hundred",
+            "rofl",
+            "unicorn",
+            "rainbow",
+            "sparkles",
+            "rocket",
+            "trex",
+            "cat",
+            "skull",
+            "ghost",
+            "bat",
+            "spider",
+            "spider_web",
+            "crescent_moon",
+            "candle",
+            "coffin",
+            "eye",
+            "black_cat",
+            "broken_heart",
+            "wilted_flower",
+            "nightmare",
         ] {
-            let img = rasterise(svg(name).unwrap()).unwrap_or_else(|| panic!("{name} didn't render"));
+            let img =
+                rasterise(svg(name).unwrap()).unwrap_or_else(|| panic!("{name} didn't render"));
             assert!(img.pixels.iter().any(|p| p.a() > 0), "{name} is empty");
         }
     }
@@ -281,8 +379,15 @@ mod tests {
     fn whole_set_loads_and_renders() {
         assert!(set().index.len() > 1500);
         for key in ["1f600", "2764", "1f468-200d-1f4bb", "0031-20e3"] {
-            let range = set().index.get(key).unwrap_or_else(|| panic!("{key} missing")).clone();
-            assert!(rasterise(&set().bytes[range]).is_some(), "{key} didn't render");
+            let range = set()
+                .index
+                .get(key)
+                .unwrap_or_else(|| panic!("{key} missing"))
+                .clone();
+            assert!(
+                rasterise(&set().bytes[range]).is_some(),
+                "{key} didn't render"
+            );
         }
     }
 

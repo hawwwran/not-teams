@@ -19,7 +19,14 @@ pub enum Tone {
     Alarm,
 }
 
-pub const ALL: [Tone; 6] = [Tone::Chime, Tone::Bell, Tone::Pop, Tone::Marimba, Tone::Pulse, Tone::Alarm];
+pub const ALL: [Tone; 6] = [
+    Tone::Chime,
+    Tone::Bell,
+    Tone::Pop,
+    Tone::Marimba,
+    Tone::Pulse,
+    Tone::Alarm,
+];
 
 /// What a sound is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +47,11 @@ pub struct Choice {
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { message: Tone::Pop, call: Tone::Marimba, meeting: Tone::Alarm }
+        Choice {
+            message: Tone::Pop,
+            call: Tone::Marimba,
+            meeting: Tone::Alarm,
+        }
     }
 }
 
@@ -81,17 +92,28 @@ impl Tone {
         match self {
             Tone::Chime => {
                 for (n, f) in [1046.5, 1318.5, 1568.0].iter().enumerate() {
-                    add(&mut out, n as f32 * 0.18, 1.2, |t| note(t, *f, &[(1.0, 1.0), (2.0, 0.3)], 4.5));
+                    add(&mut out, n as f32 * 0.18, 1.2, |t| {
+                        note(t, *f, &[(1.0, 1.0), (2.0, 0.3)], 4.5)
+                    });
                 }
             }
-            Tone::Bell => add(&mut out, 0.0, 2.2, |t| note(t, 880.0, &[(1.0, 1.0), (2.0, 0.5), (2.76, 0.35), (5.4, 0.2)], 2.0)),
+            Tone::Bell => add(&mut out, 0.0, 2.2, |t| {
+                note(
+                    t,
+                    880.0,
+                    &[(1.0, 1.0), (2.0, 0.5), (2.76, 0.35), (5.4, 0.2)],
+                    2.0,
+                )
+            }),
             Tone::Pop => {
                 add(&mut out, 0.0, 0.09, |t| sweep(t, 0.09, 520.0, 780.0));
                 add(&mut out, 0.12, 0.11, |t| sweep(t, 0.11, 780.0, 1170.0));
             }
             Tone::Marimba => {
                 for (start, f) in [(0.0, 784.0), (0.15, 1174.7), (0.6, 784.0), (0.75, 1174.7)] {
-                    add(&mut out, start, 0.5, |t| note(t, f, &[(1.0, 1.0), (3.9, 0.25)], 8.0));
+                    add(&mut out, start, 0.5, |t| {
+                        note(t, f, &[(1.0, 1.0), (3.9, 0.25)], 8.0)
+                    });
                 }
             }
             Tone::Pulse => {
@@ -127,7 +149,12 @@ fn add(out: &mut Vec<f32>, start: f32, len: f32, f: impl Fn(f32) -> f32) {
 /// A struck note: partials (frequency ratio, level), a quick attack and an exponential decay.
 fn note(t: f32, f: f32, partials: &[(f32, f32)], decay: f32) -> f32 {
     let attack = (t / 0.004).min(1.0);
-    let body: f32 = partials.iter().map(|(ratio, level)| (TAU * f * ratio * t).sin() * level * (-t * decay * ratio.sqrt()).exp()).sum();
+    let body: f32 = partials
+        .iter()
+        .map(|(ratio, level)| {
+            (TAU * f * ratio * t).sin() * level * (-t * decay * ratio.sqrt()).exp()
+        })
+        .sum();
     body * attack
 }
 
@@ -196,7 +223,11 @@ pub fn play_ringback() {
         }
         let file = format!("/usr/share/sounds/freedesktop/stereo/{NAME}.oga");
         if std::path::Path::new(&file).exists() {
-            let _ = Command::new("pw-play").arg(file).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            let _ = Command::new("pw-play")
+                .arg(file)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
             return;
         }
         play_file("ringback", || {
@@ -212,18 +243,27 @@ pub fn play_ringback() {
 }
 
 /// The desktop's sound players, the first that works playing the file.
-const PLAYERS: &[&str] = if cfg!(target_os = "macos") { &["afplay"] } else { &["pw-play", "paplay", "aplay"] };
+const PLAYERS: &[&str] = if cfg!(target_os = "macos") {
+    &["afplay"]
+} else {
+    &["pw-play", "paplay", "aplay"]
+};
 
 fn play_file(name: &str, samples: impl FnOnce() -> Vec<f32>) {
     // Written once; the version in the name makes a changed sound be written again. Written
     // beside and renamed, so a second sound starting meanwhile never plays half a file.
-    let path = crate::brand::cache_dir().join("sounds").join(format!("{}-v1.wav", name.to_lowercase()));
+    let path = crate::brand::cache_dir()
+        .join("sounds")
+        .join(format!("{}-v1.wav", name.to_lowercase()));
     if !path.exists() {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let part = path.with_extension(format!("{:?}.part", std::thread::current().id()).replace(['(', ')'], ""));
-        if std::fs::write(&part, wav(&samples())).is_err() || std::fs::rename(&part, &path).is_err() {
+        let part = path.with_extension(
+            format!("{:?}.part", std::thread::current().id()).replace(['(', ')'], ""),
+        );
+        if std::fs::write(&part, wav(&samples())).is_err() || std::fs::rename(&part, &path).is_err()
+        {
             let _ = std::fs::remove_file(&part);
             return;
         }

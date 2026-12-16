@@ -75,7 +75,11 @@ impl Credentials {
 }
 
 pub fn connect(creds: &Credentials, endpoint_id: &str) -> Result<Connection, String> {
-    let (http, skype, bearer) = (&creds.http, creds.skype_token.clone(), creds.spaces_bearer.clone());
+    let (http, skype, bearer) = (
+        &creds.http,
+        creds.skype_token.clone(),
+        creds.spaces_bearer.clone(),
+    );
 
     let resp = http
         .get(format!("{TROUTER_CONNECT}?epid={endpoint_id}"))
@@ -83,20 +87,30 @@ pub fn connect(creds: &Credentials, endpoint_id: &str) -> Result<Connection, Str
         .send()
         .map_err(crate::api::unreachable("Teams push service"))?;
     let status = resp.status();
-    let info: Value = resp.json().map_err(|e| format!("Push service answer: {e}"))?;
+    let info: Value = resp
+        .json()
+        .map_err(|e| format!("Push service answer: {e}"))?;
     if !status.is_success() {
         return Err(format!("Push service refused the connection ({status})."));
     }
-    let socket_host = info["socketio"].as_str().unwrap_or_default().trim_end_matches('/').to_string();
+    let socket_host = info["socketio"]
+        .as_str()
+        .unwrap_or_default()
+        .trim_end_matches('/')
+        .to_string();
     let surl = info["surl"].as_str().unwrap_or_default().to_string();
-    let registrar = info["registrarUrl"].as_str().unwrap_or(REGISTRAR_FALLBACK).to_string();
+    let registrar = info["registrarUrl"]
+        .as_str()
+        .unwrap_or(REGISTRAR_FALLBACK)
+        .to_string();
     let ccid = info["ccid"].as_str().unwrap_or_default().to_string();
     if socket_host.is_empty() || surl.is_empty() {
         return Err("Push service gave no socket address.".into());
     }
     let connect_params = info["connectparams"].clone();
 
-    let tc = json!({"cv": "2026.40.01.8", "ua": "TeamsCDL", "hr": "", "v": CLIENT_VERSION}).to_string();
+    let tc =
+        json!({"cv": "2026.40.01.8", "ua": "TeamsCDL", "hr": "", "v": CLIENT_VERSION}).to_string();
     let mut query = vec![
         ("v".to_string(), "v4".to_string()),
         ("tc".into(), tc),
@@ -109,7 +123,12 @@ pub fn connect(creds: &Credentials, endpoint_id: &str) -> Result<Connection, Str
     ];
     if let Some(o) = connect_params.as_object() {
         for (k, v) in o {
-            query.push((k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())));
+            query.push((
+                k.clone(),
+                v.as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| v.to_string()),
+            ));
         }
     }
     let qs = query
@@ -127,14 +146,18 @@ pub fn connect(creds: &Credentials, endpoint_id: &str) -> Result<Connection, Str
     let hs_status = hs.status();
     let hs_text = hs.text().unwrap_or_default();
     if !hs_status.is_success() {
-        return Err(format!("Push handshake failed ({hs_status}): {}", hs_text.chars().take(120).collect::<String>()));
+        return Err(format!(
+            "Push handshake failed ({hs_status}): {}",
+            hs_text.chars().take(120).collect::<String>()
+        ));
     }
     let sid = hs_text.split(':').next().unwrap_or_default().to_string();
     let ws_url = format!(
         "{}/socket.io/1/websocket/{sid}?{qs}",
         socket_host.replacen("https://", "wss://", 1)
     );
-    let (mut ws, _) = tungstenite::connect(ws_url.as_str()).map_err(|e| format!("Push socket: {e}"))?;
+    let (mut ws, _) =
+        tungstenite::connect(ws_url.as_str()).map_err(|e| format!("Push socket: {e}"))?;
     set_read_timeout(&ws, Some(Duration::from_millis(250)));
 
     let auth = json!({
@@ -178,7 +201,8 @@ fn set_read_timeout(ws: &Socket, timeout: Option<Duration>) {
 }
 
 fn send(ws: &mut Socket, text: &str) -> Result<(), String> {
-    ws.send(Message::text(text)).map_err(|e| format!("Push socket: {e}"))
+    ws.send(Message::text(text))
+        .map_err(|e| format!("Push socket: {e}"))
 }
 
 fn run(
@@ -193,7 +217,11 @@ fn run(
     let trace = crate::brand::env("CALL_TRACE");
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
         while let Ok(Reply::Answer(id, status, body)) = replies.try_recv() {
-            let body = if body.is_null() { String::new() } else { body.to_string() };
+            let body = if body.is_null() {
+                String::new()
+            } else {
+                body.to_string()
+            };
             let frame = json!({"id": id, "status": status, "headers": {}, "body": body});
             if send(&mut ws, &format!("3:::{frame}")).is_err() {
                 return;
@@ -211,7 +239,10 @@ fn run(
             Ok(Message::Close(_)) => return,
             Ok(_) => continue,
             Err(tungstenite::Error::Io(e))
-                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
             {
                 continue;
             }
@@ -228,14 +259,20 @@ fn run(
         // CALL_TRACE=<file> appends every frame, for studying what a call sends.
         if let Some(path) = &trace {
             use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
                 let _ = writeln!(f, "{} {}", crate::auth::now_millis(), text);
             }
         }
         if text.starts_with("2::") {
             let _ = send(&mut ws, "2::");
         } else if let Some(rest) = text.strip_prefix("3:::") {
-            let Ok(req) = serde_json::from_str::<Value>(rest) else { continue };
+            let Ok(req) = serde_json::from_str::<Value>(rest) else {
+                continue;
+            };
             let id = req["id"].as_i64().unwrap_or_default();
             let body = decode_body(&req["headers"], req["body"].as_str().unwrap_or_default());
             let pushed = Pushed {
@@ -255,7 +292,8 @@ fn decode_body(headers: &Value, body: &str) -> Value {
         .as_object()
         .map(|h| {
             h.iter().any(|(k, v)| {
-                k.eq_ignore_ascii_case("x-microsoft-skype-content-encoding") && v.as_str() == Some("gzip")
+                k.eq_ignore_ascii_case("x-microsoft-skype-content-encoding")
+                    && v.as_str() == Some("gzip")
             })
         })
         .unwrap_or(false);
@@ -266,7 +304,10 @@ fn decode_body(headers: &Value, body: &str) -> Value {
             return Value::Null;
         };
         let mut out = String::new();
-        if flate2::read::GzDecoder::new(raw.as_slice()).read_to_string(&mut out).is_err() {
+        if flate2::read::GzDecoder::new(raw.as_slice())
+            .read_to_string(&mut out)
+            .is_err()
+        {
             return Value::Null;
         }
         out

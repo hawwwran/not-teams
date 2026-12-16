@@ -18,58 +18,137 @@ pub enum Command {
     LoadChats,
     /// The window got or lost focus: looking at it clears the tray and taskbar count.
     WindowFocused(bool),
-    LoadMessages { chat_id: String },
-    Send { chat_id: String, text: String, local_id: String, attachments: Vec<PathBuf> },
-    FetchImage { id: String, url: String },
+    LoadMessages {
+        chat_id: String,
+    },
+    Send {
+        chat_id: String,
+        text: String,
+        local_id: String,
+        attachments: Vec<PathBuf>,
+    },
+    FetchImage {
+        id: String,
+        url: String,
+    },
     /// The preview of a picture sent as a file (`url`: its OneDrive link).
-    FetchFilePreview { id: String, url: String },
+    FetchFilePreview {
+        id: String,
+        url: String,
+    },
     /// Download a chat picture at full size and open it in the system's viewer.
-    OpenFullSize { id: String, url: String },
+    OpenFullSize {
+        id: String,
+        url: String,
+    },
     /// Save a chat picture at full size to the Downloads folder.
-    SaveFullSize { id: String, url: String },
-    React { chat_id: String, message_id: String, key: String, add: bool },
-    FetchPicture { mri: String },
+    SaveFullSize {
+        id: String,
+        url: String,
+    },
+    React {
+        chat_id: String,
+        message_id: String,
+        key: String,
+        add: bool,
+    },
+    FetchPicture {
+        mri: String,
+    },
     /// A person's directory profile, for their card.
-    FetchProfile { mri: String },
-    SearchPeople { query: String },
+    FetchProfile {
+        mri: String,
+    },
+    SearchPeople {
+        query: String,
+    },
     LoadActivity,
-    MarkChatRead { chat_id: String, message_id: String },
+    MarkChatRead {
+        chat_id: String,
+        message_id: String,
+    },
     /// The calendar for `days` local days from `from` (the shown week or day).
-    LoadCalendar { from: chrono::NaiveDate, days: i64 },
+    LoadCalendar {
+        from: chrono::NaiveDate,
+        days: i64,
+    },
     CreateEvent(Box<crate::calendar::NewEvent>),
-    EditMessage { chat_id: String, message_id: String, text: String },
+    EditMessage {
+        chat_id: String,
+        message_id: String,
+        text: String,
+    },
     /// My status message (empty clears it), and when it goes away by itself.
-    SetStatusNote { message: String, expiry: Option<chrono::DateTime<chrono::Utc>> },
-    DeleteMessage { chat_id: String, message_id: String },
+    SetStatusNote {
+        message: String,
+        expiry: Option<chrono::DateTime<chrono::Utc>>,
+    },
+    DeleteMessage {
+        chat_id: String,
+        message_id: String,
+    },
     /// Tell the chat I'm typing.
-    SendTyping { chat_id: String },
+    SendTyping {
+        chat_id: String,
+    },
     /// Find out about the meeting going on in this chat (who started it, when).
-    MeetingInfo { thread_id: String },
+    MeetingInfo {
+        thread_id: String,
+    },
     /// Search all my messages; `from` pages through the results.
-    SearchMessages { query: String, from: usize },
-    DeleteEvent { id: String, cancel: bool },
+    SearchMessages {
+        query: String,
+        from: usize,
+    },
+    DeleteEvent {
+        id: String,
+        cancel: bool,
+    },
     /// Reply to an invitation.
-    RespondEvent { id: String, rsvp: crate::calendar::Rsvp },
+    RespondEvent {
+        id: String,
+        rsvp: crate::calendar::Rsvp,
+    },
     /// Where to show the unread count (tray icon, taskbar): called from the worker.
     SetBadge(Box<dyn Fn(usize) + Send>),
-    MarkActivityRead { id: String },
-    OpenChatWith { person: crate::people::Person },
-    LoadPresence { mris: Vec<String> },
+    MarkActivityRead {
+        id: String,
+    },
+    OpenChatWith {
+        person: crate::people::Person,
+    },
+    LoadPresence {
+        mris: Vec<String>,
+    },
     /// Set my status; `None` = back to automatic.
     SetStatus(Option<crate::people::Availability>),
     /// From the activity monitor: am I at the computer (or set to always available)?
-    ReportActivity { active: bool },
+    ReportActivity {
+        active: bool,
+    },
     /// The app is quitting: stop counting as one of my presence endpoints, then answer.
     Shutdown(Sender<()>),
     /// `open`: fetch into the app's cache and hand it to the system's app for that file type;
     /// otherwise save it to Downloads.
-    Download { file: FileRef, open: bool },
+    Download {
+        file: FileRef,
+        open: bool,
+    },
     /// Call a person (their MRI), or with `test` Teams' Echo service, which plays a prompt,
     /// records a few seconds and plays them back.
-    StartCall { mri: String, name: String, test: bool, video: bool },
+    StartCall {
+        mri: String,
+        name: String,
+        test: bool,
+        video: bool,
+    },
     AnswerCall(Box<crate::incoming::Ring>),
     /// Join the meeting going on in a chat (title for the call bar).
-    JoinMeeting { meetup: crate::api::Meetup, title: String, video: bool },
+    JoinMeeting {
+        meetup: crate::api::Meetup,
+        title: String,
+        video: bool,
+    },
     DeclineCall(Box<crate::incoming::Ring>),
     HangUp,
     MuteCall(bool),
@@ -200,8 +279,16 @@ fn note_if_slow(what: &str, started: Instant) {
         return;
     }
     use std::io::Write;
-    let line = format!("{} {what} took {:.1} s\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), took.as_secs_f32());
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::brand::cache_dir().join("worker.log")) {
+    let line = format!(
+        "{} {what} took {:.1} s\n",
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+        took.as_secs_f32()
+    );
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(crate::brand::cache_dir().join("worker.log"))
+    {
         let _ = f.write_all(line.as_bytes());
     }
 }
@@ -220,7 +307,9 @@ const ANIMATION_MAX_BYTES: usize = 120 * 1024 * 1024;
 /// An animated GIF's frames, or nothing for a still one (or one too big to keep).
 fn gif_frames(bytes: &[u8]) -> Vec<(eframe::egui::ColorImage, Duration)> {
     use image::AnimationDecoder;
-    let Ok(decoder) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else { return Vec::new() };
+    let Ok(decoder) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     let mut total = 0usize;
     for frame in decoder.into_frames() {
@@ -235,7 +324,10 @@ fn gif_frames(bytes: &[u8]) -> Vec<(eframe::egui::ColorImage, Duration)> {
             return Vec::new();
         }
         let size = [buf.width() as usize, buf.height() as usize];
-        out.push((eframe::egui::ColorImage::from_rgba_unmultiplied(size, buf.as_raw()), Duration::from_millis(ms as u64)));
+        out.push((
+            eframe::egui::ColorImage::from_rgba_unmultiplied(size, buf.as_raw()),
+            Duration::from_millis(ms as u64),
+        ));
     }
     if out.len() > 1 { out } else { Vec::new() }
 }
@@ -243,33 +335,78 @@ fn gif_frames(bytes: &[u8]) -> Vec<(eframe::egui::ColorImage, Duration)> {
 pub enum Event {
     NeedSignIn,
     DeviceCode(DeviceCode),
-    SignedIn { name: String, account: String, mri: String },
+    SignedIn {
+        name: String,
+        account: String,
+        mri: String,
+    },
     Chats(Vec<Chat>),
     ChatsFailed(String),
-    Messages { chat_id: String, messages: Vec<Message> },
-    MessagesFailed { chat_id: String, error: String },
+    Messages {
+        chat_id: String,
+        messages: Vec<Message>,
+    },
+    MessagesFailed {
+        chat_id: String,
+        error: String,
+    },
     Sent,
-    SendFailed { chat_id: String, local_id: String, error: String },
-    Image { id: String, result: Result<LoadedImage, String> },
+    SendFailed {
+        chat_id: String,
+        local_id: String,
+        error: String,
+    },
+    Image {
+        id: String,
+        result: Result<LoadedImage, String>,
+    },
     /// A profile picture: `Ok(None)` when the person has no photo.
-    Picture { mri: String, result: Result<Option<eframe::egui::ColorImage>, String> },
+    Picture {
+        mri: String,
+        result: Result<Option<eframe::egui::ColorImage>, String>,
+    },
     Presence(std::collections::HashMap<String, crate::people::Presence>),
-    People { query: String, result: Result<Vec<crate::people::Person>, String> },
-    Profile { mri: String, result: Result<crate::people::Profile, String> },
+    People {
+        query: String,
+        result: Result<Vec<crate::people::Person>, String>,
+    },
+    Profile {
+        mri: String,
+        result: Result<crate::people::Profile, String>,
+    },
     Activity(Result<Vec<crate::feed::Activity>, String>),
-    ChatOpened { person: crate::people::Person, result: Result<String, String> },
+    ChatOpened {
+        person: crate::people::Person,
+        result: Result<String, String>,
+    },
     /// `id`: the file's preview id (`FileRef::preview_id`), which a picture's button goes by.
-    Downloaded { id: String, name: String, opened: bool, result: Result<PathBuf, String> },
+    Downloaded {
+        id: String,
+        name: String,
+        opened: bool,
+        result: Result<PathBuf, String>,
+    },
     /// A call began; its microphone and speaker levels can be read from here.
     /// `video`: the call's pictures, when it negotiated video.
     /// `commands` reach the call itself, not through this worker, which can be busy with a
     /// slow request for seconds.
-    CallStarted { levels: Arc<crate::audio::Levels>, name: String, test: bool, video: Option<crate::call::VideoFeeds>, camera: bool, commands: std::sync::mpsc::Sender<crate::call::CallCmd> },
+    CallStarted {
+        levels: Arc<crate::audio::Levels>,
+        name: String,
+        test: bool,
+        video: Option<crate::call::VideoFeeds>,
+        camera: bool,
+        commands: std::sync::mpsc::Sender<crate::call::CallCmd>,
+    },
     Call(crate::call::CallState),
     /// Someone is calling; the window shows Accept and Decline.
     Ringing(Box<crate::incoming::Ring>),
     /// The calendar range asked for with `LoadCalendar`.
-    Calendar { from: chrono::NaiveDate, days: i64, result: Result<Vec<crate::calendar::CalendarEvent>, String> },
+    Calendar {
+        from: chrono::NaiveDate,
+        days: i64,
+        result: Result<Vec<crate::calendar::CalendarEvent>, String>,
+    },
     /// An event was created or deleted (or why not).
     CalendarChanged(Result<(), String>),
     /// Today's and tomorrow's events, refreshed in the background for meeting reminders.
@@ -279,17 +416,38 @@ pub enum Event {
     /// That call (by id) stopped ringing here.
     RingStopped(String),
     /// A full-size picture was opened in the viewer; `path` is where it was kept.
-    PictureOpened { id: String, path: PathBuf },
+    PictureOpened {
+        id: String,
+        path: PathBuf,
+    },
     /// A full-size picture was saved to the Downloads folder.
-    PictureSaved { id: String, result: Result<PathBuf, String> },
+    PictureSaved {
+        id: String,
+        result: Result<PathBuf, String>,
+    },
     /// About a meeting going on.
-    MeetingInfo { thread_id: String, info: crate::api::MeetingInfo },
+    MeetingInfo {
+        thread_id: String,
+        info: crate::api::MeetingInfo,
+    },
     /// Messages found by a search (`from` is where this page starts).
-    SearchResults { query: String, from: usize, result: Result<crate::search::SearchPage, String> },
+    SearchResults {
+        query: String,
+        from: usize,
+        result: Result<crate::search::SearchPage, String>,
+    },
     /// Someone started or stopped typing in a chat.
-    Typing { chat_id: String, mri: String, name: String, typing: bool },
+    Typing {
+        chat_id: String,
+        mri: String,
+        name: String,
+        typing: bool,
+    },
     /// A message in this chat arrived or changed (pushed as it happened); `from` sent it.
-    ChatChanged { chat_id: String, from: String },
+    ChatChanged {
+        chat_id: String,
+        from: String,
+    },
     Error(String),
 }
 
@@ -307,15 +465,24 @@ const IMAGE_THREADS: usize = 4;
 const IMAGE_MAX_SIDE: u32 = 1600;
 
 fn decode(bytes: Vec<u8>) -> Result<LoadedImage, String> {
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("Couldn't read the picture: {e}"))?;
+    let img =
+        image::load_from_memory(&bytes).map_err(|e| format!("Couldn't read the picture: {e}"))?;
     let img = if img.width().max(img.height()) > IMAGE_MAX_SIDE {
-        img.resize(IMAGE_MAX_SIDE, IMAGE_MAX_SIDE, image::imageops::FilterType::Triangle)
+        img.resize(
+            IMAGE_MAX_SIDE,
+            IMAGE_MAX_SIDE,
+            image::imageops::FilterType::Triangle,
+        )
     } else {
         img
     };
     let rgba = img.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
-    let frames = if image::guess_format(&bytes).ok() == Some(image::ImageFormat::Gif) { gif_frames(&bytes) } else { Vec::new() };
+    let frames = if image::guess_format(&bytes).ok() == Some(image::ImageFormat::Gif) {
+        gif_frames(&bytes)
+    } else {
+        Vec::new()
+    };
     Ok(LoadedImage {
         pixels: eframe::egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
         frames,
@@ -324,13 +491,26 @@ fn decode(bytes: Vec<u8>) -> Result<LoadedImage, String> {
 
 /// A chat picture from the disk cache when it's there (and still readable), else from Teams,
 /// saved to the cache for next time.
-fn cached_image(id: &str, fetch: impl FnOnce() -> Result<Vec<u8>, String>) -> Result<LoadedImage, String> {
+fn cached_image(
+    id: &str,
+    fetch: impl FnOnce() -> Result<Vec<u8>, String>,
+) -> Result<LoadedImage, String> {
     let name: String = id
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     // A GIF's id is its whole address; keep the file name within what file systems allow.
-    let name: String = if name.len() > 180 { name[name.len() - 180..].to_string() } else { name };
+    let name: String = if name.len() > 180 {
+        name[name.len() - 180..].to_string()
+    } else {
+        name
+    };
     let path = crate::settings::cache_folder("images").join(name);
     if let Ok(bytes) = std::fs::read(&path) {
         if let Ok(img) = decode(bytes) {
@@ -357,7 +537,9 @@ const PICTURE_FRESH: Duration = Duration::from_secs(24 * 3600);
 fn decode_picture(bytes: &[u8]) -> Option<eframe::egui::ColorImage> {
     const SIDE: u32 = 128;
     let img = image::load_from_memory(bytes).ok()?;
-    let mut img = img.resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Lanczos3).to_rgba8();
+    let mut img = img
+        .resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Lanczos3)
+        .to_rgba8();
     let r = SIDE as f32 / 2.0;
     for (x, y, px) in img.enumerate_pixels_mut() {
         let dx = x as f32 + 0.5 - r;
@@ -365,7 +547,10 @@ fn decode_picture(bytes: &[u8]) -> Option<eframe::egui::ColorImage> {
         let coverage = (r - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
         px[3] = (px[3] as f32 * coverage).round() as u8;
     }
-    Some(eframe::egui::ColorImage::from_rgba_unmultiplied([SIDE as usize, SIDE as usize], img.as_raw()))
+    Some(eframe::egui::ColorImage::from_rgba_unmultiplied(
+        [SIDE as usize, SIDE as usize],
+        img.as_raw(),
+    ))
 }
 
 /// A profile picture from the disk cache while it's fresh, else from Teams. An empty cache
@@ -392,12 +577,26 @@ fn newest_from_others(t: &mut crate::api::Teams, chat_id: &str) -> Option<NewMes
     } else {
         "Sent a message".into()
     };
-    Some(NewMessage { chat_id: chat_id.to_string(), sender_mri: m.sender_mri.clone(), sender_name: m.sender_name.clone(), text })
+    Some(NewMessage {
+        chat_id: chat_id.to_string(),
+        sender_mri: m.sender_mri.clone(),
+        sender_name: m.sender_name.clone(),
+        text,
+    })
 }
 
 /// Where a person's cached profile picture is (it may not exist yet).
 pub fn picture_file(mri: &str) -> std::path::PathBuf {
-    let name: String = mri.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    let name: String = mri
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     crate::settings::cache_folder("pictures-people").join(name)
 }
 
@@ -413,7 +612,11 @@ fn cached_picture(
         .is_ok_and(|t| t.elapsed().unwrap_or(Duration::MAX) < PICTURE_FRESH);
     if fresh {
         if let Ok(bytes) = std::fs::read(&path) {
-            return Ok(if bytes.is_empty() { None } else { decode_picture(&bytes) });
+            return Ok(if bytes.is_empty() {
+                None
+            } else {
+                decode_picture(&bytes)
+            });
         }
     }
     match crate::people::fetch_picture(http, token, url) {
@@ -455,16 +658,33 @@ fn spawn_image_pool(events: Sender<Event>, ctx: eframe::egui::Context) -> Sender
         let rx = rx.clone();
         let events = events.clone();
         let ctx = ctx.clone();
-        thread::spawn(move || loop {
-            let job = rx.lock().ok().and_then(|r| r.recv().ok());
-            let Some((http, token, id, url, kind)) = job else { return };
-            let event = match kind {
-                ImageKind::Profile => Event::Picture { result: cached_picture(&http, &token, &id, &url), mri: id },
-                ImageKind::Chat => Event::Image { result: cached_image(&id, || attachments::fetch_image_with(&http, &token, &url)), id },
-                ImageKind::FilePreview => Event::Image { result: cached_image(&id, || attachments::fetch_file_preview(&http, &token, &url)), id },
-            };
-            let _ = events.send(event);
-            ctx.request_repaint();
+        thread::spawn(move || {
+            loop {
+                let job = rx.lock().ok().and_then(|r| r.recv().ok());
+                let Some((http, token, id, url, kind)) = job else {
+                    return;
+                };
+                let event = match kind {
+                    ImageKind::Profile => Event::Picture {
+                        result: cached_picture(&http, &token, &id, &url),
+                        mri: id,
+                    },
+                    ImageKind::Chat => Event::Image {
+                        result: cached_image(&id, || {
+                            attachments::fetch_image_with(&http, &token, &url)
+                        }),
+                        id,
+                    },
+                    ImageKind::FilePreview => Event::Image {
+                        result: cached_image(&id, || {
+                            attachments::fetch_file_preview(&http, &token, &url)
+                        }),
+                        id,
+                    },
+                };
+                let _ = events.send(event);
+                ctx.request_repaint();
+            }
         });
     }
     tx
@@ -477,19 +697,43 @@ pub fn open_folder(kind: &str) -> PathBuf {
 
 /// Downloads a picture at full size (kept in the pictures folder, so a second click opens it at
 /// once) and opens it in the system's viewer.
-fn open_full_size(http: &reqwest::blocking::Client, token: &str, id: &str, url: &str) -> Result<PathBuf, String> {
-    let name: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-    let name: String = if name.len() > 160 { name[name.len() - 160..].to_string() } else { name };
+fn open_full_size(
+    http: &reqwest::blocking::Client,
+    token: &str,
+    id: &str,
+    url: &str,
+) -> Result<PathBuf, String> {
+    let name: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let name: String = if name.len() > 160 {
+        name[name.len() - 160..].to_string()
+    } else {
+        name
+    };
     let folder = open_folder("pictures");
     std::fs::create_dir_all(&folder).map_err(|e| format!("Couldn't save the picture: {e}"))?;
-    let existing = std::fs::read_dir(&folder)
-        .ok()
-        .and_then(|d| d.flatten().map(|e| e.path()).find(|p| p.file_stem().is_some_and(|s| s.to_string_lossy() == format!("{name}-full"))));
+    let existing = std::fs::read_dir(&folder).ok().and_then(|d| {
+        d.flatten().map(|e| e.path()).find(|p| {
+            p.file_stem()
+                .is_some_and(|s| s.to_string_lossy() == format!("{name}-full"))
+        })
+    });
     let path = match existing {
         Some(p) => p,
         None => {
             let bytes = full_size_bytes(http, token, url)?;
-            let path = folder.join(format!("{name}-full.{}", crate::media_ui::picture_extension(&bytes)));
+            let path = folder.join(format!(
+                "{name}-full.{}",
+                crate::media_ui::picture_extension(&bytes)
+            ));
             std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't save the picture: {e}"))?;
             path
         }
@@ -497,13 +741,21 @@ fn open_full_size(http: &reqwest::blocking::Client, token: &str, id: &str, url: 
     open_locally(&path).map(|()| path)
 }
 
-fn full_size_bytes(http: &reqwest::blocking::Client, token: &str, url: &str) -> Result<Vec<u8>, String> {
+fn full_size_bytes(
+    http: &reqwest::blocking::Client,
+    token: &str,
+    url: &str,
+) -> Result<Vec<u8>, String> {
     let source = attachments::full_size_url(url).unwrap_or_else(|| url.to_string());
     attachments::fetch_image_with(http, token, &source)
 }
 
 /// Saves a picture at full size to the Downloads folder, named for when it was saved.
-fn save_full_size(http: &reqwest::blocking::Client, token: &str, url: &str) -> Result<PathBuf, String> {
+fn save_full_size(
+    http: &reqwest::blocking::Client,
+    token: &str,
+    url: &str,
+) -> Result<PathBuf, String> {
     let bytes = full_size_bytes(http, token, url)?;
     let name = format!(
         "Picture {}.{}",
@@ -515,7 +767,8 @@ fn save_full_size(http: &reqwest::blocking::Client, token: &str, url: &str) -> R
 
 /// Opens the folder holding `path` in the file manager.
 pub fn show_in_folder(path: &std::path::Path) -> Result<(), String> {
-    open::that_detached(path.parent().unwrap_or(path)).map_err(|e| format!("Couldn't open the folder: {e}"))
+    open::that_detached(path.parent().unwrap_or(path))
+        .map_err(|e| format!("Couldn't open the folder: {e}"))
 }
 
 /// Opens a file with the app the system uses for its type.
@@ -587,7 +840,9 @@ impl PresenceEndpoint {
 
     fn report(&mut self, t: &mut Teams, active: bool) {
         let id = Self::id();
-        let stale = self.registered_at.is_none_or(|at| at.elapsed() >= ENDPOINT_REFRESH);
+        let stale = self
+            .registered_at
+            .is_none_or(|at| at.elapsed() >= ENDPOINT_REFRESH);
         if stale || self.last_active != Some(active) {
             match t.register_endpoint(&id, active) {
                 Ok(()) => self.registered_at = Some(Instant::now()),
@@ -637,7 +892,10 @@ fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
             .cloned()
             .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
             .unwrap_or_default();
-        Err(format!("Couldn't read Teams' answer ({})", what.chars().take(120).collect::<String>()))
+        Err(format!(
+            "Couldn't read Teams' answer ({})",
+            what.chars().take(120).collect::<String>()
+        ))
     })
 }
 
@@ -654,7 +912,12 @@ const ACTIVITY_EVERY: Duration = Duration::from_secs(20);
 /// How often the next day's meetings are read for reminders.
 const UPCOMING_EVERY: Duration = Duration::from_secs(300);
 
-fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Context, open_chat: Arc<Mutex<Option<String>>>) {
+fn run(
+    cmds: Receiver<Command>,
+    events: Sender<Event>,
+    ctx: eframe::egui::Context,
+    open_chat: Arc<Mutex<Option<String>>>,
+) {
     let emit = |e: Event| {
         let _ = events.send(e);
         ctx.request_repaint();
@@ -687,9 +950,14 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
     let mut watch = Watch::default();
     // Refreshes running on threads of their own; the chat list's brings back the copy of the
     // client it used, whose chat sync state is taken over.
-    let mut chat_refresh: Background<(Teams, Result<Vec<crate::api::Chat>, String>)> = Default::default();
-    let mut upcoming_refresh: Background<(Teams, Result<Vec<crate::calendar::CalendarEvent>, String>)> = Default::default();
-    let mut activity_refresh: Background<(Teams, Result<Vec<crate::feed::Activity>, String>)> = Default::default();
+    let mut chat_refresh: Background<(Teams, Result<Vec<crate::api::Chat>, String>)> =
+        Default::default();
+    let mut upcoming_refresh: Background<(
+        Teams,
+        Result<Vec<crate::calendar::CalendarEvent>, String>,
+    )> = Default::default();
+    let mut activity_refresh: Background<(Teams, Result<Vec<crate::feed::Activity>, String>)> =
+        Default::default();
     // The incoming-call listener; restarted with fresh tokens when its connection drops.
     let mut listener: Option<(Arc<std::sync::atomic::AtomicBool>, Instant)> = None;
     // Set when a chat event is pushed, so the chat list is read again without waiting.
@@ -705,42 +973,65 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
             chat_refresh = Default::default();
             upcoming_refresh = Default::default();
             activity_refresh = Default::default();
-            emit(Event::Error("Your sign-in has expired. Sign in again.".into()));
+            emit(Event::Error(
+                "Your sign-in has expired. Sign in again.".into(),
+            ));
             emit(Event::NeedSignIn);
         }
         if let Some(t) = teams.as_mut() {
-            let listening = listener.as_ref().is_some_and(|(alive, _)| alive.load(std::sync::atomic::Ordering::Relaxed));
-            let retry_due = listener.as_ref().is_none_or(|(_, at)| at.elapsed() >= LISTENER_RETRY);
+            let listening = listener
+                .as_ref()
+                .is_some_and(|(alive, _)| alive.load(std::sync::atomic::Ordering::Relaxed));
+            let retry_due = listener
+                .as_ref()
+                .is_none_or(|(_, at)| at.elapsed() >= LISTENER_RETRY);
             if !listening && retry_due {
                 let started = Instant::now();
                 match crate::trouter::Credentials::from(t) {
                     Ok(creds) => {
-                        let (events, ctx, changed) = (events.clone(), ctx.clone(), chats_changed.clone());
-                        let alive = crate::incoming::listen(creds, PresenceEndpoint::id(), move |e| {
-                            let event = match e {
-                                crate::incoming::RingEvent::Ringing(ring) => {
-                                    // Bring the window back from the tray so the call can be answered.
-                                    crate::tray::show_window(&ctx);
-                                    Event::Ringing(Box::new(ring))
-                                }
-                                crate::incoming::RingEvent::Stopped(id) => Event::RingStopped(id),
-                                crate::incoming::RingEvent::Typing { chat_id, mri, name, typing } => Event::Typing { chat_id, mri, name, typing },
-                                crate::incoming::RingEvent::ChatChanged { chat_id, from } => {
-                                    changed.store(true, std::sync::atomic::Ordering::Relaxed);
-                                    Event::ChatChanged { chat_id, from }
-                                }
-                            };
-                            let _ = events.send(event);
-                            ctx.request_repaint();
-                        });
+                        let (events, ctx, changed) =
+                            (events.clone(), ctx.clone(), chats_changed.clone());
+                        let alive =
+                            crate::incoming::listen(creds, PresenceEndpoint::id(), move |e| {
+                                let event = match e {
+                                    crate::incoming::RingEvent::Ringing(ring) => {
+                                        // Bring the window back from the tray so the call can be answered.
+                                        crate::tray::show_window(&ctx);
+                                        Event::Ringing(Box::new(ring))
+                                    }
+                                    crate::incoming::RingEvent::Stopped(id) => {
+                                        Event::RingStopped(id)
+                                    }
+                                    crate::incoming::RingEvent::Typing {
+                                        chat_id,
+                                        mri,
+                                        name,
+                                        typing,
+                                    } => Event::Typing {
+                                        chat_id,
+                                        mri,
+                                        name,
+                                        typing,
+                                    },
+                                    crate::incoming::RingEvent::ChatChanged { chat_id, from } => {
+                                        changed.store(true, std::sync::atomic::Ordering::Relaxed);
+                                        Event::ChatChanged { chat_id, from }
+                                    }
+                                };
+                                let _ = events.send(event);
+                                ctx.request_repaint();
+                            });
                         listener = Some((alive, started));
                     }
                     Err(_) => listener = Some((Arc::new(Default::default()), started)),
                 }
             }
-            let due = |at: Option<Instant>, every: Duration| at.is_none_or(|i| i.elapsed() >= every);
+            let due =
+                |at: Option<Instant>, every: Duration| at.is_none_or(|i| i.elapsed() >= every);
             // A pushed message refreshes the list at once, at most every couple of seconds.
-            if due(watch.chats_at, CHATS_PUSHED_EVERY) && chats_changed.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            if due(watch.chats_at, CHATS_PUSHED_EVERY)
+                && chats_changed.swap(false, std::sync::atomic::Ordering::Relaxed)
+            {
                 watch.chats_at = None;
             }
             if due(watch.chats_at, CHATS_EVERY) && chat_refresh.idle() {
@@ -765,7 +1056,10 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                             watch.ping();
                             // The list's preview can still be an older message (often our own);
                             // the chat itself has the one that arrived.
-                            let arrived: Vec<NewMessage> = news.iter().filter_map(|id| newest_from_others(t, id)).collect();
+                            let arrived: Vec<NewMessage> = news
+                                .iter()
+                                .filter_map(|id| newest_from_others(t, id))
+                                .collect();
                             if !arrived.is_empty() {
                                 emit(Event::NewMessages(arrived));
                             }
@@ -774,7 +1068,9 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                             watch.fresh_chats.extend(news);
                         }
                         // Read elsewhere (the phone, the web) counts as seen.
-                        watch.fresh_chats.retain(|id| chats.iter().any(|c| c.id == *id && c.unread));
+                        watch
+                            .fresh_chats
+                            .retain(|id| chats.iter().any(|c| c.id == *id && c.unread));
                         watch.show_badge();
                         watch.chats = chats.clone();
                         emit(Event::Chats(chats));
@@ -814,17 +1110,27 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     if !watch.window_focused {
                         // Hidden chats and channels don't count on the badge.
                         let settings = crate::settings::Settings::load();
-                        let shown = |id: &String| items.iter().find(|a| a.id == *id).is_none_or(|a| !crate::feed::from_hidden(a, &watch.chats, &settings));
+                        let shown = |id: &String| {
+                            items.iter().find(|a| a.id == *id).is_none_or(|a| {
+                                !crate::feed::from_hidden(a, &watch.chats, &settings)
+                            })
+                        };
                         let news: Vec<String> = news.into_iter().filter(shown).collect();
                         watch.fresh_activity.extend(news);
                     }
-                    watch.fresh_activity.retain(|id| items.iter().any(|a| a.id == *id && !a.read));
+                    watch
+                        .fresh_activity
+                        .retain(|id| items.iter().any(|a| a.id == *id && !a.read));
                     watch.show_badge();
                 }
                 emit(Event::Activity(result));
             }
         }
-        let timeout = if pending_code.is_some() { Duration::from_millis(500) } else { Duration::from_secs(1) };
+        let timeout = if pending_code.is_some() {
+            Duration::from_millis(500)
+        } else {
+            Duration::from_secs(1)
+        };
         let received = cmds.recv_timeout(timeout);
         let started = Instant::now();
         let name = received.as_ref().ok().map(Command::name);
@@ -867,7 +1173,10 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 watch.shown = None;
                 watch.show_badge();
             }
-            Ok(Command::MarkChatRead { chat_id, message_id }) => {
+            Ok(Command::MarkChatRead {
+                chat_id,
+                message_id,
+            }) => {
                 if let Some(t) = teams.as_mut() {
                     match t.mark_chat_read(&chat_id, &message_id) {
                         // The list (and the badge) catch up on the next refresh.
@@ -878,7 +1187,11 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
             }
             Ok(Command::LoadCalendar { from, days }) => {
                 if crate::brand::env("FAKE_CALENDAR").is_some() {
-                    emit(Event::Calendar { from, days, result: Ok(crate::calendar::sample_week(from)) });
+                    emit(Event::Calendar {
+                        from,
+                        days,
+                        result: Ok(crate::calendar::sample_week(from)),
+                    });
                 } else if let Some(t) = teams.as_mut() {
                     let result = guarded(|| t.calendar(from, days));
                     emit(Event::Calendar { from, days, result });
@@ -913,7 +1226,12 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     }
                 }
             }
-            Ok(Command::React { chat_id, message_id, key, add }) => {
+            Ok(Command::React {
+                chat_id,
+                message_id,
+                key,
+                add,
+            }) => {
                 if let Some(t) = teams.as_ref() {
                     let mut t = t.clone();
                     let events = events.clone();
@@ -926,7 +1244,11 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     });
                 }
             }
-            Ok(Command::EditMessage { chat_id, message_id, text }) => {
+            Ok(Command::EditMessage {
+                chat_id,
+                message_id,
+                text,
+            }) => {
                 if let Some(t) = teams.as_mut() {
                     match guarded(|| t.edit_message(&chat_id, &message_id, &text)) {
                         Ok(()) => {
@@ -950,9 +1272,14 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     let result = if crate::brand::env("FAKE_SEARCH").is_some() {
                         Ok(crate::search::sample(&query))
                     } else {
-                        guarded(|| t.search_raw(&query, from, SEARCH_PAGE)).map(|v| crate::search::parse(&v))
+                        guarded(|| t.search_raw(&query, from, SEARCH_PAGE))
+                            .map(|v| crate::search::parse(&v))
                     };
-                    emit(Event::SearchResults { query, from, result });
+                    emit(Event::SearchResults {
+                        query,
+                        from,
+                        result,
+                    });
                 }
             }
             Ok(Command::SendTyping { chat_id }) => {
@@ -962,7 +1289,10 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     }
                 }
             }
-            Ok(Command::DeleteMessage { chat_id, message_id }) => {
+            Ok(Command::DeleteMessage {
+                chat_id,
+                message_id,
+            }) => {
                 if let Some(t) = teams.as_mut() {
                     match guarded(|| t.delete_message(&chat_id, &message_id)) {
                         Ok(()) => {
@@ -1017,9 +1347,13 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 if let Some(t) = teams.as_mut() {
                     match t.picture_request(&mri) {
                         Ok((url, token)) => {
-                            let _ = images.send((http.clone(), token, mri, url, ImageKind::Profile));
+                            let _ =
+                                images.send((http.clone(), token, mri, url, ImageKind::Profile));
                         }
-                        Err(e) => emit(Event::Picture { mri, result: Err(e) }),
+                        Err(e) => emit(Event::Picture {
+                            mri,
+                            result: Err(e),
+                        }),
                     }
                 }
             }
@@ -1045,7 +1379,12 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 }
                 let _ = done.send(());
             }
-            Ok(Command::StartCall { mri, name, test, video }) => {
+            Ok(Command::StartCall {
+                mri,
+                name,
+                test,
+                video,
+            }) => {
                 if call.as_ref().is_some_and(|c| c.is_running()) {
                     continue;
                 }
@@ -1060,13 +1399,24 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                         if video {
                             let _ = handle.commands.send(crate::call::CallCmd::Camera(true));
                         }
-                        emit(Event::CallStarted { levels: handle.levels.clone(), name, test, video: Some(handle.video.clone()), camera: true, commands: handle.commands.clone() });
+                        emit(Event::CallStarted {
+                            levels: handle.levels.clone(),
+                            name,
+                            test,
+                            video: Some(handle.video.clone()),
+                            camera: true,
+                            commands: handle.commands.clone(),
+                        });
                         call = Some(handle);
                     }
                     Err(e) => emit(Event::Call(crate::call::CallState::Ended(e))),
                 }
             }
-            Ok(Command::JoinMeeting { meetup, title, video }) => {
+            Ok(Command::JoinMeeting {
+                meetup,
+                title,
+                video,
+            }) => {
                 if call.as_ref().is_some_and(|c| c.is_running()) {
                     continue;
                 }
@@ -1081,7 +1431,14 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                         if video {
                             let _ = handle.commands.send(crate::call::CallCmd::Camera(true));
                         }
-                        emit(Event::CallStarted { levels: handle.levels.clone(), name: title, test: false, video: Some(handle.video.clone()), camera: true, commands: handle.commands.clone() });
+                        emit(Event::CallStarted {
+                            levels: handle.levels.clone(),
+                            name: title,
+                            test: false,
+                            video: Some(handle.video.clone()),
+                            camera: true,
+                            commands: handle.commands.clone(),
+                        });
                         call = Some(handle);
                     }
                     Err(e) => emit(Event::Call(crate::call::CallState::Ended(e))),
@@ -1096,13 +1453,23 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                     Ok(setup) => {
                         // A person's own call has a camera section and a way to share the screen;
                         // a call through Teams' media processor (a group call) doesn't.
-                        let camera = setup.incoming.as_ref().is_some_and(crate::call::direct_offer_in);
+                        let camera = setup
+                            .incoming
+                            .as_ref()
+                            .is_some_and(crate::call::direct_offer_in);
                         let (events, ctx) = (events.clone(), ctx.clone());
                         let handle = crate::call::start_call(setup, move |state| {
                             let _ = events.send(Event::Call(state));
                             ctx.request_repaint();
                         });
-                        emit(Event::CallStarted { levels: handle.levels.clone(), name: ring.caller_name.clone(), test: false, video: Some(handle.video.clone()), camera, commands: handle.commands.clone() });
+                        emit(Event::CallStarted {
+                            levels: handle.levels.clone(),
+                            name: ring.caller_name.clone(),
+                            test: false,
+                            video: Some(handle.video.clone()),
+                            camera,
+                            commands: handle.commands.clone(),
+                        });
                         call = Some(handle);
                     }
                     Err(e) => emit(Event::Call(crate::call::CallState::Ended(e))),
@@ -1190,7 +1557,8 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                 if let Some(t) = teams.as_mut() {
                     match t.auth.token(attachments::SCOPE_GRAPH) {
                         Ok(token) => {
-                            let _ = images.send((http.clone(), token, id, url, ImageKind::FilePreview));
+                            let _ =
+                                images.send((http.clone(), token, id, url, ImageKind::FilePreview));
                         }
                         Err(e) => emit(Event::Image { id, result: Err(e) }),
                     }
@@ -1203,10 +1571,11 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                             let (http, events, ctx) = (http.clone(), events.clone(), ctx.clone());
                             // A full photo is megabytes: downloaded beside the worker, not in its way.
                             thread::spawn(move || {
-                                let _ = events.send(match open_full_size(&http, &token, &id, &url) {
-                                    Ok(path) => Event::PictureOpened { id, path },
-                                    Err(e) => Event::Error(e),
-                                });
+                                let _ =
+                                    events.send(match open_full_size(&http, &token, &id, &url) {
+                                        Ok(path) => Event::PictureOpened { id, path },
+                                        Err(e) => Event::Error(e),
+                                    });
                                 ctx.request_repaint();
                             });
                         }
@@ -1238,16 +1607,38 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
                             let ctx = ctx.clone();
                             thread::spawn(move || {
                                 let result = if open {
-                                    attachments::download_with(&http, &token, &file, &open_folder("files"), true)
-                                        .and_then(|p| open_locally(&p).map(|()| p))
+                                    attachments::download_with(
+                                        &http,
+                                        &token,
+                                        &file,
+                                        &open_folder("files"),
+                                        true,
+                                    )
+                                    .and_then(|p| open_locally(&p).map(|()| p))
                                 } else {
-                                    attachments::download_with(&http, &token, &file, &download_folder(), false)
+                                    attachments::download_with(
+                                        &http,
+                                        &token,
+                                        &file,
+                                        &download_folder(),
+                                        false,
+                                    )
                                 };
-                                let _ = events.send(Event::Downloaded { id: file.preview_id(), name: file.name, opened: open, result });
+                                let _ = events.send(Event::Downloaded {
+                                    id: file.preview_id(),
+                                    name: file.name,
+                                    opened: open,
+                                    result,
+                                });
                                 ctx.request_repaint();
                             });
                         }
-                        Err(e) => emit(Event::Downloaded { id: file.preview_id(), name: file.name, opened: open, result: Err(e) }),
+                        Err(e) => emit(Event::Downloaded {
+                            id: file.preview_id(),
+                            name: file.name,
+                            opened: open,
+                            result: Err(e),
+                        }),
                     }
                 }
             }
@@ -1289,7 +1680,9 @@ fn run(cmds: Receiver<Command>, events: Sender<Event>, ctx: eframe::egui::Contex
         if let Some((code, next, expires)) = pending_code.as_mut() {
             if Instant::now() >= *expires {
                 pending_code = None;
-                emit(Event::Error("The code expired. Start the sign-in again.".into()));
+                emit(Event::Error(
+                    "The code expired. Start the sign-in again.".into(),
+                ));
                 emit(Event::NeedSignIn);
             } else if Instant::now() >= *next {
                 *next = Instant::now() + Duration::from_secs(code.interval);

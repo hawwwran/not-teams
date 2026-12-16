@@ -63,18 +63,56 @@ pub fn open(
     // A chosen device that's gone (unplugged headset) falls back to the default. PipeWire
     // choices open the default too and are routed once the streams run.
     let chosen = |id: &str| {
-        (!crate::devices::routed(id)).then(|| id.parse::<cpal::DeviceId>().ok().and_then(|id| host.device_by_id(&id))).flatten()
+        (!crate::devices::routed(id))
+            .then(|| {
+                id.parse::<cpal::DeviceId>()
+                    .ok()
+                    .and_then(|id| host.device_by_id(&id))
+            })
+            .flatten()
     };
-    let input_dev = chosen(&choice.microphone).or_else(|| host.default_input_device()).ok_or("No microphone found.")?;
-    let output_dev = chosen(&choice.speaker).or_else(|| host.default_output_device()).ok_or("No speaker or headphones found.")?;
-    let in_cfg = input_dev.default_input_config().map_err(|e| format!("Microphone: {e}"))?;
-    let out_cfg = output_dev.default_output_config().map_err(|e| format!("Speaker: {e}"))?;
+    let input_dev = chosen(&choice.microphone)
+        .or_else(|| host.default_input_device())
+        .ok_or("No microphone found.")?;
+    let output_dev = chosen(&choice.speaker)
+        .or_else(|| host.default_output_device())
+        .ok_or("No speaker or headphones found.")?;
+    let in_cfg = input_dev
+        .default_input_config()
+        .map_err(|e| format!("Microphone: {e}"))?;
+    let out_cfg = output_dev
+        .default_output_config()
+        .map_err(|e| format!("Speaker: {e}"))?;
 
     let input = match in_cfg.sample_format() {
-        SampleFormat::F32 => build_input::<f32>(&input_dev, in_cfg.config(), mic_frames, muted, levels.clone()),
-        SampleFormat::I16 => build_input::<i16>(&input_dev, in_cfg.config(), mic_frames, muted, levels.clone()),
-        SampleFormat::I32 => build_input::<i32>(&input_dev, in_cfg.config(), mic_frames, muted, levels.clone()),
-        SampleFormat::U16 => build_input::<u16>(&input_dev, in_cfg.config(), mic_frames, muted, levels.clone()),
+        SampleFormat::F32 => build_input::<f32>(
+            &input_dev,
+            in_cfg.config(),
+            mic_frames,
+            muted,
+            levels.clone(),
+        ),
+        SampleFormat::I16 => build_input::<i16>(
+            &input_dev,
+            in_cfg.config(),
+            mic_frames,
+            muted,
+            levels.clone(),
+        ),
+        SampleFormat::I32 => build_input::<i32>(
+            &input_dev,
+            in_cfg.config(),
+            mic_frames,
+            muted,
+            levels.clone(),
+        ),
+        SampleFormat::U16 => build_input::<u16>(
+            &input_dev,
+            in_cfg.config(),
+            mic_frames,
+            muted,
+            levels.clone(),
+        ),
         f => return Err(format!("Microphone sample format {f} isn't supported.")),
     }?;
     let output = match out_cfg.sample_format() {
@@ -86,7 +124,10 @@ pub fn open(
     }?;
     input.play().map_err(|e| format!("Microphone: {e}"))?;
     output.play().map_err(|e| format!("Speaker: {e}"))?;
-    if crate::devices::routed(&choice.microphone) && crate::devices::routed(&choice.speaker) && (!choice.microphone.is_empty() || !choice.speaker.is_empty()) {
+    if crate::devices::routed(&choice.microphone)
+        && crate::devices::routed(&choice.speaker)
+        && (!choice.microphone.is_empty() || !choice.speaker.is_empty())
+    {
         let choice = choice.clone();
         std::thread::spawn(move || {
             // The streams' PipeWire nodes appear shortly after they start.
@@ -125,13 +166,23 @@ where
         config,
         move |data: &[T], _| {
             mono.clear();
-            mono.extend(data.chunks(channels).map(|c| c.iter().map(|s| f32::from_sample(*s)).sum::<f32>() / channels as f32));
+            mono.extend(
+                data.chunks(channels)
+                    .map(|c| c.iter().map(|s| f32::from_sample(*s)).sum::<f32>() / channels as f32),
+            );
             let peak = mono.iter().fold(0f32, |m, s| m.max(s.abs())).min(1.0);
             let silent = muted.load(Ordering::Relaxed);
-            levels.mic.store(if silent { 0f32 } else { peak }.to_bits(), Ordering::Relaxed);
+            levels.mic.store(
+                if silent { 0f32 } else { peak }.to_bits(),
+                Ordering::Relaxed,
+            );
             resampled.clear();
             resampler.process(&mono, &mut resampled);
-            pending.extend(resampled.iter().map(|s| if silent { 0 } else { to_i16(*s) }));
+            pending.extend(
+                resampled
+                    .iter()
+                    .map(|s| if silent { 0 } else { to_i16(*s) }),
+            );
             while pending.len() >= FRAME {
                 let frame: Vec<i16> = pending.drain(..FRAME).collect();
                 let _ = frames.send(frame);
@@ -163,7 +214,11 @@ where
             for frame in out.chunks_mut(channels) {
                 while pos >= 1.0 {
                     prev = cur;
-                    cur = q.as_mut().and_then(|q| q.pop_front()).map(|s| s as f32 / 32768.0).unwrap_or(0.0);
+                    cur = q
+                        .as_mut()
+                        .and_then(|q| q.pop_front())
+                        .map(|s| s as f32 / 32768.0)
+                        .unwrap_or(0.0);
                     pos -= 1.0;
                 }
                 let v = prev + (cur - prev) * pos as f32;
@@ -173,7 +228,9 @@ where
                     *s = T::from_sample(v);
                 }
             }
-            levels.speaker.store(peak.min(1.0).to_bits(), Ordering::Relaxed);
+            levels
+                .speaker
+                .store(peak.min(1.0).to_bits(), Ordering::Relaxed);
         },
         |e| eprintln!("speaker: {e}"),
         None,

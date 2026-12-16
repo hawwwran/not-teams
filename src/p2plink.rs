@@ -58,7 +58,10 @@ struct Pending {
     since: tokio::time::Instant,
 }
 
-async fn run(channel: std::sync::Arc<dyn DataChannel>, mut subscribe: tokio::sync::mpsc::UnboundedReceiver<String>) {
+async fn run(
+    channel: std::sync::Arc<dyn DataChannel>,
+    mut subscribe: tokio::sync::mpsc::UnboundedReceiver<String>,
+) {
     let mut handshakes: u16 = 0;
     let mut events: u16 = 0;
     let mut pending: Vec<Pending> = Vec::new();
@@ -144,24 +147,45 @@ async fn hello(channel: &std::sync::Arc<dyn DataChannel>) {
     let _ = channel.send(frame(CAPABILITY, 0, None, body)).await;
 }
 
-async fn open_handshake(channel: &std::sync::Arc<dyn DataChannel>, count: &mut u16, tag: String) -> Pending {
+async fn open_handshake(
+    channel: &std::sync::Arc<dyn DataChannel>,
+    count: &mut u16,
+    tag: String,
+) -> Pending {
     let id = crate::api::new_uuid();
     crate::call::call_log(&format!("call channel: asking to subscribe to {tag}"));
-    let _ = channel.send(frame(HANDSHAKE, *count, Some(SOMEONE), &handshake(0, 0, &id))).await;
+    let _ = channel
+        .send(frame(
+            HANDSHAKE,
+            *count,
+            Some(SOMEONE),
+            &handshake(0, 0, &id),
+        ))
+        .await;
     *count = count.wrapping_add(1);
-    Pending { id, tag, since: tokio::time::Instant::now() }
+    Pending {
+        id,
+        tag,
+        since: tokio::time::Instant::now(),
+    }
 }
 
 /// A handshake message, its keys in the web client's order; the inner object travels as a
 /// JSON string.
 fn handshake(action: i64, reason: i64, id: &str) -> String {
-    let inner = format!(r#"{{"action":{action},"terminatedReason":{reason},"handshakeId":{}}}"#, Value::from(id));
+    let inner = format!(
+        r#"{{"action":{action},"terminatedReason":{reason},"handshakeId":{}}}"#,
+        Value::from(id)
+    );
     format!(r#"{{"type":0,"message":{}}}"#, Value::from(inner))
 }
 
 /// The subscription to a share, its keys in the web client's order.
 fn subscription(tag: &str) -> String {
-    format!(r#"{{"events":[{{"type":0,"obj":{{"tag":{}}}}}]}}"#, Value::from(tag))
+    format!(
+        r#"{{"events":[{{"type":0,"obj":{{"tag":{}}}}}]}}"#,
+        Value::from(tag)
+    )
 }
 
 fn handshake_of(message: &Value) -> Option<Value> {
@@ -219,21 +243,36 @@ mod tests {
 
     #[test]
     fn their_agreement_reads_back() {
-        let agreed = [&[0x10, 0x0f, 0x81, 0, 0, 0, 0xff, 0xff, 0xff, 0xfe, 1, 0xff, 0xff, 0xff, 0xfe][..], handshake(9, 0, "abc").as_bytes()].concat();
+        let agreed = [
+            &[
+                0x10, 0x0f, 0x81, 0, 0, 0, 0xff, 0xff, 0xff, 0xfe, 1, 0xff, 0xff, 0xff, 0xfe,
+            ][..],
+            handshake(9, 0, "abc").as_bytes(),
+        ]
+        .concat();
         let (kind, seq, message) = parse(&agreed).expect("a frame");
         assert_eq!((kind, seq), (HANDSHAKE, 0));
         let inner = handshake_of(&message).expect("its handshake");
-        assert_eq!((inner["action"].as_i64(), inner["handshakeId"].as_str()), (Some(9), Some("abc")));
+        assert_eq!(
+            (inner["action"].as_i64(), inner["handshakeId"].as_str()),
+            (Some(9), Some("abc"))
+        );
     }
 
     #[test]
     fn the_subscription_text_matches_the_recording() {
-        assert_eq!(subscription("5497c9e1-d34f-4999-af80-46808bf62492;ss_1"), r#"{"events":[{"type":0,"obj":{"tag":"5497c9e1-d34f-4999-af80-46808bf62492;ss_1"}}]}"#);
+        assert_eq!(
+            subscription("5497c9e1-d34f-4999-af80-46808bf62492;ss_1"),
+            r#"{"events":[{"type":0,"obj":{"tag":"5497c9e1-d34f-4999-af80-46808bf62492;ss_1"}}]}"#
+        );
     }
 
     #[test]
     fn the_handshake_text_matches_the_recording() {
         let text = handshake(0, 0, "7e8a048e-6128-46a4-b05a-78eaee3c3c89");
-        assert_eq!(text, r#"{"type":0,"message":"{\"action\":0,\"terminatedReason\":0,\"handshakeId\":\"7e8a048e-6128-46a4-b05a-78eaee3c3c89\"}"}"#);
+        assert_eq!(
+            text,
+            r#"{"type":0,"message":"{\"action\":0,\"terminatedReason\":0,\"handshakeId\":\"7e8a048e-6128-46a4-b05a-78eaee3c3c89\"}"}"#
+        );
     }
 }

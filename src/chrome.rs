@@ -4,7 +4,9 @@
 //! double-click there, and resizing it from its edges, which an undecorated window has to
 //! handle itself.
 
-use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, ResizeDirection, Sense, Stroke, Vec2, ViewportCommand};
+use eframe::egui::{
+    self, Color32, CursorIcon, Pos2, Rect, ResizeDirection, Sense, Stroke, Vec2, ViewportCommand,
+};
 
 /// How close to a window edge the pointer resizes instead of clicking through.
 const EDGE: f32 = 5.0;
@@ -44,7 +46,8 @@ fn maximized(ctx: &egui::Context) -> bool {
 pub fn drag_area(ui: &mut egui::Ui, rect: Rect) {
     let resp = ui.interact(rect, ui.id().with("window-drag"), Sense::click_and_drag());
     if resp.double_clicked() {
-        ui.ctx().send_viewport_cmd(ViewportCommand::Maximized(!maximized(ui.ctx())));
+        ui.ctx()
+            .send_viewport_cmd(ViewportCommand::Maximized(!maximized(ui.ctx())));
     } else if resp.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
     }
@@ -65,18 +68,50 @@ pub const ON_LEFT: bool = cfg!(target_os = "macos");
 /// a right-to-left one at its right end: round pastel buttons with their sign in a darker
 /// shade of the same colour (the other way round with the dark theme).
 pub fn buttons(ui: &mut egui::Ui) {
-    let close = (Control::Close, Color32::from_rgb(255, 160, 175), Color32::from_rgb(190, 40, 80), "Close");
-    let maximise = (Control::Maximise, Color32::from_rgb(170, 235, 185), Color32::from_rgb(30, 130, 70), if maximized(ui.ctx()) { "Restore" } else { "Maximise" });
-    let minimise = (Control::Minimise, Color32::from_rgb(255, 225, 140), Color32::from_rgb(170, 110, 0), "Minimise");
+    let close = (
+        Control::Close,
+        Color32::from_rgb(255, 160, 175),
+        Color32::from_rgb(190, 40, 80),
+        "Close",
+    );
+    let maximise = (
+        Control::Maximise,
+        Color32::from_rgb(170, 235, 185),
+        Color32::from_rgb(30, 130, 70),
+        if maximized(ui.ctx()) {
+            "Restore"
+        } else {
+            "Maximise"
+        },
+    );
+    let minimise = (
+        Control::Minimise,
+        Color32::from_rgb(255, 225, 140),
+        Color32::from_rgb(170, 110, 0),
+        "Minimise",
+    );
     // Both orders start at the bar's end: close is outermost.
-    let controls = if ON_LEFT { [close, minimise, maximise] } else { [close, maximise, minimise] };
+    let controls = if ON_LEFT {
+        [close, minimise, maximise]
+    } else {
+        [close, maximise, minimise]
+    };
     for (control, pastel, deep, tip) in controls {
         // The dark theme turns them round: a deep button with a pastel sign.
-        let (fill, sign) = if crate::theme::is_dark() { (deep.gamma_multiply(0.75), pastel) } else { (pastel, deep) };
+        let (fill, sign) = if crate::theme::is_dark() {
+            (deep.gamma_multiply(0.75), pastel)
+        } else {
+            (pastel, deep)
+        };
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
         let c = rect.center();
         let radius = if resp.hovered() { 11.0 } else { 9.5 };
-        ui.painter().circle(c, radius, fill, Stroke::new(1.0_f32, sign.gamma_multiply(0.35)));
+        ui.painter().circle(
+            c,
+            radius,
+            fill,
+            Stroke::new(1.0_f32, sign.gamma_multiply(0.35)),
+        );
         let stroke = Stroke::new(1.6_f32, sign);
         let p = ui.painter();
         match control {
@@ -84,14 +119,23 @@ pub fn buttons(ui: &mut egui::Ui) {
                 p.line_segment([c + Vec2::new(-4.0, 0.0), c + Vec2::new(4.0, 0.0)], stroke);
             }
             Control::Maximise => {
-                p.rect_stroke(Rect::from_center_size(c, Vec2::splat(8.0)), 1.5, stroke, egui::StrokeKind::Middle);
+                p.rect_stroke(
+                    Rect::from_center_size(c, Vec2::splat(8.0)),
+                    1.5,
+                    stroke,
+                    egui::StrokeKind::Middle,
+                );
             }
             Control::Close => {
                 p.line_segment([c + Vec2::new(-3.5, -3.5), c + Vec2::new(3.5, 3.5)], stroke);
                 p.line_segment([c + Vec2::new(-3.5, 3.5), c + Vec2::new(3.5, -3.5)], stroke);
             }
         }
-        if resp.on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        if resp
+            .on_hover_text(tip)
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .clicked()
+        {
             let command = match control {
                 Control::Minimise => ViewportCommand::Minimized(true),
                 Control::Maximise => ViewportCommand::Maximized(!maximized(ui.ctx())),
@@ -116,9 +160,18 @@ fn strips(window: Rect) -> [Rect; 4] {
 /// Which way a press at `at` resizes `window`; corners take the last 16 px of each edge.
 fn edge(window: Rect, at: Pos2) -> Option<ResizeDirection> {
     const CORNER: f32 = 16.0;
-    let (left, right) = (at.x <= window.left() + CORNER, at.x >= window.right() - CORNER);
-    let (top, bottom) = (at.y <= window.top() + CORNER, at.y >= window.bottom() - CORNER);
-    let on_edge = at.x <= window.left() + EDGE || at.x >= window.right() - EDGE || at.y <= window.top() + EDGE || at.y >= window.bottom() - EDGE;
+    let (left, right) = (
+        at.x <= window.left() + CORNER,
+        at.x >= window.right() - CORNER,
+    );
+    let (top, bottom) = (
+        at.y <= window.top() + CORNER,
+        at.y >= window.bottom() - CORNER,
+    );
+    let on_edge = at.x <= window.left() + EDGE
+        || at.x >= window.right() - EDGE
+        || at.y <= window.top() + EDGE
+        || at.y >= window.bottom() - EDGE;
     if !on_edge {
         return None;
     }
@@ -157,14 +210,24 @@ pub fn resize_edges(ctx: &egui::Context) {
     }
     let window = ctx.content_rect();
     for (k, strip) in strips(window).into_iter().enumerate() {
-        egui::Area::new(egui::Id::new(("window-edge", k))).order(egui::Order::Foreground).fixed_pos(strip.min).show(ctx, |ui| {
-            let (_, resp) = ui.allocate_exact_size(strip.size(), Sense::drag());
-            let Some(direction) = resp.hover_pos().or(resp.interact_pointer_pos()).and_then(|at| edge(window, at)) else { return };
-            let resp = resp.on_hover_cursor(cursor(direction));
-            if resp.drag_started() {
-                ui.ctx().send_viewport_cmd(ViewportCommand::BeginResize(direction));
-            }
-        });
+        egui::Area::new(egui::Id::new(("window-edge", k)))
+            .order(egui::Order::Foreground)
+            .fixed_pos(strip.min)
+            .show(ctx, |ui| {
+                let (_, resp) = ui.allocate_exact_size(strip.size(), Sense::drag());
+                let Some(direction) = resp
+                    .hover_pos()
+                    .or(resp.interact_pointer_pos())
+                    .and_then(|at| edge(window, at))
+                else {
+                    return;
+                };
+                let resp = resp.on_hover_cursor(cursor(direction));
+                if resp.drag_started() {
+                    ui.ctx()
+                        .send_viewport_cmd(ViewportCommand::BeginResize(direction));
+                }
+            });
     }
 }
 
@@ -173,15 +236,34 @@ pub fn resize_edges(ctx: &egui::Context) {
 pub fn floating_buttons(ctx: &egui::Context) {
     let window = ctx.content_rect();
     let (corner, pivot, layout) = if ON_LEFT {
-        (window.left_top() + Vec2::new(8.0, 8.0), egui::Align2::LEFT_TOP, egui::Layout::left_to_right(egui::Align::Center))
+        (
+            window.left_top() + Vec2::new(8.0, 8.0),
+            egui::Align2::LEFT_TOP,
+            egui::Layout::left_to_right(egui::Align::Center),
+        )
     } else {
-        (window.right_top() + Vec2::new(-8.0, 8.0), egui::Align2::RIGHT_TOP, egui::Layout::right_to_left(egui::Align::Center))
+        (
+            window.right_top() + Vec2::new(-8.0, 8.0),
+            egui::Align2::RIGHT_TOP,
+            egui::Layout::right_to_left(egui::Align::Center),
+        )
     };
-    egui::Area::new(egui::Id::new("window-buttons")).order(egui::Order::Foreground).pivot(pivot).fixed_pos(corner).show(ctx, |ui| {
-        egui::Frame::new().fill(crate::theme::either(Color32::from_white_alpha(200), Color32::from_black_alpha(200))).corner_radius(16).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
-            ui.with_layout(layout, buttons);
+    egui::Area::new(egui::Id::new("window-buttons"))
+        .order(egui::Order::Foreground)
+        .pivot(pivot)
+        .fixed_pos(corner)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(crate::theme::either(
+                    Color32::from_white_alpha(200),
+                    Color32::from_black_alpha(200),
+                ))
+                .corner_radius(16)
+                .inner_margin(egui::Margin::symmetric(4, 2))
+                .show(ui, |ui| {
+                    ui.with_layout(layout, buttons);
+                });
         });
-    });
 }
 
 #[cfg(test)]
@@ -193,18 +275,34 @@ mod tests {
         let ctx = egui::Context::default();
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
         let frame = |events: Vec<egui::Event>| {
-            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
             ctx.run(input, |ctx| resize_edges(ctx)).viewport_output
         };
         let edge = Pos2::new(798.0, 300.0);
-        let press = egui::Event::PointerButton { pos: edge, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+        let press = egui::Event::PointerButton {
+            pos: edge,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        };
         // A new area stays hidden for its first frame, so hover a few frames first.
         for _ in 0..3 {
             frame(vec![egui::Event::PointerMoved(edge)]);
         }
         let mut asked = false;
-        for events in [vec![press], vec![egui::Event::PointerMoved(edge + Vec2::new(12.0, 0.0))]] {
-            asked |= frame(events).values().any(|v| v.commands.iter().any(|c| matches!(c, ViewportCommand::BeginResize(ResizeDirection::East))));
+        for events in [
+            vec![press],
+            vec![egui::Event::PointerMoved(edge + Vec2::new(12.0, 0.0))],
+        ] {
+            asked |= frame(events).values().any(|v| {
+                v.commands
+                    .iter()
+                    .any(|c| matches!(c, ViewportCommand::BeginResize(ResizeDirection::East)))
+            });
         }
         assert!(asked);
     }
@@ -212,11 +310,27 @@ mod tests {
     #[test]
     fn edges_and_corners_resize_the_right_way() {
         let w = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
-        assert_eq!(edge(w, Pos2::new(2.0, 2.0)), Some(ResizeDirection::NorthWest));
-        assert_eq!(edge(w, Pos2::new(799.0, 590.0)), Some(ResizeDirection::SouthEast));
-        assert_eq!(edge(w, Pos2::new(799.0, 300.0)), Some(ResizeDirection::East));
-        assert_eq!(edge(w, Pos2::new(400.0, 598.0)), Some(ResizeDirection::South));
+        assert_eq!(
+            edge(w, Pos2::new(2.0, 2.0)),
+            Some(ResizeDirection::NorthWest)
+        );
+        assert_eq!(
+            edge(w, Pos2::new(799.0, 590.0)),
+            Some(ResizeDirection::SouthEast)
+        );
+        assert_eq!(
+            edge(w, Pos2::new(799.0, 300.0)),
+            Some(ResizeDirection::East)
+        );
+        assert_eq!(
+            edge(w, Pos2::new(400.0, 598.0)),
+            Some(ResizeDirection::South)
+        );
         assert_eq!(edge(w, Pos2::new(400.0, 300.0)), None);
-        assert!(strips(w).iter().any(|s| s.contains(Pos2::new(798.0, 300.0))));
+        assert!(
+            strips(w)
+                .iter()
+                .any(|s| s.contains(Pos2::new(798.0, 300.0)))
+        );
     }
 }

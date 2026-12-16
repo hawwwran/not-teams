@@ -9,7 +9,11 @@ pub const SHARE_LABEL: &str = "applicationsharing-video";
 
 /// Standard WebRTC offer → the dialect the call service expects.
 pub fn to_ngc(sdp: &str) -> String {
-    let lines: Vec<&str> = sdp.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = sdp
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.is_empty())
+        .collect();
     // The m-line and c-line carry the best candidate's address, as the web client sends: the
     // relay when there is one, then the public address, then a host address (container
     // bridges like Docker's 172.17.0.1 last, nobody else can reach them).
@@ -23,13 +27,17 @@ pub fn to_ngc(sdp: &str) -> String {
         .iter()
         .filter_map(|l| {
             let f: Vec<&str> = l.strip_prefix("a=candidate:")?.split_whitespace().collect();
-            (f.len() >= 8 && f[2].eq_ignore_ascii_case("udp") && !f[4].contains(':')).then(|| (rank(f[7], f[4]), f[4].to_string(), f[5].to_string()))
+            (f.len() >= 8 && f[2].eq_ignore_ascii_case("udp") && !f[4].contains(':'))
+                .then(|| (rank(f[7], f[4]), f[4].to_string(), f[5].to_string()))
         })
         .min_by_key(|c| c.0)
         .map(|(_, ip, port)| (ip, port));
     // Teams clients expect the DTLS fingerprint in every media section, as the web client
     // writes it, not once for the whole session.
-    let fingerprint = lines.iter().find(|l| l.starts_with("a=fingerprint:")).map(|l| l.to_string());
+    let fingerprint = lines
+        .iter()
+        .find(|l| l.starts_with("a=fingerprint:"))
+        .map(|l| l.to_string());
     let mut in_media = false;
     // Each media section's own kind and SSRC, for the lines Teams wants after its `a=mid`.
     let mut section_info = Vec::new();
@@ -37,9 +45,16 @@ pub fn to_ngc(sdp: &str) -> String {
         if let Some(m) = l.strip_prefix("m=") {
             let kind = m.split_whitespace().next().unwrap_or("").to_string();
             let section = lines[i + 1..].iter().take_while(|x| !x.starts_with("m="));
-            let ssrc = section.clone().find_map(|x| x.strip_prefix("a=ssrc:")?.split_whitespace().next().map(str::to_string));
+            let ssrc = section.clone().find_map(|x| {
+                x.strip_prefix("a=ssrc:")?
+                    .split_whitespace()
+                    .next()
+                    .map(str::to_string)
+            });
             // Our screen-share track is the one in the stream named SHARE_STREAM.
-            let share = section.clone().any(|x| x.starts_with("a=msid:") && x.contains(SHARE_STREAM));
+            let share = section
+                .clone()
+                .any(|x| x.starts_with("a=msid:") && x.contains(SHARE_STREAM));
             section_info.push((kind, ssrc, share));
         }
     }
@@ -59,7 +74,11 @@ pub fn to_ngc(sdp: &str) -> String {
                 data = false;
                 let f: Vec<&str> = line.split_whitespace().collect();
                 let kind = f[0].trim_start_matches("m=");
-                let kind = if kind == "application" { "x-data" } else { kind };
+                let kind = if kind == "application" {
+                    "x-data"
+                } else {
+                    kind
+                };
                 out.push(format!("m={kind} 0 RTP/SAVP {}", f.get(3).unwrap_or(&"0")));
                 continue;
             }
@@ -87,7 +106,10 @@ pub fn to_ngc(sdp: &str) -> String {
         if let Some(rest) = line.strip_prefix("m=application ") {
             section += 1;
             data = true;
-            let port = host.as_ref().map(|(_, p)| p.as_str()).unwrap_or_else(|| rest.split(' ').next().unwrap_or("9"));
+            let port = host
+                .as_ref()
+                .map(|(_, p)| p.as_str())
+                .unwrap_or_else(|| rest.split(' ').next().unwrap_or("9"));
             out.push(format!("m=x-data {port} RTP/SAVP 127 126"));
             continue;
         }
@@ -155,13 +177,33 @@ pub fn to_ngc(sdp: &str) -> String {
             out.push("b=CT:4000".into());
         }
         if line.starts_with("a=mid:") {
-            let (kind, ssrc, share) = section.checked_sub(1).and_then(|i| section_info.get(i)).cloned().unwrap_or_default();
+            let (kind, ssrc, share) = section
+                .checked_sub(1)
+                .and_then(|i| section_info.get(i))
+                .cloned()
+                .unwrap_or_default();
             let video = kind == "video";
-            out.push(format!("a=label:{}", if share { SHARE_LABEL } else if video { "main-video" } else { "main-audio" }));
+            out.push(format!(
+                "a=label:{}",
+                if share {
+                    SHARE_LABEL
+                } else if video {
+                    "main-video"
+                } else {
+                    "main-audio"
+                }
+            ));
             if let Some(s) = ssrc {
                 out.push(format!("a=x-ssrc-range:{s}-{s}"));
             }
-            out.push(if video { "a=x-signaling-fb:* x-message app send:src recv:src,vc" } else { "a=x-signaling-fb:* x-message app recv:dsh" }.into());
+            out.push(
+                if video {
+                    "a=x-signaling-fb:* x-message app send:src recv:src,vc"
+                } else {
+                    "a=x-signaling-fb:* x-message app recv:dsh"
+                }
+                .into(),
+            );
         }
     }
     unique_foundations(&mut out);
@@ -175,7 +217,13 @@ pub fn to_ngc(sdp: &str) -> String {
 fn unique_foundations(lines: &mut [String]) {
     let mut ids: std::collections::HashMap<String, usize> = Default::default();
     for line in lines.iter_mut() {
-        let Some(rest) = line.strip_prefix("a=candidate:").and_then(|c| c.split_once(' ')).map(|(_, rest)| rest.to_string()) else { continue };
+        let Some(rest) = line
+            .strip_prefix("a=candidate:")
+            .and_then(|c| c.split_once(' '))
+            .map(|(_, rest)| rest.to_string())
+        else {
+            continue;
+        };
         let next = ids.len();
         let n = *ids.entry(rest.clone()).or_insert(next);
         *line = format!("a=candidate:{} {rest}", 1000 + n);
@@ -195,11 +243,21 @@ pub fn from_ngc(sdp: &str) -> String {
     // A turned-off section whose own codec lines were replaced.
     let mut skip_codecs = false;
     let finish_data = |out: &mut Vec<String>, data: bool| {
-        if data && !out.iter().rev().take_while(|l| !l.starts_with("m=")).any(|l| l.starts_with("a=sctp-port:")) {
+        if data
+            && !out
+                .iter()
+                .rev()
+                .take_while(|l| !l.starts_with("m="))
+                .any(|l| l.starts_with("a=sctp-port:"))
+        {
             out.push("a=sctp-port:5000".into());
         }
     };
-    let lines: Vec<&str> = sdp.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = sdp
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.is_empty())
+        .collect();
     for line in lines {
         if line.starts_with("m=") {
             if let (Some(n), false) = (section, has_mid) {
@@ -212,11 +270,21 @@ pub fn from_ngc(sdp: &str) -> String {
             data = line.starts_with("m=x-data ");
             if data {
                 let port = line.split(' ').nth(1).unwrap_or("9");
-                out.push(format!("m=application {port} UDP/DTLS/SCTP webrtc-datachannel"));
+                out.push(format!(
+                    "m=application {port} UDP/DTLS/SCTP webrtc-datachannel"
+                ));
             } else if line.starts_with("m=video 0 ") {
                 // Turned off, naming a codec of Teams' own (34) that a WebRTC stack refuses
                 // the whole answer over; H.264's number from our offers instead.
-                out.extend(["m=video 0 UDP/TLS/RTP/SAVPF 107", "a=rtpmap:107 H264/90000", "a=fmtp:107 packetization-mode=1;profile-level-id=42e01f", "a=inactive"].map(str::to_string));
+                out.extend(
+                    [
+                        "m=video 0 UDP/TLS/RTP/SAVPF 107",
+                        "a=rtpmap:107 H264/90000",
+                        "a=fmtp:107 packetization-mode=1;profile-level-id=42e01f",
+                        "a=inactive",
+                    ]
+                    .map(str::to_string),
+                );
                 skip_codecs = true;
                 continue;
             } else {
@@ -224,11 +292,28 @@ pub fn from_ngc(sdp: &str) -> String {
             }
             continue;
         }
-        if skip_codecs && (line.starts_with("a=rtpmap:") || line.starts_with("a=fmtp:") || line.starts_with("a=rtcp-fb:") || matches!(line, "a=sendrecv" | "a=sendonly" | "a=recvonly" | "a=inactive")) {
+        if skip_codecs
+            && (line.starts_with("a=rtpmap:")
+                || line.starts_with("a=fmtp:")
+                || line.starts_with("a=rtcp-fb:")
+                || matches!(
+                    line,
+                    "a=sendrecv" | "a=sendonly" | "a=recvonly" | "a=inactive"
+                ))
+        {
             continue;
         }
         if data {
-            const KEEP: [&str; 8] = ["c=", "a=setup:", "a=mid:", "a=ice-", "a=fingerprint:", "a=candidate:", "a=sctp-port:", "a=max-message-size:"];
+            const KEEP: [&str; 8] = [
+                "c=",
+                "a=setup:",
+                "a=mid:",
+                "a=ice-",
+                "a=fingerprint:",
+                "a=candidate:",
+                "a=sctp-port:",
+                "a=max-message-size:",
+            ];
             if !KEEP.iter().any(|k| line.starts_with(k)) {
                 continue;
             }
@@ -342,7 +427,10 @@ pub fn offers_pcmu(sdp: &str) -> bool {
             if in_audio && rest.split_whitespace().skip(3).any(|pt| pt == "0") {
                 return true;
             }
-        } else if in_audio && line.starts_with("a=rtpmap:") && line.to_ascii_uppercase().contains(" PCMU/8000") {
+        } else if in_audio
+            && line.starts_with("a=rtpmap:")
+            && line.to_ascii_uppercase().contains(" PCMU/8000")
+        {
             return true;
         }
     }
@@ -356,8 +444,15 @@ pub fn peer_offer(sdp: &str) -> OfferConversion {
 }
 
 fn offer_to_std(sdp: &str, keep_video: bool) -> OfferConversion {
-    let lines: Vec<&str> = sdp.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.is_empty()).collect();
-    let first_m = lines.iter().position(|l| l.starts_with("m=")).unwrap_or(lines.len());
+    let lines: Vec<&str> = sdp
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.is_empty())
+        .collect();
+    let first_m = lines
+        .iter()
+        .position(|l| l.starts_with("m="))
+        .unwrap_or(lines.len());
     let mut sections: Vec<Vec<&str>> = Vec::new();
     for l in &lines[first_m..] {
         if l.starts_with("m=") {
@@ -372,7 +467,12 @@ fn offer_to_std(sdp: &str, keep_video: bool) -> OfferConversion {
     let mids: Vec<String> = sections
         .iter()
         .enumerate()
-        .map(|(n, sec)| sec.iter().find_map(|l| l.strip_prefix("a=mid:")).map(str::to_string).unwrap_or_else(|| n.to_string()))
+        .map(|(n, sec)| {
+            sec.iter()
+                .find_map(|l| l.strip_prefix("a=mid:"))
+                .map(str::to_string)
+                .unwrap_or_else(|| n.to_string())
+        })
         .collect();
     let port_of = |sec: &Vec<&str>| sec[0].split_whitespace().nth(1).unwrap_or("0").to_string();
     // Only a share section the other side sends on is their share: while we share, their offers
@@ -380,17 +480,38 @@ fn offer_to_std(sdp: &str, keep_video: bool) -> OfferConversion {
     let sends = |sec: &Vec<&str>| !sec.iter().any(|l| *l == "a=recvonly" || *l == "a=inactive");
     let share_ssrc = sections
         .iter()
-        .filter(|sec| port_of(sec) != "0" && sends(sec) && sec.iter().any(|l| *l == format!("a=label:{SHARE_LABEL}")))
-        .find_map(|sec| sec.iter().find_map(|l| l.strip_prefix("a=x-ssrc-range:")?.split('-').next()?.parse::<u32>().ok()));
+        .filter(|sec| {
+            port_of(sec) != "0"
+                && sends(sec)
+                && sec.iter().any(|l| *l == format!("a=label:{SHARE_LABEL}"))
+        })
+        .find_map(|sec| {
+            sec.iter().find_map(|l| {
+                l.strip_prefix("a=x-ssrc-range:")?
+                    .split('-')
+                    .next()?
+                    .parse::<u32>()
+                    .ok()
+            })
+        });
     // A WebRTC stack takes one ICE username and password for all its sections, and some
     // Teams clients give each section its own. Inside the caller's bundle the sections share
     // the first one's transport anyway, so their credentials are aligned to it below. A
     // section outside the bundle with credentials of its own is a transport we can't take: it
     // is declined, with every section after it, since the answer lists the kept ones first.
     let head = &lines[..first_m];
-    let caller_bundle: Vec<&str> = head.iter().find_map(|l| l.strip_prefix("a=group:BUNDLE ")).map(|m| m.split_whitespace().collect()).unwrap_or_default();
+    let caller_bundle: Vec<&str> = head
+        .iter()
+        .find_map(|l| l.strip_prefix("a=group:BUNDLE "))
+        .map(|m| m.split_whitespace().collect())
+        .unwrap_or_default();
     let ice = |sec: &Vec<&str>| {
-        let find = |key: &str| sec.iter().chain(head).find_map(|l| l.strip_prefix(key)).map(str::to_string);
+        let find = |key: &str| {
+            sec.iter()
+                .chain(head)
+                .find_map(|l| l.strip_prefix(key))
+                .map(str::to_string)
+        };
         (find("a=ice-ufrag:"), find("a=ice-pwd:"))
     };
     let mut transport: Option<(Option<String>, Option<String>)> = None;
@@ -407,11 +528,14 @@ fn offer_to_std(sdp: &str, keep_video: bool) -> OfferConversion {
         // A data section that's off is declined like any other that can't be taken: webrtc-rs
         // skips a kind it doesn't know, which would leave our answer a section short.
         let data_on = m.first() == Some(&"m=x-data") && port_of(sec) != "0";
-        let wanted = (audio && kept.is_empty()) || (keep_video && (m.first() == Some(&"m=video") || data_on));
+        let wanted = (audio && kept.is_empty())
+            || (keep_video && (m.first() == Some(&"m=video") || data_on));
         if wanted && !cut && port_of(sec) != "0" {
             match &transport {
                 None => transport = Some(ice(sec)),
-                Some(first) if *first != ice(sec) && !caller_bundle.contains(&mids[n].as_str()) => cut = true,
+                Some(first) if *first != ice(sec) && !caller_bundle.contains(&mids[n].as_str()) => {
+                    cut = true
+                }
                 Some(_) => {}
             }
         }
@@ -426,15 +550,27 @@ fn offer_to_std(sdp: &str, keep_video: bool) -> OfferConversion {
             // A person's Teams writes a section that's off with its label and no mid, and looks
             // for its screen-share section by that label to share on (it shared nothing after
             // ours ended while our answers left the label out, 2026-12-01).
-            let off = if keep_video { off_form(sec) } else { format!("{} 0 {} {pt}", m[0], m.get(2).unwrap_or(&"RTP/AVP")) };
+            let off = if keep_video {
+                off_form(sec)
+            } else {
+                format!("{} 0 {} {pt}", m[0], m.get(2).unwrap_or(&"RTP/AVP"))
+            };
             declined.push((n, off, mids[n].clone()));
         }
     }
     declined.sort_by_key(|(n, ..)| *n);
-    let declined: Vec<(String, String)> = declined.into_iter().map(|(_, mline, mid)| (mline, mid)).collect();
+    let declined: Vec<(String, String)> = declined
+        .into_iter()
+        .map(|(_, mline, mid)| (mline, mid))
+        .collect();
     let (ufrag, pwd) = transport.unwrap_or((None, None));
     // Only sections in use are bundled.
-    let bundled: Vec<String> = kept.iter().zip(&kept_mids).filter(|(sec, _)| port_of(sec) != "0").map(|(_, mid)| mid.clone()).collect();
+    let bundled: Vec<String> = kept
+        .iter()
+        .zip(&kept_mids)
+        .filter(|(sec, _)| port_of(sec) != "0")
+        .map(|(_, mid)| mid.clone())
+        .collect();
 
     let mut out = Vec::new();
     for l in &lines[..first_m] {
@@ -547,7 +683,10 @@ fn offer_to_std(sdp: &str, keep_video: bool) -> OfferConversion {
 /// lines (ICE credentials aligned like the others'), plus the SCTP port Teams leaves out.
 fn data_section(sec: &[&str], mid: &str, ufrag: Option<&str>, pwd: Option<&str>) -> Vec<String> {
     let port = sec[0].split_whitespace().nth(1).unwrap_or("9");
-    let mut out = vec![format!("m=application {port} UDP/DTLS/SCTP webrtc-datachannel"), format!("a=mid:{mid}")];
+    let mut out = vec![
+        format!("m=application {port} UDP/DTLS/SCTP webrtc-datachannel"),
+        format!("a=mid:{mid}"),
+    ];
     for l in &sec[1..] {
         if l.starts_with("c=") || l.starts_with("a=fingerprint:") || l.starts_with("a=setup:") {
             out.push(l.to_string());
@@ -566,7 +705,10 @@ fn data_section(sec: &[&str], mid: &str, ufrag: Option<&str>, pwd: Option<&str>)
     if !sec.iter().any(|l| l.starts_with("a=setup:")) {
         out.push("a=setup:actpass".into());
     }
-    out.extend(["a=sctp-port:5000".to_string(), "a=max-message-size:262144".to_string()]);
+    out.extend([
+        "a=sctp-port:5000".to_string(),
+        "a=max-message-size:262144".to_string(),
+    ]);
     out
 }
 
@@ -591,14 +733,22 @@ pub fn answer_to_ngc(std_answer: &str, conv: &OfferConversion) -> String {
     let mut out: Vec<String> = head.iter().map(|l| l.to_string()).collect();
     let mut used = vec![false; sections.len()];
     for mid in &conv.mids {
-        let answered = sections.iter().position(|sec| mid_of(sec) == Some(mid.as_str()));
+        let answered = sections
+            .iter()
+            .position(|sec| mid_of(sec) == Some(mid.as_str()));
         if let Some(i) = answered {
             used[i] = true;
         }
-        let off = conv.turned_off.iter().chain(&conv.declined).find(|(_, m)| m == mid);
+        let off = conv
+            .turned_off
+            .iter()
+            .chain(&conv.declined)
+            .find(|(_, m)| m == mid);
         match (answered, off) {
             (Some(i), None) => out.extend(sections[i].iter().map(|l| l.to_string())),
-            (_, Some((form, _))) if conv.from_person => out.extend(form.split("\r\n").map(str::to_string)),
+            (_, Some((form, _))) if conv.from_person => {
+                out.extend(form.split("\r\n").map(str::to_string))
+            }
             (_, Some((mline, _))) => out.extend([mline.clone(), format!("a=mid:{mid}")]),
             (None, None) => {}
         }
@@ -623,15 +773,29 @@ pub fn as_receiver(ngc: &str) -> String {
     let mut out: Vec<String> = head.iter().map(|l| l.to_string()).collect();
     for sec in &sections {
         let share = sec.contains(&format!("a=label:{SHARE_LABEL}").as_str());
-        let receive_only = sec.iter().any(|l| matches!(*l, "a=recvonly" | "a=inactive"));
-        let h264: Vec<&str> = sec.iter().filter_map(|l| l.strip_prefix("a=rtpmap:")).filter(|r| r.to_ascii_uppercase().contains("H264/")).filter_map(|r| r.split(' ').next()).collect();
+        let receive_only = sec
+            .iter()
+            .any(|l| matches!(*l, "a=recvonly" | "a=inactive"));
+        let h264: Vec<&str> = sec
+            .iter()
+            .filter_map(|l| l.strip_prefix("a=rtpmap:"))
+            .filter(|r| r.to_ascii_uppercase().contains("H264/"))
+            .filter_map(|r| r.split(' ').next())
+            .collect();
         for line in sec {
-            if receive_only && (line.starts_with("a=x-ssrc-range:") || line.starts_with("a=ssrc:") || line.starts_with("a=msid:")) {
+            if receive_only
+                && (line.starts_with("a=x-ssrc-range:")
+                    || line.starts_with("a=ssrc:")
+                    || line.starts_with("a=msid:"))
+            {
                 continue;
             }
             match line.strip_prefix("a=fmtp:").and_then(|f| f.split_once(' ')) {
                 Some((pt, params)) if h264.contains(&pt) => {
-                    let mode = params.split(';').find_map(|p| p.trim().strip_prefix("packetization-mode=")).unwrap_or("1");
+                    let mode = params
+                        .split(';')
+                        .find_map(|p| p.trim().strip_prefix("packetization-mode="))
+                        .unwrap_or("1");
                     let limits = if share { SHARE_RECEIVE } else { CAMERA_RECEIVE };
                     out.push(format!("a=fmtp:{pt} level-asymmetry-allowed=1;packetization-mode={mode};profile-level-id=42e01f;{limits}"));
                 }
@@ -646,13 +810,24 @@ pub fn as_receiver(ngc: &str) -> String {
 /// out of sections that are off.
 pub fn answer_layout(ngc_answer: &str, conv: &OfferConversion) -> Layout {
     let (_, sections) = split_sections(ngc_answer);
-    conv.mids.iter().zip(sections).map(|(mid, sec)| (mid.clone(), off_form(&sec))).collect()
+    conv.mids
+        .iter()
+        .zip(sections)
+        .map(|(mid, sec)| (mid.clone(), off_form(&sec)))
+        .collect()
 }
 
 /// An SDP's lines before the first section, and each section's lines.
 fn split_sections(sdp: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
-    let lines: Vec<&str> = sdp.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.is_empty()).collect();
-    let first = lines.iter().position(|l| l.starts_with("m=")).unwrap_or(lines.len());
+    let lines: Vec<&str> = sdp
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.is_empty())
+        .collect();
+    let first = lines
+        .iter()
+        .position(|l| l.starts_with("m="))
+        .unwrap_or(lines.len());
     let mut sections: Vec<Vec<&str>> = Vec::new();
     for l in &lines[first..] {
         if l.starts_with("m=") {
@@ -670,13 +845,17 @@ fn mid_of<'a>(sec: &[&'a str]) -> Option<&'a str> {
 }
 
 fn port_is_zero<S: AsRef<str>>(sec: &[S]) -> bool {
-    sec.first().and_then(|m| m.as_ref().split_whitespace().nth(1)) == Some("0")
+    sec.first()
+        .and_then(|m| m.as_ref().split_whitespace().nth(1))
+        == Some("0")
 }
 
 /// A section written declined in Teams' dialect: `m=<kind> 0 RTP/SAVP <first payload type>`.
 fn declined_mline(mline: &str) -> String {
     let f: Vec<&str> = mline.split_whitespace().collect();
-    let kind = f.first().map_or("m=video", |k| if *k == "m=application" { "m=x-data" } else { k });
+    let kind = f.first().map_or("m=video", |k| {
+        if *k == "m=application" { "m=x-data" } else { k }
+    });
     format!("{kind} 0 RTP/SAVP {}", f.get(3).unwrap_or(&"0"))
 }
 
@@ -706,7 +885,12 @@ pub fn layout(ngc: &str) -> Layout {
     sections
         .iter()
         .enumerate()
-        .map(|(n, sec)| (mid_of(sec).map_or_else(|| n.to_string(), str::to_string), off_form(sec)))
+        .map(|(n, sec)| {
+            (
+                mid_of(sec).map_or_else(|| n.to_string(), str::to_string),
+                off_form(sec),
+            )
+        })
         .collect()
 }
 
@@ -736,9 +920,16 @@ pub fn reoffer_to_ngc(std_offer: &str, layout: &[(String, String)], role: Option
     // Each section: its mid, its lines, and whether it's a share section that's off.
     let mut body: Vec<(String, Vec<String>, bool)> = Vec::new();
     for (mid, form) in layout {
-        match sections.iter().find(|sec| mid_of(sec) == Some(mid.as_str())) {
+        match sections
+            .iter()
+            .find(|sec| mid_of(sec) == Some(mid.as_str()))
+        {
             Some(sec) if stopped(sec) => body.push((mid.clone(), off(&off_form(sec)), true)),
-            Some(sec) => body.push((mid.clone(), sec.iter().map(|l| l.to_string()).collect(), false)),
+            Some(sec) => body.push((
+                mid.clone(),
+                sec.iter().map(|l| l.to_string()).collect(),
+                false,
+            )),
             None => body.push((mid.clone(), off(form), form.contains(&label))),
         }
     }
@@ -758,10 +949,20 @@ pub fn reoffer_to_ngc(std_offer: &str, layout: &[(String, String)], role: Option
         }
     }
     let live = |lines: &[String]| !port_is_zero(lines);
-    let bundle: Vec<&str> = body.iter().filter(|(_, lines, _)| live(lines)).map(|(mid, _, _)| mid.as_str()).collect();
+    let bundle: Vec<&str> = body
+        .iter()
+        .filter(|(_, lines, _)| live(lines))
+        .map(|(mid, _, _)| mid.as_str())
+        .collect();
     let mut out: Vec<String> = head
         .iter()
-        .map(|l| if l.starts_with("a=group:BUNDLE") { format!("a=group:BUNDLE {}", bundle.join(" ")) } else { l.to_string() })
+        .map(|l| {
+            if l.starts_with("a=group:BUNDLE") {
+                format!("a=group:BUNDLE {}", bundle.join(" "))
+            } else {
+                l.to_string()
+            }
+        })
         .collect();
     for (_, lines, _) in &body {
         for line in lines {
@@ -771,8 +972,23 @@ pub fn reoffer_to_ngc(std_offer: &str, layout: &[(String, String)], role: Option
             }
         }
     }
-    let layout = body.iter().map(|(mid, lines, _)| (mid.clone(), if live(lines) { off_form(&lines.iter().map(String::as_str).collect::<Vec<_>>()) } else { lines.join("\r\n") })).collect();
-    Reoffer { ngc: as_receiver(&(out.join("\r\n") + "\r\n")), layout }
+    let layout = body
+        .iter()
+        .map(|(mid, lines, _)| {
+            (
+                mid.clone(),
+                if live(lines) {
+                    off_form(&lines.iter().map(String::as_str).collect::<Vec<_>>())
+                } else {
+                    lines.join("\r\n")
+                },
+            )
+        })
+        .collect();
+    Reoffer {
+        ngc: as_receiver(&(out.join("\r\n") + "\r\n")),
+        layout,
+    }
 }
 
 /// How a section is written when it's off: `m=<kind> 0 RTP/SAVP <type>` and its label (Teams'
@@ -804,12 +1020,28 @@ pub fn reoffer_answer(ngc_answer: &str, offered: &Layout, std_offer: &str) -> St
             Some(a) => body.push(a.iter().map(|l| l.to_string()).collect()),
             None => {
                 let f: Vec<&str> = sec[0].split_whitespace().collect();
-                body.push(vec![format!("{} 0 {} {}", f[0], f.get(2).unwrap_or(&"UDP/TLS/RTP/SAVPF"), f.get(3).unwrap_or(&"0")), format!("a=mid:{mid}")]);
+                body.push(vec![
+                    format!(
+                        "{} 0 {} {}",
+                        f[0],
+                        f.get(2).unwrap_or(&"UDP/TLS/RTP/SAVPF"),
+                        f.get(3).unwrap_or(&"0")
+                    ),
+                    format!("a=mid:{mid}"),
+                ]);
             }
         }
     }
-    let bundle: Vec<&str> = body.iter().filter(|sec| !port_is_zero(sec)).filter_map(|sec| sec.iter().find_map(|l| l.strip_prefix("a=mid:"))).collect();
-    let mut out: Vec<String> = std_head.iter().filter(|l| !l.starts_with("a=group:BUNDLE")).map(|l| l.to_string()).collect();
+    let bundle: Vec<&str> = body
+        .iter()
+        .filter(|sec| !port_is_zero(sec))
+        .filter_map(|sec| sec.iter().find_map(|l| l.strip_prefix("a=mid:")))
+        .collect();
+    let mut out: Vec<String> = std_head
+        .iter()
+        .filter(|l| !l.starts_with("a=group:BUNDLE"))
+        .map(|l| l.to_string())
+        .collect();
     if !bundle.is_empty() {
         out.push(format!("a=group:BUNDLE {}", bundle.join(" ")));
     }
@@ -825,7 +1057,10 @@ mod tests {
         let ours = "v=0\r\nm=audio 52581 RTP/SAVP 111\r\na=rtpmap:111 opus/48000/2\r\nm=video 52581 RTP/SAVP 107 0\r\n";
         let named = "m=audio 9 UDP/TLS/RTP/SAVPF 111 96\r\na=rtpmap:96 PCMU/8000\r\n";
         assert!(super::offers_pcmu(teams));
-        assert!(!super::offers_pcmu(ours), "a 0 on the video line isn't G.711");
+        assert!(
+            !super::offers_pcmu(ours),
+            "a 0 on the video line isn't G.711"
+        );
         assert!(super::offers_pcmu(named));
     }
 
@@ -842,12 +1077,33 @@ mod tests {
             m=x-data 3480 RTP/SAVP 127\r\na=label:data\r\na=mid:3\r\n";
         let c = peer_offer(offer);
         // Turned off, with a codec a WebRTC stack knows in place of Teams' 34.
-        assert!(c.sdp.contains("m=video 0 UDP/TLS/RTP/SAVPF 107\r\na=mid:1\r\na=rtpmap:107 H264/90000\r\n"), "{}", c.sdp);
-        let answer = answer_to_ngc("v=0\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\nm=video 9 UDP/TLS/RTP/SAVPF 107\r\na=mid:1\r\na=inactive\r\n", &c);
-        assert!(answer.contains("m=video 0 RTP/SAVP 34\r\n") && !answer.contains("a=mid:1\r\n"), "stays off in the answer, as Teams writes it: {answer}");
-        assert_eq!(answer_layout(&answer, &c)[1].0, "1", "its mid kept beside the answer");
+        assert!(
+            c.sdp.contains(
+                "m=video 0 UDP/TLS/RTP/SAVPF 107\r\na=mid:1\r\na=rtpmap:107 H264/90000\r\n"
+            ),
+            "{}",
+            c.sdp
+        );
+        let answer = answer_to_ngc(
+            "v=0\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\nm=video 9 UDP/TLS/RTP/SAVPF 107\r\na=mid:1\r\na=inactive\r\n",
+            &c,
+        );
+        assert!(
+            answer.contains("m=video 0 RTP/SAVP 34\r\n") && !answer.contains("a=mid:1\r\n"),
+            "stays off in the answer, as Teams writes it: {answer}"
+        );
+        assert_eq!(
+            answer_layout(&answer, &c)[1].0,
+            "1",
+            "its mid kept beside the answer"
+        );
         assert!(c.sdp.contains("a=group:BUNDLE 0 2 3\r\n"), "{}", c.sdp);
-        assert!(c.sdp.contains("m=application 3480 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:3\r\n"), "their data channel is taken: {}", c.sdp);
+        assert!(
+            c.sdp
+                .contains("m=application 3480 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:3\r\n"),
+            "their data channel is taken: {}",
+            c.sdp
+        );
         assert_eq!(c.share_ssrc, Some(5000));
         let stopped = offer.replace("m=video 3480 RTP/SAVP 102", "m=video 0 RTP/SAVP 102");
         assert_eq!(peer_offer(&stopped).share_ssrc, None);
@@ -869,19 +1125,47 @@ mod tests {
             m=audio 3480 RTP/SAVP 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\n\
             m=x-data 0 RTP/SAVP 127\r\na=label:data\r\n";
         let c = peer_offer(offer);
-        assert!(!c.sdp.contains("x-data") && !c.sdp.contains("m=application"), "{}", c.sdp);
-        assert_eq!(c.declined.iter().map(|(_, mid)| mid.as_str()).collect::<Vec<_>>(), ["1"]);
-        let answer = answer_to_ngc("v=0\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\n", &c);
-        assert_eq!(answer.matches("\r\nm=").count(), 2, "every offered section answered: {answer}");
-        assert!(answer.ends_with("m=x-data 0 RTP/SAVP 127\r\na=label:data\r\n"), "in its place, as Teams writes it: {answer}");
+        assert!(
+            !c.sdp.contains("x-data") && !c.sdp.contains("m=application"),
+            "{}",
+            c.sdp
+        );
+        assert_eq!(
+            c.declined
+                .iter()
+                .map(|(_, mid)| mid.as_str())
+                .collect::<Vec<_>>(),
+            ["1"]
+        );
+        let answer = answer_to_ngc(
+            "v=0\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\n",
+            &c,
+        );
+        assert_eq!(
+            answer.matches("\r\nm=").count(),
+            2,
+            "every offered section answered: {answer}"
+        );
+        assert!(
+            answer.ends_with("m=x-data 0 RTP/SAVP 127\r\na=label:data\r\n"),
+            "in its place, as Teams writes it: {answer}"
+        );
     }
 
     #[test]
     fn bundled_sections_share_one_set_of_ice_credentials() {
         let c = peer_offer(&offer_with_ice("a=group:BUNDLE 0 1 2\r\n"));
-        let ufrags: Vec<&str> = c.sdp.lines().filter_map(|l| l.strip_prefix("a=ice-ufrag:")).collect();
+        let ufrags: Vec<&str> = c
+            .sdp
+            .lines()
+            .filter_map(|l| l.strip_prefix("a=ice-ufrag:"))
+            .collect();
         assert_eq!(ufrags, ["aaaa", "aaaa"], "{}", c.sdp);
-        assert!(c.sdp.contains("m=video 3480 UDP/TLS/RTP/SAVPF 107"), "{}", c.sdp);
+        assert!(
+            c.sdp.contains("m=video 3480 UDP/TLS/RTP/SAVPF 107"),
+            "{}",
+            c.sdp
+        );
     }
 
     #[test]
@@ -889,7 +1173,11 @@ mod tests {
         let c = peer_offer(&offer_with_ice(""));
         assert!(!c.sdp.contains("ice-ufrag:bbbb"), "{}", c.sdp);
         let mids: Vec<&str> = c.declined.iter().map(|(_, mid)| mid.as_str()).collect();
-        assert_eq!(mids, ["1", "2"], "the camera before the data section, as offered");
+        assert_eq!(
+            mids,
+            ["1", "2"],
+            "the camera before the data section, as offered"
+        );
     }
 
     #[test]
@@ -914,8 +1202,14 @@ mod tests {
         let out = as_receiver(ngc);
         assert!(out.contains("a=fmtp:107 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f;max-fs=8160;max-mbps=135000;max-fps=1500\r\n"), "{out}");
         assert!(out.contains("a=fmtp:107 level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f;max-fs=8160;max-mbps=244800;max-fps=3000\r\n"), "{out}");
-        assert!(!out.contains("x-ssrc-range:5") && !out.contains("a=ssrc:5"), "{out}");
-        assert!(out.contains("x-ssrc-range:6"), "a section we send on keeps its stream: {out}");
+        assert!(
+            !out.contains("x-ssrc-range:5") && !out.contains("a=ssrc:5"),
+            "{out}"
+        );
+        assert!(
+            out.contains("x-ssrc-range:6"),
+            "a section we send on keeps its stream: {out}"
+        );
     }
 
     #[test]
@@ -926,10 +1220,19 @@ mod tests {
             m=video 9 UDP/TLS/RTP/SAVPF 107\r\na=mid:1\r\n\
             a=candidate:1484808619 1 udp 1694498815 93.99.216.214 56096 typ srflx raddr 172.17.0.1 rport 56096\r\n";
         let ngc = to_ngc(offer);
-        let foundations: Vec<&str> = ngc.lines().filter_map(|l| l.strip_prefix("a=candidate:")?.split(' ').next()).collect();
+        let foundations: Vec<&str> = ngc
+            .lines()
+            .filter_map(|l| l.strip_prefix("a=candidate:")?.split(' ').next())
+            .collect();
         assert_eq!(foundations.len(), 3);
-        assert_ne!(foundations[0], foundations[1], "different candidates, different foundations");
-        assert_eq!(foundations[0], foundations[2], "the same candidate keeps its foundation in every section");
+        assert_ne!(
+            foundations[0], foundations[1],
+            "different candidates, different foundations"
+        );
+        assert_eq!(
+            foundations[0], foundations[2],
+            "the same candidate keeps its foundation in every section"
+        );
     }
 
     #[test]
@@ -944,7 +1247,9 @@ mod tests {
         assert!(std.contains("rport 3478\r\n"));
         assert!(!std.contains("tcp-pass") && !std.contains("MTURNID") && !std.contains("x-ssrc"));
         assert!(std.contains("a=ssrc:1000 cname:"));
-        assert!(std.contains("a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time"));
+        assert!(
+            std.contains("a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time")
+        );
     }
 
     #[test]
@@ -959,9 +1264,20 @@ mod tests {
         assert!(c.sdp.contains("a=group:BUNDLE 1\r\n"));
         assert!(c.sdp.contains("m=audio 52812 UDP/TLS/RTP/SAVPF 0 8"));
         assert!(c.sdp.contains("a=setup:actpass") && c.sdp.contains("a=ssrc:7 cname:"));
-        assert!(!c.sdp.contains("crypto") && !c.sdp.contains("x-data") && !c.sdp.contains(" 2 UDP") && !c.sdp.contains("tcp-act"));
-        assert_eq!(c.declined, vec![("m=x-data 0 RTP/AVP 127".to_string(), "2".to_string())]);
-        let answer = answer_to_ngc("v=0\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0\r\na=mid:1\r\n", &c);
+        assert!(
+            !c.sdp.contains("crypto")
+                && !c.sdp.contains("x-data")
+                && !c.sdp.contains(" 2 UDP")
+                && !c.sdp.contains("tcp-act")
+        );
+        assert_eq!(
+            c.declined,
+            vec![("m=x-data 0 RTP/AVP 127".to_string(), "2".to_string())]
+        );
+        let answer = answer_to_ngc(
+            "v=0\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0\r\na=mid:1\r\n",
+            &c,
+        );
         assert!(answer.contains("m=audio 9 RTP/AVP 0"));
         assert!(answer.ends_with("m=x-data 0 RTP/AVP 127\r\na=mid:2\r\n"));
     }
@@ -983,7 +1299,10 @@ mod tests {
         let two = "m=video 1 RTP/SAVP 107\r\na=x-source-streamid:2681\r\na=mid:1\r\nm=video 1 RTP/SAVP 107\r\na=x-source-streamid:2682\r\na=mid:2\r\n";
         assert_eq!(receive_slot(two), Some(("2".to_string(), 2682)));
         let std = from_ngc(ngc);
-        assert!(std.contains("a=ssrc:111713 cname:"), "a block's stream arrives on its first SSRC");
+        assert!(
+            std.contains("a=ssrc:111713 cname:"),
+            "a block's stream arrives on its first SSRC"
+        );
         assert!(!std.contains("a=ssrc:111714"));
     }
 
@@ -998,7 +1317,10 @@ mod tests {
     fn declined_section_gets_its_mid_back() {
         let ngc = "v=0\r\nm=audio 1 RTP/SAVP 111\r\na=mid:0\r\nm=video 0 RTP/SAVP 107\r\n";
         let std = from_ngc(ngc);
-        assert!(std.contains("m=video 0 UDP/TLS/RTP/SAVPF 107\r\na=rtpmap:107 H264/90000\r\n"), "{std}");
+        assert!(
+            std.contains("m=video 0 UDP/TLS/RTP/SAVPF 107\r\na=rtpmap:107 H264/90000\r\n"),
+            "{std}"
+        );
         assert!(std.ends_with("a=inactive\r\na=mid:1\r\n"), "{std}");
     }
 
@@ -1027,7 +1349,11 @@ pub struct Slot {
 /// The receive slots of a Teams answer: every accepted video section after the first (our own
 /// camera), or the only one.
 pub fn receive_slots(ngc: &str) -> Vec<Slot> {
-    let mut sections: Vec<Slot> = video_sections(ngc).into_iter().filter(|(_, share)| !share).map(|(s, _)| s).collect();
+    let mut sections: Vec<Slot> = video_sections(ngc)
+        .into_iter()
+        .filter(|(_, share)| !share)
+        .map(|(s, _)| s)
+        .collect();
     if sections.len() > 1 {
         sections.remove(0);
     }
@@ -1036,14 +1362,18 @@ pub fn receive_slots(ngc: &str) -> Vec<Slot> {
 
 /// The answer's screen-share section, where others' shared screens are sent.
 pub fn share_slot(ngc: &str) -> Option<Slot> {
-    video_sections(ngc).into_iter().find(|(_, share)| *share).map(|(s, _)| s)
+    video_sections(ngc)
+        .into_iter()
+        .find(|(_, share)| *share)
+        .map(|(s, _)| s)
 }
 
 /// Every accepted video section, with whether it's the screen-share one.
 fn video_sections(ngc: &str) -> Vec<(Slot, bool)> {
     let mut sections: Vec<(Slot, bool)> = Vec::new();
     let mut cur: Option<(bool, Option<String>, Option<u32>, Option<u32>, bool)> = None;
-    let flush = |cur: &mut Option<(bool, Option<String>, Option<u32>, Option<u32>, bool)>, out: &mut Vec<(Slot, bool)>| {
+    let flush = |cur: &mut Option<(bool, Option<String>, Option<u32>, Option<u32>, bool)>,
+                 out: &mut Vec<(Slot, bool)>| {
         if let Some((true, Some(mid), Some(stream), ssrc, share)) = cur.take() {
             out.push((Slot { mid, stream, ssrc }, share));
         }
@@ -1073,7 +1403,10 @@ fn video_sections(ngc: &str) -> Vec<(Slot, bool)> {
 /// The first receive slot as (mid, stream id).
 #[allow(dead_code)]
 pub fn receive_slot(ngc: &str) -> Option<(String, u32)> {
-    receive_slots(ngc).into_iter().next().map(|s| (s.mid, s.stream))
+    receive_slots(ngc)
+        .into_iter()
+        .next()
+        .map(|s| (s.mid, s.stream))
 }
 
 /// One line per section for the call log: media, mid, direction, label, stream id and SSRC

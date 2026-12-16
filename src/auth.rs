@@ -8,8 +8,8 @@
 //! with its silent token requests.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -217,11 +217,17 @@ impl Auth {
     /// saved already). Without this, each background refresh renewed every token again.
     pub fn adopt_tokens(&mut self, copy: &Auth) {
         for (scope, token) in &copy.tokens {
-            if self.tokens.get(scope).is_none_or(|mine| mine.valid_until < token.valid_until) {
+            if self
+                .tokens
+                .get(scope)
+                .is_none_or(|mine| mine.valid_until < token.valid_until)
+            {
                 self.tokens.insert(scope.clone(), token.clone());
             }
         }
-        if copy.session.refresh_token != self.session.refresh_token && !copy.session.refresh_token.is_empty() {
+        if copy.session.refresh_token != self.session.refresh_token
+            && !copy.session.refresh_token.is_empty()
+        {
             self.session.refresh_token = copy.session.refresh_token.clone();
         }
     }
@@ -269,7 +275,9 @@ impl Auth {
         let status = resp.status();
         let body = resp.text().map_err(|e| e.to_string())?;
         if !status.is_success() {
-            if serde_json::from_str::<TokenError>(&body).is_ok_and(|e| matches!(e.error.as_str(), "invalid_grant" | "interaction_required")) {
+            if serde_json::from_str::<TokenError>(&body)
+                .is_ok_and(|e| matches!(e.error.as_str(), "invalid_grant" | "interaction_required"))
+            {
                 SIGN_IN_LOST.store(true, Ordering::Relaxed);
             }
             return Err(describe_error(&body));
@@ -306,11 +314,16 @@ fn describe_error(body: &str) -> String {
             match err.error.as_str() {
                 "expired_token" => "The code expired. Start the sign-in again.".into(),
                 "authorization_declined" => "Sign-in was declined in the browser.".into(),
-                "invalid_grant" => format!("Your sign-in has expired. Sign in again. ({first_line})"),
+                "invalid_grant" => {
+                    format!("Your sign-in has expired. Sign in again. ({first_line})")
+                }
                 _ => format!("Sign-in failed: {first_line}"),
             }
         }
-        Err(_) => format!("Sign-in failed: {}", body.chars().take(200).collect::<String>()),
+        Err(_) => format!(
+            "Sign-in failed: {}",
+            body.chars().take(200).collect::<String>()
+        ),
     }
 }
 

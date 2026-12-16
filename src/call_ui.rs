@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Align, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{
+    self, Align, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, Vec2,
+};
 
 use crate::call::CallState;
 use crate::icons::{self, Icon};
@@ -116,12 +118,24 @@ impl CallUi {
     }
 
     pub fn ring_stopped(&mut self, call_id: &str) {
-        if self.ringing.as_ref().is_some_and(|(r, _, _)| r.call_id == call_id) {
+        if self
+            .ringing
+            .as_ref()
+            .is_some_and(|(r, _, _)| r.call_id == call_id)
+        {
             self.ringing = None;
         }
     }
 
-    pub fn started(&mut self, levels: Arc<crate::audio::Levels>, name: String, test: bool, video: Option<crate::call::VideoFeeds>, can_camera: bool, controls: Sender<crate::call::CallCmd>) {
+    pub fn started(
+        &mut self,
+        levels: Arc<crate::audio::Levels>,
+        name: String,
+        test: bool,
+        video: Option<crate::call::VideoFeeds>,
+        can_camera: bool,
+        controls: Sender<crate::call::CallCmd>,
+    ) {
         let ringing = self.ringing.take();
         // A video call starts with the camera on; the worker already asked for it.
         let camera_on = video.is_some() && self.wants_camera;
@@ -168,8 +182,16 @@ impl CallUi {
         self.state = Some(state);
     }
 
-    pub fn bar(&mut self, ctx: &egui::Context, tx: &Sender<Command>, settings: &mut crate::settings_ui::SettingsUi, media: &mut crate::media_ui::Media) {
-        let Some(state) = self.state.clone() else { return };
+    pub fn bar(
+        &mut self,
+        ctx: &egui::Context,
+        tx: &Sender<Command>,
+        settings: &mut crate::settings_ui::SettingsUi,
+        media: &mut crate::media_ui::Media,
+    ) {
+        let Some(state) = self.state.clone() else {
+            return;
+        };
         if let Some(t) = self.ended_at {
             if t.elapsed() > ENDED_NOTE {
                 self.state = None;
@@ -179,23 +201,45 @@ impl CallUi {
         // The timer and the meter move on their own.
         ctx.request_repaint_after(Duration::from_millis(100));
         // While the other side is being rung, a ringback sound says the call is going out.
-        if state == CallState::Ringing && !self.joining && self.last_ringback.is_none_or(|t| t.elapsed() >= RINGBACK_EVERY) {
+        if state == CallState::Ringing
+            && !self.joining
+            && self
+                .last_ringback
+                .is_none_or(|t| t.elapsed() >= RINGBACK_EVERY)
+        {
             self.last_ringback = Some(Instant::now());
             crate::notify::play_ringback();
         }
 
         egui::TopBottomPanel::top("call")
             .exact_height(BAR_H)
-            .frame(Frame::new().fill(brand_tint()).inner_margin(Margin::symmetric(16, 0)))
+            .frame(
+                Frame::new()
+                    .fill(brand_tint())
+                    .inner_margin(Margin::symmetric(16, 0)),
+            )
             .show_separator_line(false)
             .show(ctx, |ui| {
                 let bar = ui.max_rect();
-                ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, stroke_2()));
+                ui.painter().hline(
+                    bar.x_range(),
+                    bar.bottom() - 0.5,
+                    Stroke::new(1.0_f32, stroke_2()),
+                );
                 ui.horizontal_centered(|ui| {
                     let ended = matches!(state, CallState::Ended(_));
-                    icons::show(ui, if ended { Icon::CallEnd } else { Icon::Call }, 20.0, if ended { fg_3() } else { brand() });
+                    icons::show(
+                        ui,
+                        if ended { Icon::CallEnd } else { Icon::Call },
+                        20.0,
+                        if ended { fg_3() } else { brand() },
+                    );
                     ui.add_space(8.0);
-                    let title = if self.test { "Test call".to_string() } else { self.name.clone() };
+                    let title = if self.test {
+                        "Test call".to_string()
+                    } else {
+                        self.name.clone()
+                    };
                     ui.label(RichText::new(title).font(theme::strong(14.0)).color(fg_1()));
                     ui.add_space(8.0);
                     let (status, colour) = self.status(&state);
@@ -226,20 +270,34 @@ impl CallUi {
                         if let (Some(v), true) = (&self.video, self.can_camera) {
                             let blur = settings.settings.blur_background;
                             v.blur.store(blur, std::sync::atomic::Ordering::Relaxed);
-                            let tip = if blur { "Stop blurring your background" } else { "Blur your background" };
-                            if round_toggle(ui, Icon::Blur, blur).on_hover_text(tip).clicked() {
+                            let tip = if blur {
+                                "Stop blurring your background"
+                            } else {
+                                "Blur your background"
+                            };
+                            if round_toggle(ui, Icon::Blur, blur)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
                                 settings.settings.blur_background = !blur;
                                 let _ = settings.settings.save();
                             }
                             ui.add_space(8.0);
                         }
                         if self.video.is_some() && self.can_camera {
-                            let (icon, tip) = if self.camera_on { (Icon::Video, "Turn camera off") } else { (Icon::VideoOff, "Turn camera on") };
+                            let (icon, tip) = if self.camera_on {
+                                (Icon::Video, "Turn camera off")
+                            } else {
+                                (Icon::VideoOff, "Turn camera on")
+                            };
                             let tip = match crate::codec::missing() {
                                 Some(why) => format!("{tip}. No video: {why}."),
                                 None => tip.to_string(),
                             };
-                            if round_button(ui, icon, !self.camera_on).on_hover_text(tip).clicked() {
+                            if round_button(ui, icon, !self.camera_on)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
                                 self.camera_on = !self.camera_on;
                                 if let Some(v) = &self.video {
                                     if let Ok(mut e) = v.camera_error.lock() {
@@ -250,8 +308,15 @@ impl CallUi {
                             }
                             ui.add_space(8.0);
                         }
-                        let (icon, tip) = if self.muted { (Icon::MicOff, "Unmute") } else { (Icon::Mic, "Mute") };
-                        if round_button(ui, icon, self.muted).on_hover_text(tip).clicked() {
+                        let (icon, tip) = if self.muted {
+                            (Icon::MicOff, "Unmute")
+                        } else {
+                            (Icon::Mic, "Mute")
+                        };
+                        if round_button(ui, icon, self.muted)
+                            .on_hover_text(tip)
+                            .clicked()
+                        {
                             self.muted = !self.muted;
                             self.control(crate::call::CallCmd::Mute(self.muted));
                         }
@@ -273,7 +338,10 @@ impl CallUi {
             CallState::Ringing if self.joining => ("Joining…".into(), fg_3()),
             CallState::Ringing => (format!("Calling {}… not picked up yet", self.name), brand()),
             CallState::Connected => {
-                let secs = self.connected_at.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+                let secs = self
+                    .connected_at
+                    .map(|t| t.elapsed().as_secs())
+                    .unwrap_or(0);
                 (format!("{}:{:02}", secs / 60, secs % 60), fg_2())
             }
             CallState::Ended(reason) => {
@@ -290,7 +358,11 @@ impl CallUi {
 
     /// A short bar that follows the microphone, so you can see it hears you.
     fn meter(&mut self, ui: &mut egui::Ui) {
-        let level = if self.muted { 0.0 } else { self.levels.as_ref().map(|l| l.mic()).unwrap_or(0.0) };
+        let level = if self.muted {
+            0.0
+        } else {
+            self.levels.as_ref().map(|l| l.mic()).unwrap_or(0.0)
+        };
         // Rise at once, fall slowly: easier to read than the raw peak.
         self.mic_peak = level.max(self.mic_peak * 0.85);
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(56.0, 6.0), Sense::hover());
@@ -298,7 +370,8 @@ impl CallUi {
         p.rect_filled(rect, CornerRadius::same(3), bg_1());
         let shown = (self.mic_peak * 1.6).clamp(0.0, 1.0);
         if shown > 0.01 {
-            let fill = egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * shown, rect.height()));
+            let fill =
+                egui::Rect::from_min_size(rect.min, Vec2::new(rect.width() * shown, rect.height()));
             p.rect_filled(fill, CornerRadius::same(3), brand());
         }
         resp.on_hover_text("Microphone level");
@@ -306,12 +379,22 @@ impl CallUi {
 }
 
 /// Meeting reactions as Teams names them, with the emoji picture shown for each.
-const MEETING_REACTIONS: [(&str, &str, &str); 5] =
-    [("like", "like", "Like"), ("heart", "heart", "Love"), ("applause", "clap", "Applause"), ("laugh", "laugh", "Laugh"), ("surprised", "surprised", "Surprised")];
+const MEETING_REACTIONS: [(&str, &str, &str); 5] = [
+    ("like", "like", "Like"),
+    ("heart", "heart", "Love"),
+    ("applause", "clap", "Applause"),
+    ("laugh", "laugh", "Laugh"),
+    ("surprised", "surprised", "Surprised"),
+];
 
 impl CallUi {
     /// Raise hand and reactions, for meetings. Drawn right to left, like the rest of the bar.
-    fn meeting_tools(&mut self, ui: &mut egui::Ui, tx: &Sender<Command>, media: &mut crate::media_ui::Media) {
+    fn meeting_tools(
+        &mut self,
+        ui: &mut egui::Ui,
+        tx: &Sender<Command>,
+        media: &mut crate::media_ui::Media,
+    ) {
         if !self.joining {
             self.share_tool(ui);
             return;
@@ -324,24 +407,45 @@ impl CallUi {
                     for (name, picture, label) in MEETING_REACTIONS {
                         let (r, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
                         if resp.hovered() {
-                            ui.painter().rect_filled(r, CornerRadius::same(RADIUS), bg_4());
+                            ui.painter()
+                                .rect_filled(r, CornerRadius::same(RADIUS), bg_4());
                         }
                         let size = if resp.hovered() { 30.0 } else { 26.0 };
                         match media.emoji.get(ui.ctx(), picture) {
-                            Some(tex) => egui::Image::new((tex.id(), Vec2::splat(size))).paint_at(ui, egui::Rect::from_center_size(r.center(), Vec2::splat(size))),
+                            Some(tex) => egui::Image::new((tex.id(), Vec2::splat(size))).paint_at(
+                                ui,
+                                egui::Rect::from_center_size(r.center(), Vec2::splat(size)),
+                            ),
                             None => {
-                                ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, crate::reactions_ui::emoji_for(picture), egui::FontId::proportional(size - 4.0), fg_1());
+                                ui.painter().text(
+                                    r.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    crate::reactions_ui::emoji_for(picture),
+                                    egui::FontId::proportional(size - 4.0),
+                                    fg_1(),
+                                );
                             }
                         }
-                        if resp.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        if resp
+                            .on_hover_text(label)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
                             let _ = tx.send(Command::MeetingReaction(name.to_string()));
                         }
                     }
                 });
             });
         ui.add_space(6.0);
-        let (label, tip) = if self.hand_up { ("Lower", "Lower your hand") } else { ("Raise", "Raise your hand") };
-        if tool_button(ui, Icon::Hand, label, self.hand_up).on_hover_text(tip).clicked() {
+        let (label, tip) = if self.hand_up {
+            ("Lower", "Lower your hand")
+        } else {
+            ("Raise", "Raise your hand")
+        };
+        if tool_button(ui, Icon::Hand, label, self.hand_up)
+            .on_hover_text(tip)
+            .clicked()
+        {
             self.hand_up = !self.hand_up;
             let _ = tx.send(Command::RaiseHand(self.hand_up));
         }
@@ -356,9 +460,15 @@ impl CallUi {
     fn share_tool(&mut self, ui: &mut egui::Ui) {
         {
             let state = self.share_state();
-            let on = matches!(state, crate::screen::ShareState::Choosing | crate::screen::ShareState::Sharing);
+            let on = matches!(
+                state,
+                crate::screen::ShareState::Choosing | crate::screen::ShareState::Sharing
+            );
             let (label, tip) = match state {
-                crate::screen::ShareState::Choosing => ("Choosing", "Pick what to share in the dialog the desktop shows"),
+                crate::screen::ShareState::Choosing => (
+                    "Choosing",
+                    "Pick what to share in the dialog the desktop shows",
+                ),
                 crate::screen::ShareState::Sharing => ("Stop", "Stop sharing your screen"),
                 _ => ("Share", "Share your screen or an app window"),
             };
@@ -366,18 +476,29 @@ impl CallUi {
                 Some(why) if !on => format!("{tip}. Can't share: {why}."),
                 _ => tip.to_string(),
             };
-            if tool_button(ui, Icon::ShareScreen, label, on).on_hover_text(tip).clicked() {
+            if tool_button(ui, Icon::ShareScreen, label, on)
+                .on_hover_text(tip)
+                .clicked()
+            {
                 self.control(crate::call::CallCmd::Share(!on));
                 if let Some(v) = &self.video {
                     if let Ok(mut st) = v.share_state.lock() {
-                        *st = if on { crate::screen::ShareState::Off } else { crate::screen::ShareState::Choosing };
+                        *st = if on {
+                            crate::screen::ShareState::Off
+                        } else {
+                            crate::screen::ShareState::Choosing
+                        };
                     }
                 }
             }
             // Why the last share didn't start or stopped (nothing when the dialog was cancelled).
             if let crate::screen::ShareState::Failed(why) = &state {
                 if !why.is_empty() {
-                    ui.label(RichText::new(why).font(crate::theme::caption()).color(crate::theme::fg_error()));
+                    ui.label(
+                        RichText::new(why)
+                            .font(crate::theme::caption())
+                            .color(crate::theme::fg_error()),
+                    );
                 }
             }
         }
@@ -394,10 +515,22 @@ fn tool_button(ui: &mut egui::Ui, icon: Icon, label: &str, active: bool) -> egui
     } else {
         egui::Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), fill);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(RADIUS), fill);
     let colour = if active { fg_on_brand() } else { fg_2() };
-    icons::paint(ui, egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 7.0), Vec2::splat(20.0)), icon, colour);
-    ui.painter().text(rect.center() + Vec2::new(0.0, 12.0), egui::Align2::CENTER_CENTER, label, theme::caption(), colour);
+    icons::paint(
+        ui,
+        egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 7.0), Vec2::splat(20.0)),
+        icon,
+        colour,
+    );
+    ui.painter().text(
+        rect.center() + Vec2::new(0.0, 12.0),
+        egui::Align2::CENTER_CENTER,
+        label,
+        theme::caption(),
+        colour,
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -412,7 +545,12 @@ pub(crate) fn round_toggle(ui: &mut egui::Ui, icon: Icon, on: bool) -> egui::Res
         brand_tint()
     };
     ui.painter().circle_filled(rect.center(), 16.0, bg);
-    icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), icon, if on { fg_on_brand() } else { fg_2() });
+    icons::paint(
+        ui,
+        egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
+        icon,
+        if on { fg_on_brand() } else { fg_2() },
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -427,39 +565,97 @@ pub(crate) fn round_button(ui: &mut egui::Ui, icon: Icon, on: bool) -> egui::Res
     };
     ui.painter().circle_filled(rect.center(), 16.0, bg);
     if on {
-        ui.painter().circle_stroke(rect.center(), 15.5, Stroke::new(1.0_f32, stroke_1()));
+        ui.painter()
+            .circle_stroke(rect.center(), 15.5, Stroke::new(1.0_f32, stroke_1()));
     }
-    icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), icon, if on { fg_error() } else { fg_2() });
+    icons::paint(
+        ui,
+        egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
+        icon,
+        if on { fg_error() } else { fg_2() },
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn leave_button(ui: &mut egui::Ui) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap("Hang up".into(), theme::strong(14.0), fg_on_brand());
+    let galley = ui
+        .painter()
+        .layout_no_wrap("Hang up".into(), theme::strong(14.0), fg_on_brand());
     let size = Vec2::new(galley.size().x + 52.0, 32.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let bg = if resp.hovered() { LEAVE_RED_HOVER } else { LEAVE_RED };
+    let bg = if resp.hovered() {
+        LEAVE_RED_HOVER
+    } else {
+        LEAVE_RED
+    };
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(RADIUS), bg);
-    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(20.0));
+    let icon = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 22.0, rect.center().y),
+        Vec2::splat(20.0),
+    );
     icons::paint(ui, icon, Icon::CallEnd, fg_on_brand());
-    p.galley(egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0), galley, fg_on_brand());
+    p.galley(
+        egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        fg_on_brand(),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The "Call" and "Video" buttons in a chat's header.
-pub fn call_button(ui: &mut egui::Ui, enabled: bool, icon_kind: Icon, text: &str) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), theme::strong(14.0), fg_1());
+pub fn call_button(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    icon_kind: Icon,
+    text: &str,
+) -> egui::Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), theme::strong(14.0), fg_1());
     let size = Vec2::new(galley.size().x + 50.0, 32.0);
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
-    let colour = if enabled { if resp.hovered() { brand() } else { fg_1() } } else { fg_4() };
+    let colour = if enabled {
+        if resp.hovered() { brand() } else { fg_1() }
+    } else {
+        fg_4()
+    };
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(RADIUS), if enabled && resp.hovered() { bg_4() } else { bg_1() });
-    p.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0_f32, stroke_1()), egui::StrokeKind::Inside);
-    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(20.0));
+    p.rect_filled(
+        rect,
+        CornerRadius::same(RADIUS),
+        if enabled && resp.hovered() {
+            bg_4()
+        } else {
+            bg_1()
+        },
+    );
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(RADIUS),
+        Stroke::new(1.0_f32, stroke_1()),
+        egui::StrokeKind::Inside,
+    );
+    let icon = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 20.0, rect.center().y),
+        Vec2::splat(20.0),
+    );
     icons::paint(ui, icon, icon_kind, colour);
-    p.galley(egui::pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0), galley, colour);
-    if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+    p.galley(
+        egui::pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        colour,
+    );
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
 }
 
 /// How long an unanswered call keeps ringing here, about as long as Teams rings.
@@ -472,8 +668,15 @@ const ACCEPT_GREEN_HOVER: egui::Color32 = egui::Color32::from_rgb(0x0E, 0x7A, 0x
 
 impl CallUi {
     /// The card for a call ringing us, at the top right.
-    pub fn incoming_card(&mut self, ctx: &egui::Context, tx: &Sender<Command>, media: &mut crate::media_ui::Media) {
-        let Some((ring, since, tone)) = self.ringing.as_mut() else { return };
+    pub fn incoming_card(
+        &mut self,
+        ctx: &egui::Context,
+        tx: &Sender<Command>,
+        media: &mut crate::media_ui::Media,
+    ) {
+        let Some((ring, since, tone)) = self.ringing.as_mut() else {
+            return;
+        };
         if since.elapsed() > RING_FOR {
             self.ringing = None;
             return;
@@ -493,27 +696,64 @@ impl CallUi {
                     .fill(bg_1())
                     .stroke(Stroke::new(1.0_f32, stroke_2()))
                     .corner_radius(CornerRadius::same(RADIUS_L))
-                    .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: egui::Color32::from_black_alpha(40) })
+                    .shadow(egui::Shadow {
+                        offset: [0, 4],
+                        blur: 16,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(40),
+                    })
                     .inner_margin(Margin::same(16))
                     .show(ui, |ui| {
                         ui.set_width(300.0);
                         ui.horizontal(|ui| {
-                            crate::people_ui::avatar(ui, media, &ring.caller_name, Some(&ring.caller_mri), 44.0, false, bg_1());
+                            crate::people_ui::avatar(
+                                ui,
+                                media,
+                                &ring.caller_name,
+                                Some(&ring.caller_mri),
+                                44.0,
+                                false,
+                                bg_1(),
+                            );
                             ui.add_space(8.0);
                             ui.vertical(|ui| {
                                 ui.add_space(2.0);
-                                ui.label(RichText::new(&ring.caller_name).font(theme::strong(16.0)).color(fg_1()));
-                                ui.label(RichText::new("is calling you").font(theme::body()).color(fg_3()));
+                                ui.label(
+                                    RichText::new(&ring.caller_name)
+                                        .font(theme::strong(16.0))
+                                        .color(fg_1()),
+                                );
+                                ui.label(
+                                    RichText::new("is calling you")
+                                        .font(theme::body())
+                                        .color(fg_3()),
+                                );
                             });
                         });
                         ui.add_space(14.0);
                         ui.horizontal(|ui| {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if pill_button(ui, Icon::Call, "Accept", ACCEPT_GREEN, ACCEPT_GREEN_HOVER).clicked() {
+                                if pill_button(
+                                    ui,
+                                    Icon::Call,
+                                    "Accept",
+                                    ACCEPT_GREEN,
+                                    ACCEPT_GREEN_HOVER,
+                                )
+                                .clicked()
+                                {
                                     answer = Some(true);
                                 }
                                 ui.add_space(8.0);
-                                if pill_button(ui, Icon::CallEnd, "Decline", LEAVE_RED, LEAVE_RED_HOVER).clicked() {
+                                if pill_button(
+                                    ui,
+                                    Icon::CallEnd,
+                                    "Decline",
+                                    LEAVE_RED,
+                                    LEAVE_RED_HOVER,
+                                )
+                                .clicked()
+                                {
                                     answer = Some(false);
                                 }
                             });
@@ -527,7 +767,13 @@ impl CallUi {
                 answer = Some(yes);
             }
         }
-        if answer.is_none() && crate::brand::env("AUTO_ANSWER").is_some() && self.ringing.as_ref().is_some_and(|r| r.1.elapsed() > Duration::from_secs(2)) {
+        if answer.is_none()
+            && crate::brand::env("AUTO_ANSWER").is_some()
+            && self
+                .ringing
+                .as_ref()
+                .is_some_and(|r| r.1.elapsed() > Duration::from_secs(2))
+        {
             answer = Some(true);
         }
         match answer {
@@ -550,15 +796,34 @@ impl CallUi {
     }
 }
 
-fn pill_button(ui: &mut egui::Ui, icon: Icon, text: &str, fill: egui::Color32, hover: egui::Color32) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), theme::strong(14.0), fg_on_brand());
+fn pill_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    text: &str,
+    fill: egui::Color32,
+    hover: egui::Color32,
+) -> egui::Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), theme::strong(14.0), fg_on_brand());
     let size = Vec2::new(galley.size().x + 52.0, 34.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(RADIUS), if resp.hovered() { hover } else { fill });
-    let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(20.0));
+    p.rect_filled(
+        rect,
+        CornerRadius::same(RADIUS),
+        if resp.hovered() { hover } else { fill },
+    );
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 22.0, rect.center().y),
+        Vec2::splat(20.0),
+    );
     icons::paint(ui, icon_rect, icon, fg_on_brand());
-    p.galley(egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0), galley, fg_on_brand());
+    p.galley(
+        egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        fg_on_brand(),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -570,7 +835,9 @@ impl CallUi {
     /// own while nobody else sends video), at the bottom right of the window.
     pub fn video_panel(&mut self, ctx: &egui::Context, tx: &Sender<Command>) {
         let _ = tx;
-        let Some(feeds) = self.video.clone() else { return };
+        let Some(feeds) = self.video.clone() else {
+            return;
+        };
         if !self.active() {
             self.local_tex = None;
             self.float_tex = None;
@@ -582,12 +849,29 @@ impl CallUi {
             return;
         }
         let take = |latest: &crate::camera::Latest| latest.lock().ok().and_then(|f| f.clone());
-        let local = if self.camera_on { take(&feeds.local) } else { None };
+        let local = if self.camera_on {
+            take(&feeds.local)
+        } else {
+            None
+        };
         // The pinned person's video, else whichever slot has a picture.
-        let pinned_source = feeds.pinned.lock().ok().and_then(|p| p.clone()).and_then(|m| {
-            feeds.participants.lock().ok()?.iter().find(|p| p.mri == m).and_then(|p| p.video)
-        });
-        let remote = pinned_source.and_then(|s| feeds.picture_of(s)).or_else(|| feeds.remotes.iter().find_map(take));
+        let pinned_source = feeds
+            .pinned
+            .lock()
+            .ok()
+            .and_then(|p| p.clone())
+            .and_then(|m| {
+                feeds
+                    .participants
+                    .lock()
+                    .ok()?
+                    .iter()
+                    .find(|p| p.mri == m)
+                    .and_then(|p| p.video)
+            });
+        let remote = pinned_source
+            .and_then(|s| feeds.picture_of(s))
+            .or_else(|| feeds.remotes.iter().find_map(take));
         refresh(ctx, &mut self.local_tex, local.as_deref(), "self-view");
         refresh(ctx, &mut self.float_tex, remote.as_deref(), "remote-view");
         if remote.is_none() {
@@ -597,7 +881,11 @@ impl CallUi {
             self.local_tex = None;
         }
         let error = feeds.camera_error.lock().ok().and_then(|e| e.clone());
-        if self.local_tex.is_none() && self.float_tex.is_none() && error.is_none() && !self.camera_on {
+        if self.local_tex.is_none()
+            && self.float_tex.is_none()
+            && error.is_none()
+            && !self.camera_on
+        {
             return;
         }
         ctx.request_repaint_after(Duration::from_millis(1000 / crate::video::FPS as u64));
@@ -608,12 +896,21 @@ impl CallUi {
                 Frame::new()
                     .fill(egui::Color32::from_rgb(0x29, 0x29, 0x29))
                     .corner_radius(CornerRadius::same(RADIUS_L))
-                    .shadow(egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: egui::Color32::from_black_alpha(50) })
+                    .shadow(egui::Shadow {
+                        offset: [0, 4],
+                        blur: 16,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(50),
+                    })
                     .inner_margin(Margin::same(6))
                     .show(ui, |ui| {
                         if let Some(e) = &error {
                             ui.set_max_width(SELF_VIEW.x);
-                            ui.label(RichText::new(e).font(theme::caption()).color(egui::Color32::WHITE));
+                            ui.label(
+                                RichText::new(e)
+                                    .font(theme::caption())
+                                    .color(egui::Color32::WHITE),
+                            );
                             return;
                         }
                         match (&self.float_tex, &self.local_tex) {
@@ -623,18 +920,36 @@ impl CallUi {
                                 picture(ui, rect, remote);
                                 if let Some((local, _)) = local {
                                     let small = fit(local.size_vec2(), SELF_VIEW.x * 0.7);
-                                    let corner = egui::Rect::from_min_size(rect.right_bottom() - small - Vec2::splat(8.0), small);
+                                    let corner = egui::Rect::from_min_size(
+                                        rect.right_bottom() - small - Vec2::splat(8.0),
+                                        small,
+                                    );
                                     picture(ui, corner, local);
                                 }
                             }
                             (None, Some((local, _))) => {
-                                let (rect, _) = ui.allocate_exact_size(fit(local.size_vec2(), SELF_VIEW.x), Sense::hover());
+                                let (rect, _) = ui.allocate_exact_size(
+                                    fit(local.size_vec2(), SELF_VIEW.x),
+                                    Sense::hover(),
+                                );
                                 picture(ui, rect, local);
-                                ui.painter().text(rect.left_bottom() + egui::vec2(8.0, -8.0), egui::Align2::LEFT_BOTTOM, "You", theme::caption(), egui::Color32::WHITE);
+                                ui.painter().text(
+                                    rect.left_bottom() + egui::vec2(8.0, -8.0),
+                                    egui::Align2::LEFT_BOTTOM,
+                                    "You",
+                                    theme::caption(),
+                                    egui::Color32::WHITE,
+                                );
                             }
                             (None, None) => {
                                 let (rect, _) = ui.allocate_exact_size(SELF_VIEW, Sense::hover());
-                                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Starting camera…", theme::caption(), egui::Color32::WHITE);
+                                ui.painter().text(
+                                    rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    "Starting camera…",
+                                    theme::caption(),
+                                    egui::Color32::WHITE,
+                                );
                             }
                         }
                     });
@@ -643,7 +958,12 @@ impl CallUi {
 }
 
 /// Uploads a frame as a texture when it's newer than the one shown.
-fn refresh(ctx: &egui::Context, slot: &mut Option<(egui::TextureHandle, u64)>, frame: Option<&crate::camera::Frame>, name: &str) {
+fn refresh(
+    ctx: &egui::Context,
+    slot: &mut Option<(egui::TextureHandle, u64)>,
+    frame: Option<&crate::camera::Frame>,
+    name: &str,
+) {
     let Some(f) = frame else { return };
     if slot.as_ref().is_some_and(|(_, seq)| *seq == f.seq) {
         return;
@@ -654,7 +974,12 @@ fn refresh(ctx: &egui::Context, slot: &mut Option<(egui::TextureHandle, u64)>, f
             tex.set(image, egui::TextureOptions::LINEAR);
             *seq = f.seq;
         }
-        None => *slot = Some((ctx.load_texture(name, image, egui::TextureOptions::LINEAR), f.seq)),
+        None => {
+            *slot = Some((
+                ctx.load_texture(name, image, egui::TextureOptions::LINEAR),
+                f.seq,
+            ))
+        }
     }
 }
 
@@ -663,18 +988,25 @@ fn fit(size: Vec2, width: f32) -> Vec2 {
 }
 
 fn picture(ui: &egui::Ui, rect: egui::Rect, tex: &egui::TextureHandle) {
-    egui::Image::new(tex).corner_radius(CornerRadius::same(RADIUS)).paint_at(ui, rect);
+    egui::Image::new(tex)
+        .corner_radius(CornerRadius::same(RADIUS))
+        .paint_at(ui, rect);
 }
 
 /// The green "Join" button for a meeting going on in a chat.
 pub fn join_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
     let r = pill_button(ui, Icon::Video, "Join", ACCEPT_GREEN, ACCEPT_GREEN_HOVER);
-    if enabled { r } else { r.on_hover_text("You're already in a call") }
+    if enabled {
+        r
+    } else {
+        r.on_hover_text("You're already in a call")
+    }
 }
 
 /// In place of Join when we're already in that meeting: back to its call screen.
 pub fn in_call_button(ui: &mut egui::Ui) -> egui::Response {
-    pill_button(ui, Icon::Call, "In call", brand(), BRAND_PRESSED).on_hover_text("You're in this meeting. Click to show it.")
+    pill_button(ui, Icon::Call, "In call", brand(), BRAND_PRESSED)
+        .on_hover_text("You're in this meeting. Click to show it.")
 }
 
 impl CallUi {
@@ -684,8 +1016,14 @@ impl CallUi {
         if !self.active() || self.stage {
             return;
         }
-        let Some(feeds) = self.video.clone() else { return };
-        let people = feeds.participants.lock().map(|p| p.clone()).unwrap_or_default();
+        let Some(feeds) = self.video.clone() else {
+            return;
+        };
+        let people = feeds
+            .participants
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_default();
         if people.is_empty() {
             return;
         }
@@ -693,45 +1031,86 @@ impl CallUi {
         let mut pin: Option<StageAction> = None;
         egui::TopBottomPanel::top("call-people")
             .exact_height(44.0)
-            .frame(Frame::new().fill(bg_1()).inner_margin(Margin::symmetric(16, 0)))
+            .frame(
+                Frame::new()
+                    .fill(bg_1())
+                    .inner_margin(Margin::symmetric(16, 0)),
+            )
             .show_separator_line(false)
             .show(ctx, |ui| {
                 let bar = ui.max_rect();
-                ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, stroke_2()));
+                ui.painter().hline(
+                    bar.x_range(),
+                    bar.bottom() - 0.5,
+                    Stroke::new(1.0_f32, stroke_2()),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if pill_button(ui, Icon::Video, "Show call", brand(), BRAND_PRESSED).clicked() {
                         self.stage = true;
                     }
                     ui.add_space(12.0);
-                egui::ScrollArea::horizontal().show(ui, |ui| {
-                    ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new(format!("{} in the call", people.len() + 1)).font(theme::caption()).color(fg_3()));
-                        ui.add_space(8.0);
-                        for p in &people {
-                            let shown = pinned.as_deref() == Some(p.mri.as_str());
-                            let chip = Frame::new()
-                                .fill(if shown { brand_tint() } else { bg_3() })
-                                .corner_radius(CornerRadius::same(16))
-                                .inner_margin(Margin { left: 3, right: 10, top: 3, bottom: 3 })
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        crate::people_ui::avatar(ui, media, &p.name, Some(&p.mri), 26.0, false, bg_3());
-                                        ui.label(RichText::new(&p.name).font(theme::body()).color(fg_1()));
-                                        if p.video.is_some() {
-                                            icons::show(ui, Icon::Video, 16.0, if shown { brand() } else { fg_3() });
-                                        }
-                                    });
-                                })
-                                .response;
-                            let tip = if shown { format!("Unpin {}", p.name) } else { format!("Pin {}", p.name) };
-                            let chip = chip.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
-                            if chip.clicked() {
-                                pin = Some(StageAction::Pin((!shown).then(|| p.mri.clone())));
+                    egui::ScrollArea::horizontal().show(ui, |ui| {
+                        ui.horizontal_centered(|ui| {
+                            ui.label(
+                                RichText::new(format!("{} in the call", people.len() + 1))
+                                    .font(theme::caption())
+                                    .color(fg_3()),
+                            );
+                            ui.add_space(8.0);
+                            for p in &people {
+                                let shown = pinned.as_deref() == Some(p.mri.as_str());
+                                let chip = Frame::new()
+                                    .fill(if shown { brand_tint() } else { bg_3() })
+                                    .corner_radius(CornerRadius::same(16))
+                                    .inner_margin(Margin {
+                                        left: 3,
+                                        right: 10,
+                                        top: 3,
+                                        bottom: 3,
+                                    })
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            crate::people_ui::avatar(
+                                                ui,
+                                                media,
+                                                &p.name,
+                                                Some(&p.mri),
+                                                26.0,
+                                                false,
+                                                bg_3(),
+                                            );
+                                            ui.label(
+                                                RichText::new(&p.name)
+                                                    .font(theme::body())
+                                                    .color(fg_1()),
+                                            );
+                                            if p.video.is_some() {
+                                                icons::show(
+                                                    ui,
+                                                    Icon::Video,
+                                                    16.0,
+                                                    if shown { brand() } else { fg_3() },
+                                                );
+                                            }
+                                        });
+                                    })
+                                    .response;
+                                let tip = if shown {
+                                    format!("Unpin {}", p.name)
+                                } else {
+                                    format!("Pin {}", p.name)
+                                };
+                                let chip = chip
+                                    .interact(Sense::click())
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(tip);
+                                if chip.clicked() {
+                                    pin = Some(StageAction::Pin((!shown).then(|| p.mri.clone())));
+                                }
+                                ui.add_space(6.0);
                             }
-                            ui.add_space(6.0);
-                        }
+                        });
                     });
-                });
                 });
             });
         if let Some(a) = pin {
@@ -826,7 +1205,10 @@ impl CallUi {
     }
 
     fn share_state(&self) -> crate::screen::ShareState {
-        self.video.as_ref().and_then(|v| v.share_state.lock().ok().map(|s| s.clone())).unwrap_or_default()
+        self.video
+            .as_ref()
+            .and_then(|v| v.share_state.lock().ok().map(|s| s.clone()))
+            .unwrap_or_default()
     }
 
     pub fn stage_shown(&self) -> bool {
@@ -838,9 +1220,14 @@ impl CallUi {
     /// pinned person and those brought back from the People panel. Their video isn't asked
     /// for either, so the few video slots go to people on screen.
     fn off_stage(&self, feeds: &crate::call::VideoFeeds) -> std::collections::HashSet<String> {
-        let people = feeds.participants.lock().map(|p| p.clone()).unwrap_or_default();
+        let people = feeds
+            .participants
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_default();
         let pinned = feeds.pinned.lock().ok().and_then(|p| p.clone());
-        let screen = self.share_state() == crate::screen::ShareState::Sharing || self.sharer_name(feeds).is_some();
+        let screen = self.share_state() == crate::screen::ShareState::Sharing
+            || self.sharer_name(feeds).is_some();
         let crowded = screen && people.len() + 1 > self.crowd_limit.max(2);
         let off: std::collections::HashSet<String> = people
             .iter()
@@ -850,7 +1237,10 @@ impl CallUi {
                 if self.hidden.contains(mri) {
                     return true;
                 }
-                let stays = mri == self.me_mri || self.shown_anyway.contains(mri) || pinned.as_deref() == Some(mri) || self.organizer_mri.as_deref() == Some(mri);
+                let stays = mri == self.me_mri
+                    || self.shown_anyway.contains(mri)
+                    || pinned.as_deref() == Some(mri)
+                    || self.organizer_mri.as_deref() == Some(mri);
                 crowded && !stays
             })
             .map(str::to_string)
@@ -865,11 +1255,17 @@ impl CallUi {
 
     /// The tiles on the stage: the others', and ours (`None` when we hid it), with everyone
     /// off it.
-    fn visible_tiles(&mut self, ctx: &egui::Context, feeds: &crate::call::VideoFeeds) -> (Vec<Tile>, Option<Tile>, std::collections::HashSet<String>) {
+    fn visible_tiles(
+        &mut self,
+        ctx: &egui::Context,
+        feeds: &crate::call::VideoFeeds,
+    ) -> (Vec<Tile>, Option<Tile>, std::collections::HashSet<String>) {
         let off = self.off_stage(feeds);
         let mut tiles = self.tiles(ctx, feeds, &off);
         // Our own tile is always the last one.
-        let me = tiles.pop().filter(|t| !t.hideable || t.mri.as_ref().is_none_or(|m| !off.contains(m)));
+        let me = tiles
+            .pop()
+            .filter(|t| !t.hideable || t.mri.as_ref().is_none_or(|m| !off.contains(m)));
         (tiles, me, off)
     }
 
@@ -900,24 +1296,43 @@ impl CallUi {
     }
 
     /// The people of the call in the order the stage shows them, with who's talking.
-    fn tiles(&mut self, ctx: &egui::Context, feeds: &crate::call::VideoFeeds, off: &std::collections::HashSet<String>) -> Vec<Tile> {
+    fn tiles(
+        &mut self,
+        ctx: &egui::Context,
+        feeds: &crate::call::VideoFeeds,
+        off: &std::collections::HashSet<String>,
+    ) -> Vec<Tile> {
         let take = |latest: &crate::camera::Latest| latest.lock().ok().and_then(|f| f.clone());
-        let local = if self.camera_on { take(&feeds.local) } else { None };
+        let local = if self.camera_on {
+            take(&feeds.local)
+        } else {
+            None
+        };
         refresh(ctx, &mut self.local_tex, local.as_deref(), "self-view");
         if local.is_none() {
             self.local_tex = None;
         }
         self.remote_tex.resize_with(feeds.remotes.len(), || None);
         let wanted = feeds.shown.lock().map(|s| s.clone()).unwrap_or_default();
-        let video_sources: Vec<u64> = feeds.participants.lock().map(|p| p.iter().filter_map(|p| p.video).collect()).unwrap_or_default();
+        let video_sources: Vec<u64> = feeds
+            .participants
+            .lock()
+            .map(|p| p.iter().filter_map(|p| p.video).collect())
+            .unwrap_or_default();
         for (i, latest) in feeds.remotes.iter().enumerate() {
             // Right after a slot is given to someone else, the previous person's pictures still
             // arrive in it for a moment: show only pictures from the person it's meant for.
-            let frame = take(latest).filter(|f| match (f.source, wanted.get(i).copied().flatten()) {
-                (Some(from), Some(want)) => from == want || !video_sources.contains(&from),
-                _ => true,
-            });
-            refresh(ctx, &mut self.remote_tex[i], frame.as_deref(), &format!("remote-view-{i}"));
+            let frame =
+                take(latest).filter(|f| match (f.source, wanted.get(i).copied().flatten()) {
+                    (Some(from), Some(want)) => from == want || !video_sources.contains(&from),
+                    _ => true,
+                });
+            refresh(
+                ctx,
+                &mut self.remote_tex[i],
+                frame.as_deref(),
+                &format!("remote-view-{i}"),
+            );
             if frame.is_none() {
                 self.remote_tex[i] = None;
             }
@@ -931,19 +1346,38 @@ impl CallUi {
             }
         }
         let recent = |t: Option<Instant>| t.is_some_and(|t| t.elapsed() < TALK_HOLD);
-        let people = feeds.participants.lock().map(|p| p.clone()).unwrap_or_default();
+        let people = feeds
+            .participants
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_default();
         let talking = feeds.talking.lock().map(|t| t.clone()).unwrap_or_default();
         let shown = feeds.shown.lock().map(|s| s.clone()).unwrap_or_default();
         let pinned = feeds.pinned.lock().ok().and_then(|p| p.clone());
         // Meetings name each voice in the mixed audio; a one-to-one call has only one other
         // voice to hear.
         let named_voices = !talking.is_empty();
-        let reactions = feeds.reactions.lock().map(|r| r.clone()).unwrap_or_default();
+        let reactions = feeds
+            .reactions
+            .lock()
+            .map(|r| r.clone())
+            .unwrap_or_default();
         let reaction_of = |mri: &str| {
-            reactions.iter().rev().find(|(who, _, at)| who == mri && at.elapsed() < REACTION_SHOWN).map(|(_, name, at)| {
-                let picture = MEETING_REACTIONS.iter().find(|r| r.0 == name).map_or(name.as_str(), |r| r.1).to_string();
-                (picture, at.elapsed().as_secs_f32() / REACTION_SHOWN.as_secs_f32())
-            })
+            reactions
+                .iter()
+                .rev()
+                .find(|(who, _, at)| who == mri && at.elapsed() < REACTION_SHOWN)
+                .map(|(_, name, at)| {
+                    let picture = MEETING_REACTIONS
+                        .iter()
+                        .find(|r| r.0 == name)
+                        .map_or(name.as_str(), |r| r.1)
+                        .to_string();
+                    (
+                        picture,
+                        at.elapsed().as_secs_f32() / REACTION_SHOWN.as_secs_f32(),
+                    )
+                })
         };
         // A one-to-one call's video arrives in the first slot without a source request.
         let one_to_one = people.len() <= 1 && !self.joining;
@@ -962,7 +1396,9 @@ impl CallUi {
                 mri: Some(p.mri.clone()),
                 texture: texture_for(p.video),
                 talking: if named_voices {
-                    p.audio.and_then(|a| talking.get(&a)).is_some_and(|t| t.elapsed() < TALK_HOLD)
+                    p.audio
+                        .and_then(|a| talking.get(&a))
+                        .is_some_and(|t| t.elapsed() < TALK_HOLD)
                 } else {
                     people.len() == 1 && recent(self.their_voice_at)
                 },
@@ -980,7 +1416,9 @@ impl CallUi {
         tiles.sort_by_key(|t| t.pinned != Some(true));
         if tiles.is_empty() {
             let (status, _) = self.status(self.state.as_ref().unwrap_or(&CallState::Connecting));
-            let calling = !self.test && !self.joining && matches!(self.state, Some(CallState::Ringing | CallState::Connecting));
+            let calling = !self.test
+                && !self.joining
+                && matches!(self.state, Some(CallState::Ringing | CallState::Connecting));
             let (name, note) = match (self.test, self.joining) {
                 (true, _) => ("Echo".to_string(), Some(status)),
                 (false, true) => ("Waiting for others to join".to_string(), None),
@@ -1011,7 +1449,11 @@ impl CallUi {
         } else {
             self.my_screen_tex = None;
         }
-        let own_picture = self.local_tex.as_ref().or(self.my_screen_tex.as_ref()).map(|(t, _)| t.clone());
+        let own_picture = self
+            .local_tex
+            .as_ref()
+            .or(self.my_screen_tex.as_ref())
+            .map(|(t, _)| t.clone());
         tiles.push(Tile {
             name: "You".into(),
             mri: Some(self.me_mri.clone()).filter(|m| !m.is_empty()),
@@ -1035,8 +1477,16 @@ impl CallUi {
         // In the speaker arrangement, whoever spoke last takes the big tile unless someone
         // is pinned.
         if self.arrangement == Arrangement::Speaker && pinned.is_none() {
-            let last_spoke = |t: &Tile| people.iter().find(|p| Some(&p.mri) == t.mri.as_ref()).and_then(|p| p.audio).and_then(|a| talking.get(&a).copied());
-            if let Some(best) = (0..tiles.len() - 1).max_by_key(|&i| (last_spoke(&tiles[i]), tiles[i].camera)) {
+            let last_spoke = |t: &Tile| {
+                people
+                    .iter()
+                    .find(|p| Some(&p.mri) == t.mri.as_ref())
+                    .and_then(|p| p.audio)
+                    .and_then(|a| talking.get(&a).copied())
+            };
+            if let Some(best) =
+                (0..tiles.len() - 1).max_by_key(|&i| (last_spoke(&tiles[i]), tiles[i].camera))
+            {
                 let t = tiles.remove(best);
                 tiles.insert(0, t);
             }
@@ -1047,129 +1497,219 @@ impl CallUi {
     /// The call filling the main area: everyone as a tile, with their video, a ring around
     /// whoever is talking, raised hands and reactions.
     pub fn stage_view(&mut self, ctx: &egui::Context, media: &mut crate::media_ui::Media) {
-        let Some(feeds) = self.video.clone() else { return };
-        let in_call = feeds.participants.lock().map(|p| p.len()).unwrap_or(0).max(1) + 1;
+        let Some(feeds) = self.video.clone() else {
+            return;
+        };
+        let in_call = feeds
+            .participants
+            .lock()
+            .map(|p| p.len())
+            .unwrap_or(0)
+            .max(1)
+            + 1;
         let (tiles, me, off) = self.visible_tiles(ctx, &feeds);
         let others_off = off.iter().filter(|m| **m != self.me_mri).count();
         // Someone's shared screen takes the big place, everyone else goes in the row below.
         let sharer = self.sharer_name(&feeds);
         let screen_frame = feeds.screen_remote.lock().ok().and_then(|f| f.clone());
-        refresh(ctx, &mut self.screen_tex, screen_frame.as_deref(), "shared-screen");
+        refresh(
+            ctx,
+            &mut self.screen_tex,
+            screen_frame.as_deref(),
+            "shared-screen",
+        );
         if screen_frame.is_none() {
             self.screen_tex = None;
         }
         let my_share = self.share_state();
-        let screen = sharer.filter(|_| my_share != crate::screen::ShareState::Sharing).map(|name| (name, self.screen_tex.as_ref().map(|(t, _)| t.clone())));
+        let screen = sharer
+            .filter(|_| my_share != crate::screen::ShareState::Sharing)
+            .map(|name| (name, self.screen_tex.as_ref().map(|(t, _)| t.clone())));
         ctx.request_repaint_after(Duration::from_millis(1000 / crate::video::FPS as u64));
         let mut action: Option<StageAction> = None;
         let mut float_area: Option<egui::Rect> = None;
         let mut own_float: Option<egui::Rect> = None;
-        egui::CentralPanel::default().frame(Frame::new().fill(STAGE_BG).inner_margin(Margin::same(16))).show(ctx, |ui| {
-            let full = ui.max_rect();
-            let top = egui::Rect::from_min_size(full.min, Vec2::new(full.width(), 32.0));
-            ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.label(RichText::new(format!("{in_call} in the call")).font(theme::body()).color(egui::Color32::from_gray(0xC8)));
-                    // Someone knocking: say so, and open the people panel to let them in.
-                    let waiting = feeds.lobby.lock().map(|l| l.len()).unwrap_or(0);
-                    if waiting > 0 {
-                        ui.add_space(12.0);
-                        let text = if waiting == 1 { "1 person is waiting in the lobby".to_string() } else { format!("{waiting} people are waiting in the lobby") };
-                        if pill_button(ui, Icon::People, &text, brand(), BRAND_PRESSED).clicked() {
-                            self.side = Side::People;
-                        }
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let dark = egui::Color32::from_gray(0x44);
-                        if pill_button(ui, Icon::Chat, "Back to chats", TILE_BG, dark).clicked() {
-                            self.stage = false;
-                        }
-                        ui.add_space(8.0);
-                        let people = stage_toggle(ui, Icon::People, "People", self.side == Side::People);
-                        if off.is_empty() {
-                            if people.clicked() {
-                                self.side = if self.side == Side::People { Side::Nothing } else { Side::People };
-                            }
-                        } else {
-                            count_badge(ui, people.rect, off.len());
-                            let tip = if off.len() == 1 { "1 person is hidden from the stage".to_string() } else { format!("{} people are hidden from the stage", off.len()) };
-                            if people.on_hover_text(tip).clicked() {
-                                self.side = if self.side == Side::People { Side::Nothing } else { Side::People };
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(STAGE_BG).inner_margin(Margin::same(16)))
+            .show(ctx, |ui| {
+                let full = ui.max_rect();
+                let top = egui::Rect::from_min_size(full.min, Vec2::new(full.width(), 32.0));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| {
+                    ui.horizontal_centered(|ui| {
+                        ui.label(
+                            RichText::new(format!("{in_call} in the call"))
+                                .font(theme::body())
+                                .color(egui::Color32::from_gray(0xC8)),
+                        );
+                        // Someone knocking: say so, and open the people panel to let them in.
+                        let waiting = feeds.lobby.lock().map(|l| l.len()).unwrap_or(0);
+                        if waiting > 0 {
+                            ui.add_space(12.0);
+                            let text = if waiting == 1 {
+                                "1 person is waiting in the lobby".to_string()
+                            } else {
+                                format!("{waiting} people are waiting in the lobby")
+                            };
+                            if pill_button(ui, Icon::People, &text, brand(), BRAND_PRESSED)
+                                .clicked()
+                            {
+                                self.side = Side::People;
                             }
                         }
-                        if self.chat_id.is_some() {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let dark = egui::Color32::from_gray(0x44);
+                            if pill_button(ui, Icon::Chat, "Back to chats", TILE_BG, dark).clicked()
+                            {
+                                self.stage = false;
+                            }
                             ui.add_space(8.0);
-                            if stage_toggle(ui, Icon::Comment, "Chat", self.side == Side::Chat).clicked() {
-                                self.side = if self.side == Side::Chat { Side::Nothing } else { Side::Chat };
-                            }
-                        }
-                        ui.add_space(8.0);
-                        let speaker = self.arrangement == Arrangement::Speaker;
-                        let (icon, label, tip) = if speaker {
-                            (Icon::Grid, "Gallery", "Show everyone the same size")
-                        } else {
-                            (Icon::Speaker, "Speaker", "Show the pinned person or whoever is talking big")
-                        };
-                        if stage_toggle(ui, icon, label, false).on_hover_text(tip).clicked() {
-                            self.arrangement = if speaker { Arrangement::Gallery } else { Arrangement::Speaker };
-                        }
-                    });
-                });
-            });
-            let mut area = egui::Rect::from_min_max(egui::pos2(full.left(), top.bottom() + 12.0), full.max);
-            if my_share == crate::screen::ShareState::Sharing {
-                let preview = self.my_screen_tex.as_ref().map(|(t, _)| t.clone());
-                let banner = egui::Rect::from_min_size(area.min, Vec2::new(area.width(), 40.0));
-                ui.scope_builder(egui::UiBuilder::new().max_rect(banner), |ui| {
-                    Frame::new().fill(egui::Color32::from_rgb(0x2B, 0x2E, 0x6E)).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
-                        ui.set_width(banner.width() - 24.0);
-                        ui.horizontal_centered(|ui| {
-                            icons::show(ui, Icon::ShareScreen, 18.0, egui::Color32::WHITE);
-                            ui.label(RichText::new("You're sharing your screen").font(theme::body()).color(egui::Color32::WHITE));
-                            // What others see, small: shows at a glance that it's working.
-                            if let Some(tex) = &preview {
-                                ui.add_space(8.0);
-                                let (r, _) = ui.allocate_exact_size(Vec2::new(48.0, 27.0), Sense::hover());
-                                egui::Image::new(tex).corner_radius(CornerRadius::same(2)).paint_at(ui, r);
-                            }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if pill_button(ui, Icon::Dismiss, "Stop sharing", LEAVE_RED, LEAVE_RED_HOVER).clicked() {
-                                    self.stop_share = true;
+                            let people =
+                                stage_toggle(ui, Icon::People, "People", self.side == Side::People);
+                            if off.is_empty() {
+                                if people.clicked() {
+                                    self.side = if self.side == Side::People {
+                                        Side::Nothing
+                                    } else {
+                                        Side::People
+                                    };
                                 }
-                            });
+                            } else {
+                                count_badge(ui, people.rect, off.len());
+                                let tip = if off.len() == 1 {
+                                    "1 person is hidden from the stage".to_string()
+                                } else {
+                                    format!("{} people are hidden from the stage", off.len())
+                                };
+                                if people.on_hover_text(tip).clicked() {
+                                    self.side = if self.side == Side::People {
+                                        Side::Nothing
+                                    } else {
+                                        Side::People
+                                    };
+                                }
+                            }
+                            if self.chat_id.is_some() {
+                                ui.add_space(8.0);
+                                if stage_toggle(ui, Icon::Comment, "Chat", self.side == Side::Chat)
+                                    .clicked()
+                                {
+                                    self.side = if self.side == Side::Chat {
+                                        Side::Nothing
+                                    } else {
+                                        Side::Chat
+                                    };
+                                }
+                            }
+                            ui.add_space(8.0);
+                            let speaker = self.arrangement == Arrangement::Speaker;
+                            let (icon, label, tip) = if speaker {
+                                (Icon::Grid, "Gallery", "Show everyone the same size")
+                            } else {
+                                (
+                                    Icon::Speaker,
+                                    "Speaker",
+                                    "Show the pinned person or whoever is talking big",
+                                )
+                            };
+                            if stage_toggle(ui, icon, label, false)
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
+                                self.arrangement = if speaker {
+                                    Arrangement::Gallery
+                                } else {
+                                    Arrangement::Speaker
+                                };
+                            }
                         });
                     });
                 });
-                area.min.y += 52.0;
-            }
-            // A shared screen (theirs, or ours as others see it) fills the area; the cameras
-            // float over it.
-            if let Some((name, tex)) = &screen {
-                if let Some(view) = paint_screen(ui, name, tex.as_ref(), area, ScreenView::Stage) {
-                    self.screen_view = view;
+                let mut area = egui::Rect::from_min_max(
+                    egui::pos2(full.left(), top.bottom() + 12.0),
+                    full.max,
+                );
+                if my_share == crate::screen::ShareState::Sharing {
+                    let preview = self.my_screen_tex.as_ref().map(|(t, _)| t.clone());
+                    let banner = egui::Rect::from_min_size(area.min, Vec2::new(area.width(), 40.0));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(banner), |ui| {
+                        Frame::new()
+                            .fill(egui::Color32::from_rgb(0x2B, 0x2E, 0x6E))
+                            .corner_radius(CornerRadius::same(RADIUS))
+                            .inner_margin(Margin::symmetric(12, 6))
+                            .show(ui, |ui| {
+                                ui.set_width(banner.width() - 24.0);
+                                ui.horizontal_centered(|ui| {
+                                    icons::show(ui, Icon::ShareScreen, 18.0, egui::Color32::WHITE);
+                                    ui.label(
+                                        RichText::new("You're sharing your screen")
+                                            .font(theme::body())
+                                            .color(egui::Color32::WHITE),
+                                    );
+                                    // What others see, small: shows at a glance that it's working.
+                                    if let Some(tex) = &preview {
+                                        ui.add_space(8.0);
+                                        let (r, _) = ui.allocate_exact_size(
+                                            Vec2::new(48.0, 27.0),
+                                            Sense::hover(),
+                                        );
+                                        egui::Image::new(tex)
+                                            .corner_radius(CornerRadius::same(2))
+                                            .paint_at(ui, r);
+                                    }
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if pill_button(
+                                            ui,
+                                            Icon::Dismiss,
+                                            "Stop sharing",
+                                            LEAVE_RED,
+                                            LEAVE_RED_HOVER,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.stop_share = true;
+                                        }
+                                    });
+                                });
+                            });
+                    });
+                    area.min.y += 52.0;
                 }
-                float_area = Some(area);
-            } else if my_share == crate::screen::ShareState::Sharing {
-                paint_own_screen(ui, self.my_screen_tex.as_ref().map(|(t, _)| t), area);
-                float_area = Some(area);
-            } else {
-                // Everyone else on the stage; our own camera floats over it (below).
-                let rects = match self.arrangement {
-                    Arrangement::Gallery => grid(area, tiles.len()),
-                    Arrangement::Speaker => speaker_layout(area, tiles.len()),
-                };
-                for (tile, rect) in tiles.iter().zip(rects) {
-                    if let Some(a) = paint_tile(ui, media, tile, rect) {
-                        action = Some(a);
+                // A shared screen (theirs, or ours as others see it) fills the area; the cameras
+                // float over it.
+                if let Some((name, tex)) = &screen {
+                    if let Some(view) =
+                        paint_screen(ui, name, tex.as_ref(), area, ScreenView::Stage)
+                    {
+                        self.screen_view = view;
                     }
+                    float_area = Some(area);
+                } else if my_share == crate::screen::ShareState::Sharing {
+                    paint_own_screen(ui, self.my_screen_tex.as_ref().map(|(t, _)| t), area);
+                    float_area = Some(area);
+                } else {
+                    // Everyone else on the stage; our own camera floats over it (below).
+                    let rects = match self.arrangement {
+                        Arrangement::Gallery => grid(area, tiles.len()),
+                        Arrangement::Speaker => speaker_layout(area, tiles.len()),
+                    };
+                    for (tile, rect) in tiles.iter().zip(rects) {
+                        if let Some(a) = paint_tile(ui, media, tile, rect) {
+                            action = Some(a);
+                        }
+                    }
+                    if tiles.is_empty() && others_off > 0 {
+                        let text = "Everyone's hidden. Bring someone back from People.";
+                        ui.painter().text(
+                            area.center(),
+                            egui::Align2::CENTER_CENTER,
+                            text,
+                            theme::body(),
+                            egui::Color32::from_gray(0xC8),
+                        );
+                    }
+                    own_float = Some(area);
                 }
-                if tiles.is_empty() && others_off > 0 {
-                    let text = "Everyone's hidden. Bring someone back from People.";
-                    ui.painter().text(area.center(), egui::Align2::CENTER_CENTER, text, theme::body(), egui::Color32::from_gray(0xC8));
-                }
-                own_float = Some(area);
-            }
-        });
+            });
         if let Some(area) = float_area {
             if let Some(a) = self.floating_tiles(ctx, media, tiles, me, area) {
                 action = Some(a);
@@ -1187,23 +1727,45 @@ impl CallUi {
     fn someone_sharing(&self) -> bool {
         self.active()
             && self.share_state() != crate::screen::ShareState::Sharing
-            && self.video.as_ref().is_some_and(|v| self.sharer_name(v).is_some())
+            && self
+                .video
+                .as_ref()
+                .is_some_and(|v| self.sharer_name(v).is_some())
     }
 
     /// Who's sharing a screen: the participant the roster says, or in a call between two
     /// people (whose roster doesn't say) the other person while their screen is coming in.
     fn sharer_name(&self, feeds: &crate::call::VideoFeeds) -> Option<String> {
-        let people = feeds.participants.lock().map(|p| p.clone()).unwrap_or_default();
-        people.iter().find(|p| p.sharing.is_some()).map(|p| p.name.clone()).or_else(|| {
-            let arriving = feeds.screen_remote.lock().is_ok_and(|f| f.is_some());
-            (arriving && people.len() <= 1).then(|| people.first().map_or_else(|| self.name.clone(), |p| p.name.clone()))
-        })
+        let people = feeds
+            .participants
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_default();
+        people
+            .iter()
+            .find(|p| p.sharing.is_some())
+            .map(|p| p.name.clone())
+            .or_else(|| {
+                let arriving = feeds.screen_remote.lock().is_ok_and(|f| f.is_some());
+                (arriving && people.len() <= 1).then(|| {
+                    people
+                        .first()
+                        .map_or_else(|| self.name.clone(), |p| p.name.clone())
+                })
+            })
     }
 
     /// Everyone's camera (or picture) as small tiles over a shared screen, each one draggable
     /// out of the way; they start in a column at the right. Our own tile shows the camera only:
     /// the screen we share is already the big picture.
-    fn floating_tiles(&mut self, ctx: &egui::Context, media: &mut crate::media_ui::Media, mut tiles: Vec<Tile>, me: Option<Tile>, area: egui::Rect) -> Option<StageAction> {
+    fn floating_tiles(
+        &mut self,
+        ctx: &egui::Context,
+        media: &mut crate::media_ui::Media,
+        mut tiles: Vec<Tile>,
+        me: Option<Tile>,
+        area: egui::Rect,
+    ) -> Option<StageAction> {
         if let Some(mut me) = me {
             me.texture = self.local_tex.as_ref().map(|(t, _)| t.clone());
             tiles.push(me);
@@ -1213,7 +1775,10 @@ impl CallUi {
         for (i, tile) in tiles.iter().enumerate() {
             let key = tile.mri.clone().unwrap_or_else(|| tile.name.clone());
             // A column at the right, bottom up, until dragged elsewhere.
-            let start = Vec2::new(area.width() - size.x - 12.0, area.height() - (i + 1) as f32 * (size.y + 10.0) - 2.0);
+            let start = Vec2::new(
+                area.width() - size.x - 12.0,
+                area.height() - (i + 1) as f32 * (size.y + 10.0) - 2.0,
+            );
             let offset = *self.float_pos.entry(key.clone()).or_insert(start);
             let max = (area.size() - size).max(Vec2::ZERO);
             let offset = offset.clamp(Vec2::ZERO, max);
@@ -1223,7 +1788,11 @@ impl CallUi {
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                    ui.painter().rect_filled(rect.expand(2.0), CornerRadius::same(RADIUS_L + 2), egui::Color32::from_black_alpha(90));
+                    ui.painter().rect_filled(
+                        rect.expand(2.0),
+                        CornerRadius::same(RADIUS_L + 2),
+                        egui::Color32::from_black_alpha(90),
+                    );
                     paint_tile(ui, media, tile, rect)
                 });
             if let Some(a) = shown.inner {
@@ -1231,7 +1800,8 @@ impl CallUi {
             }
             let resp = shown.response.on_hover_cursor(egui::CursorIcon::Grab);
             if resp.dragged() {
-                self.float_pos.insert(key, (offset + resp.drag_delta()).clamp(Vec2::ZERO, max));
+                self.float_pos
+                    .insert(key, (offset + resp.drag_delta()).clamp(Vec2::ZERO, max));
             }
         }
         action
@@ -1247,10 +1817,21 @@ impl CallUi {
     }
 
     fn sharer_picture(&mut self, ctx: &egui::Context) -> (String, Option<egui::TextureHandle>) {
-        let Some(feeds) = self.video.clone() else { return (String::new(), None) };
+        let Some(feeds) = self.video.clone() else {
+            return (String::new(), None);
+        };
         let frame = feeds.screen_remote.lock().ok().and_then(|f| f.clone());
         refresh(ctx, &mut self.screen_tex, frame.as_deref(), "shared-screen");
-        let name = feeds.participants.lock().ok().and_then(|p| p.iter().find(|p| p.sharing.is_some()).map(|p| p.name.clone())).unwrap_or_default();
+        let name = feeds
+            .participants
+            .lock()
+            .ok()
+            .and_then(|p| {
+                p.iter()
+                    .find(|p| p.sharing.is_some())
+                    .map(|p| p.name.clone())
+            })
+            .unwrap_or_default();
         ctx.request_repaint_after(Duration::from_millis(1000 / crate::screen::FPS as u64));
         (name, self.screen_tex.as_ref().map(|(t, _)| t.clone()))
     }
@@ -1263,12 +1844,16 @@ impl CallUi {
             self.screen_view = ScreenView::Stage;
         }
         let mut area = None;
-        egui::CentralPanel::default().frame(Frame::new().fill(egui::Color32::BLACK)).show(ctx, |ui| {
-            area = Some(ui.max_rect());
-            if let Some(view) = paint_screen(ui, &name, tex.as_ref(), ui.max_rect(), ScreenView::Extended) {
-                self.screen_view = view;
-            }
-        });
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(egui::Color32::BLACK))
+            .show(ctx, |ui| {
+                area = Some(ui.max_rect());
+                if let Some(view) =
+                    paint_screen(ui, &name, tex.as_ref(), ui.max_rect(), ScreenView::Extended)
+                {
+                    self.screen_view = view;
+                }
+            });
         if let (Some(feeds), Some(area)) = (feeds, area) {
             let (tiles, me, _) = self.visible_tiles(ctx, &feeds);
             if let Some(a) = self.floating_tiles(ctx, media, tiles, me, area.shrink(8.0)) {
@@ -1287,16 +1872,28 @@ impl CallUi {
         let mut next = None;
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("shared-screen-full"),
-            egui::ViewportBuilder::default().with_title(format!("{name}'s screen")).with_fullscreen(true).with_decorations(false),
+            egui::ViewportBuilder::default()
+                .with_title(format!("{name}'s screen"))
+                .with_fullscreen(true)
+                .with_decorations(false),
             |ctx, _class| {
-                if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.viewport().close_requested()) {
+                if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.viewport().close_requested())
+                {
                     next = Some(ScreenView::Stage);
                 }
-                egui::CentralPanel::default().frame(Frame::new().fill(egui::Color32::BLACK)).show(ctx, |ui| {
-                    if let Some(view) = paint_screen(ui, &name, tex.as_ref(), ui.max_rect(), ScreenView::FullScreen) {
-                        next = Some(view);
-                    }
-                });
+                egui::CentralPanel::default()
+                    .frame(Frame::new().fill(egui::Color32::BLACK))
+                    .show(ctx, |ui| {
+                        if let Some(view) = paint_screen(
+                            ui,
+                            &name,
+                            tex.as_ref(),
+                            ui.max_rect(),
+                            ScreenView::FullScreen,
+                        ) {
+                            next = Some(view);
+                        }
+                    });
             },
         );
         if let Some(view) = next {
@@ -1313,8 +1910,14 @@ impl CallUi {
     /// were raised, then the rest; who's muted, who has their camera on, pinning, and taking
     /// people off the stage or bringing them back.
     pub fn people_panel(&mut self, ctx: &egui::Context, media: &mut crate::media_ui::Media) {
-        let Some(feeds) = self.video.clone() else { return };
-        let mut people = feeds.participants.lock().map(|p| p.clone()).unwrap_or_default();
+        let Some(feeds) = self.video.clone() else {
+            return;
+        };
+        let mut people = feeds
+            .participants
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_default();
         let pinned = feeds.pinned.lock().ok().and_then(|p| p.clone());
         people.sort_by_key(|p| (!p.hand, p.hand_rank, p.name.to_lowercase()));
         let off = self.off_stage(&feeds);
@@ -1325,9 +1928,16 @@ impl CallUi {
             .frame(Frame::new().fill(bg_1()).inner_margin(Margin::same(12)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("People ({})", people.len() + 1)).font(theme::strong(15.0)).color(fg_1()));
+                    ui.label(
+                        RichText::new(format!("People ({})", people.len() + 1))
+                            .font(theme::strong(15.0))
+                            .color(fg_1()),
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icons::button(ui, Icon::Dismiss, 18.0, fg_3()).on_hover_text("Close").clicked() {
+                        if icons::button(ui, Icon::Dismiss, 18.0, fg_3())
+                            .on_hover_text("Close")
+                            .clicked()
+                        {
                             self.side = Side::Nothing;
                         }
                     });
@@ -1335,14 +1945,34 @@ impl CallUi {
                 if !people.is_empty() {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 14.0;
-                        let link = |ui: &mut egui::Ui, text: &str, tip: &str| ui.add(egui::Button::new(RichText::new(text).font(theme::caption()).color(brand())).frame(false)).on_hover_text(tip).clicked();
+                        let link = |ui: &mut egui::Ui, text: &str, tip: &str| {
+                            ui.add(
+                                egui::Button::new(
+                                    RichText::new(text).font(theme::caption()).color(brand()),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text(tip)
+                            .clicked()
+                        };
                         if link(ui, "Hide all", "Take everyone else off the stage") {
                             actions.extend(people.iter().map(|p| StageAction::Hide(p.mri.clone())));
                         }
-                        if link(ui, "Hide non-video", "Take everyone without their camera on off the stage") {
-                            actions.extend(people.iter().filter(|p| p.video.is_none()).map(|p| StageAction::Hide(p.mri.clone())));
+                        if link(
+                            ui,
+                            "Hide non-video",
+                            "Take everyone without their camera on off the stage",
+                        ) {
+                            actions.extend(
+                                people
+                                    .iter()
+                                    .filter(|p| p.video.is_none())
+                                    .map(|p| StageAction::Hide(p.mri.clone())),
+                            );
                         }
-                        if !off.is_empty() && link(ui, "Show all", "Bring everyone back to the stage") {
+                        if !off.is_empty()
+                            && link(ui, "Show all", "Bring everyone back to the stage")
+                        {
                             actions.extend(off.iter().map(|m| StageAction::Show(m.clone())));
                         }
                     });
@@ -1351,22 +1981,52 @@ impl CallUi {
                 let waiting = feeds.lobby.lock().map(|l| l.clone()).unwrap_or_default();
                 if !waiting.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Waiting in the lobby ({})", waiting.len())).font(theme::caption()).color(fg_3()));
+                        ui.label(
+                            RichText::new(format!("Waiting in the lobby ({})", waiting.len()))
+                                .font(theme::caption())
+                                .color(fg_3()),
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if waiting.len() > 1 && ui.add(egui::Button::new(RichText::new("Admit all").color(brand())).frame(false)).clicked() {
-                                self.admit_requests.extend(waiting.iter().map(|(m, _)| m.clone()));
+                            if waiting.len() > 1
+                                && ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Admit all").color(brand()),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                            {
+                                self.admit_requests
+                                    .extend(waiting.iter().map(|(m, _)| m.clone()));
                             }
                         });
                     });
                     for (mri, name) in &waiting {
                         ui.horizontal(|ui| {
                             ui.set_min_height(40.0);
-                            crate::people_ui::avatar(ui, media, name, Some(mri.as_str()), 32.0, false, bg_1());
+                            crate::people_ui::avatar(
+                                ui,
+                                media,
+                                name,
+                                Some(mri.as_str()),
+                                32.0,
+                                false,
+                                bg_1(),
+                            );
                             ui.add_space(6.0);
-                            ui.add(egui::Label::new(RichText::new(name).font(theme::body()).color(fg_1())).truncate());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(name).font(theme::body()).color(fg_1()),
+                                )
+                                .truncate(),
+                            );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.spacing_mut().button_padding = Vec2::new(12.0, 4.0);
-                                let admit = egui::Button::new(RichText::new("Admit").color(fg_on_brand())).fill(brand()).corner_radius(CornerRadius::same(RADIUS));
+                                let admit =
+                                    egui::Button::new(RichText::new("Admit").color(fg_on_brand()))
+                                        .fill(brand())
+                                        .corner_radius(CornerRadius::same(RADIUS));
                                 if ui.add(admit).clicked() {
                                     self.admit_requests.push(mri.clone());
                                 }
@@ -1376,40 +2036,52 @@ impl CallUi {
                     ui.add_space(6.0);
                     ui.separator();
                 }
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    let hands = people.iter().filter(|p| p.hand).count();
-                    let me = crate::call::Participant {
-                        mri: self.me_mri.clone(),
-                        name: "You".into(),
-                        video: self.camera_on.then_some(0),
-                        audio: None,
-                        hand: self.hand_up,
-                        hand_rank: None,
-                        muted: self.muted,
-                        sharing: None,
-                    };
-                    let me_off = (!me.mri.is_empty()).then(|| off.contains(&me.mri));
-                    let mut row = |ui: &mut egui::Ui, p: &crate::call::Participant, pinned: Option<bool>, is_off: Option<bool>| {
-                        if let Some(a) = person_row(ui, media, p, pinned, is_off) {
-                            actions.push(a);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let hands = people.iter().filter(|p| p.hand).count();
+                        let me = crate::call::Participant {
+                            mri: self.me_mri.clone(),
+                            name: "You".into(),
+                            video: self.camera_on.then_some(0),
+                            audio: None,
+                            hand: self.hand_up,
+                            hand_rank: None,
+                            muted: self.muted,
+                            sharing: None,
+                        };
+                        let me_off = (!me.mri.is_empty()).then(|| off.contains(&me.mri));
+                        let mut row = |ui: &mut egui::Ui,
+                                       p: &crate::call::Participant,
+                                       pinned: Option<bool>,
+                                       is_off: Option<bool>| {
+                            if let Some(a) = person_row(ui, media, p, pinned, is_off) {
+                                actions.push(a);
+                            }
+                        };
+                        row(ui, &me, None, me_off);
+                        if !people.is_empty() {
+                            ui.separator();
                         }
-                    };
-                    row(ui, &me, None, me_off);
-                    if !people.is_empty() {
-                        ui.separator();
-                    }
-                    // Raised hands first, in the order they went up, then everyone else.
-                    for raised in [true, false] {
-                        let group = people.iter().filter(|p| p.hand == raised).count();
-                        if hands > 0 && group > 0 {
-                            section(ui, &if raised { format!("Raised hands ({hands})") } else { "In the call".to_string() });
+                        // Raised hands first, in the order they went up, then everyone else.
+                        for raised in [true, false] {
+                            let group = people.iter().filter(|p| p.hand == raised).count();
+                            if hands > 0 && group > 0 {
+                                section(
+                                    ui,
+                                    &if raised {
+                                        format!("Raised hands ({hands})")
+                                    } else {
+                                        "In the call".to_string()
+                                    },
+                                );
+                            }
+                            for p in people.iter().filter(|p| p.hand == raised) {
+                                let is_pinned = pinned.as_deref() == Some(p.mri.as_str());
+                                row(ui, p, Some(is_pinned), Some(off.contains(&p.mri)));
+                            }
                         }
-                        for p in people.iter().filter(|p| p.hand == raised) {
-                            let is_pinned = pinned.as_deref() == Some(p.mri.as_str());
-                            row(ui, p, Some(is_pinned), Some(off.contains(&p.mri)));
-                        }
-                    }
-                });
+                    });
             });
         for a in actions {
             self.apply(&feeds, a);
@@ -1425,11 +2097,25 @@ fn section(ui: &mut egui::Ui, title: &str) {
 
 /// One person in the people panel; returns what its buttons ask for when one was clicked.
 /// `off`: whether they're off the stage (`None`: they can't be taken off it).
-fn person_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, p: &crate::call::Participant, pinned: Option<bool>, off: Option<bool>) -> Option<StageAction> {
+fn person_row(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    p: &crate::call::Participant,
+    pinned: Option<bool>,
+    off: Option<bool>,
+) -> Option<StageAction> {
     let mut change = None;
     let row = ui.horizontal(|ui| {
         ui.set_min_height(40.0);
-        crate::people_ui::avatar(ui, media, &p.name, Some(p.mri.as_str()).filter(|m| !m.is_empty()), 32.0, false, bg_1());
+        crate::people_ui::avatar(
+            ui,
+            media,
+            &p.name,
+            Some(p.mri.as_str()).filter(|m| !m.is_empty()),
+            32.0,
+            false,
+            bg_1(),
+        );
         ui.add_space(6.0);
         let name_colour = if off == Some(true) { fg_3() } else { fg_1() };
         // The buttons go in first, from the right, so the name gets only what's left and ends
@@ -1438,25 +2124,46 @@ fn person_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, p: &crate::
             match off {
                 Some(true) => {
                     ui.spacing_mut().button_padding = Vec2::new(10.0, 2.0);
-                    let show = egui::Button::new(RichText::new("Show").color(fg_on_brand())).fill(brand()).corner_radius(CornerRadius::same(RADIUS));
-                    if ui.add(show).on_hover_text("Bring back to the stage").clicked() {
+                    let show = egui::Button::new(RichText::new("Show").color(fg_on_brand()))
+                        .fill(brand())
+                        .corner_radius(CornerRadius::same(RADIUS));
+                    if ui
+                        .add(show)
+                        .on_hover_text("Bring back to the stage")
+                        .clicked()
+                    {
                         change = Some(StageAction::Show(p.mri.clone()));
                     }
                 }
                 Some(false) => {
-                    if icons::button(ui, Icon::Dismiss, 18.0, fg_3()).on_hover_text("Hide from the stage").clicked() {
+                    if icons::button(ui, Icon::Dismiss, 18.0, fg_3())
+                        .on_hover_text("Hide from the stage")
+                        .clicked()
+                    {
                         change = Some(StageAction::Hide(p.mri.clone()));
                     }
                 }
                 None => {}
             }
             if let Some(is_pinned) = pinned {
-                let (icon, tip) = if is_pinned { (Icon::PinOff, "Unpin") } else { (Icon::Pin, "Pin to the big tile") };
-                if icons::button(ui, icon, 18.0, if is_pinned { brand() } else { fg_3() }).on_hover_text(tip).clicked() {
+                let (icon, tip) = if is_pinned {
+                    (Icon::PinOff, "Unpin")
+                } else {
+                    (Icon::Pin, "Pin to the big tile")
+                };
+                if icons::button(ui, icon, 18.0, if is_pinned { brand() } else { fg_3() })
+                    .on_hover_text(tip)
+                    .clicked()
+                {
                     change = Some(StageAction::Pin((!is_pinned).then(|| p.mri.clone())));
                 }
             }
-            icons::show(ui, if p.muted { Icon::MicOff } else { Icon::Mic }, 18.0, if p.muted { fg_error() } else { fg_3() });
+            icons::show(
+                ui,
+                if p.muted { Icon::MicOff } else { Icon::Mic },
+                18.0,
+                if p.muted { fg_error() } else { fg_3() },
+            );
             if p.video.is_some() {
                 icons::show(ui, Icon::Video, 18.0, fg_3());
             }
@@ -1464,7 +2171,14 @@ fn person_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, p: &crate::
                 icons::show(ui, Icon::Hand, 18.0, HAND_YELLOW_DARK);
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(egui::Label::new(RichText::new(&p.name).font(theme::body()).color(name_colour)).truncate());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&p.name)
+                            .font(theme::body())
+                            .color(name_colour),
+                    )
+                    .truncate(),
+                );
             });
         });
     });
@@ -1477,12 +2191,27 @@ const HAND_YELLOW_DARK: egui::Color32 = egui::Color32::from_rgb(0xC1, 0x9C, 0x00
 /// A dark toggle on the stage's header: filled while its panel is open.
 fn stage_toggle(ui: &mut egui::Ui, icon: Icon, label: &str, on: bool) -> egui::Response {
     let fill = if on { brand() } else { TILE_BG };
-    pill_button(ui, icon, label, fill, if on { BRAND_PRESSED } else { egui::Color32::from_gray(0x44) })
+    pill_button(
+        ui,
+        icon,
+        label,
+        fill,
+        if on {
+            BRAND_PRESSED
+        } else {
+            egui::Color32::from_gray(0x44)
+        },
+    )
 }
 
 /// The person we're calling, before they pick up: their picture with rings spreading out from
 /// it, and plain words saying it's still ringing.
-fn paint_calling(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile, rect: egui::Rect) {
+fn paint_calling(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    tile: &Tile,
+    rect: egui::Rect,
+) {
     let p = ui.painter_at(rect);
     let d = (rect.height() * 0.32).clamp(28.0, 110.0);
     let center = rect.center() - Vec2::new(0.0, rect.height() * 0.08);
@@ -1491,13 +2220,40 @@ fn paint_calling(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &T
         let phase = (t / 1.8 + k as f32 / 3.0).fract();
         let radius = d / 2.0 + 6.0 + phase * d * 0.55;
         let alpha = ((1.0 - phase) * 160.0) as u8;
-        p.circle_stroke(center, radius, Stroke::new(2.0_f32, egui::Color32::from_rgba_unmultiplied(0x7F, 0x85, 0xF5, alpha)));
+        p.circle_stroke(
+            center,
+            radius,
+            Stroke::new(
+                2.0_f32,
+                egui::Color32::from_rgba_unmultiplied(0x7F, 0x85, 0xF5, alpha),
+            ),
+        );
     }
     let at = egui::Rect::from_center_size(center, Vec2::splat(d));
-    crate::people_ui::paint_avatar(ui, media, at, &tile.name, tile.mri.as_deref(), false, TILE_BG);
+    crate::people_ui::paint_avatar(
+        ui,
+        media,
+        at,
+        &tile.name,
+        tile.mri.as_deref(),
+        false,
+        TILE_BG,
+    );
     let below = center.y + d / 2.0 + d * 0.55 + 14.0;
-    p.text(egui::pos2(center.x, below), egui::Align2::CENTER_TOP, format!("Calling {}…", tile.name), theme::strong(16.0), egui::Color32::WHITE);
-    p.text(egui::pos2(center.x, below + 24.0), egui::Align2::CENTER_TOP, "Not picked up yet", theme::body(), egui::Color32::from_gray(0xB0));
+    p.text(
+        egui::pos2(center.x, below),
+        egui::Align2::CENTER_TOP,
+        format!("Calling {}…", tile.name),
+        theme::strong(16.0),
+        egui::Color32::WHITE,
+    );
+    p.text(
+        egui::pos2(center.x, below + 24.0),
+        egui::Align2::CENTER_TOP,
+        "Not picked up yet",
+        theme::body(),
+        egui::Color32::from_gray(0xB0),
+    );
     ui.ctx().request_repaint();
 }
 
@@ -1513,62 +2269,138 @@ fn paint_own_screen(ui: &mut egui::Ui, tex: Option<&egui::TextureHandle>, rect: 
         Some(tex) => {
             let size = tex.size_vec2();
             let scale = (rect.width() / size.x).min(rect.height() / size.y);
-            egui::Image::new(tex).paint_at(ui, egui::Rect::from_center_size(rect.center(), size * scale));
+            egui::Image::new(tex).paint_at(
+                ui,
+                egui::Rect::from_center_size(rect.center(), size * scale),
+            );
         }
         None => {
-            p.text(rect.center(), egui::Align2::CENTER_CENTER, "Starting to share…", theme::body(), egui::Color32::from_gray(0xC8));
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Starting to share…",
+                theme::body(),
+                egui::Color32::from_gray(0xC8),
+            );
         }
     }
-    let galley = ui.painter().layout_no_wrap("Your screen, as the others see it".to_string(), theme::body(), egui::Color32::WHITE);
-    let tag = egui::Rect::from_min_size(rect.left_bottom() + Vec2::new(8.0, -8.0 - galley.size().y - 8.0), galley.size() + Vec2::new(16.0, 8.0));
-    p.rect_filled(tag, CornerRadius::same(RADIUS), egui::Color32::from_black_alpha(160));
+    let galley = ui.painter().layout_no_wrap(
+        "Your screen, as the others see it".to_string(),
+        theme::body(),
+        egui::Color32::WHITE,
+    );
+    let tag = egui::Rect::from_min_size(
+        rect.left_bottom() + Vec2::new(8.0, -8.0 - galley.size().y - 8.0),
+        galley.size() + Vec2::new(16.0, 8.0),
+    );
+    p.rect_filled(
+        tag,
+        CornerRadius::same(RADIUS),
+        egui::Color32::from_black_alpha(160),
+    );
     p.galley(tag.min + Vec2::new(8.0, 4.0), galley, egui::Color32::WHITE);
 }
 
 /// Someone's shared screen, letterboxed, with whose it is and, while the pointer is on it,
 /// buttons for the extended view (filling NotTeams' window) and full screen; returns the view
 /// a button asked for.
-fn paint_screen(ui: &mut egui::Ui, name: &str, tex: Option<&egui::TextureHandle>, rect: egui::Rect, view: ScreenView) -> Option<ScreenView> {
+fn paint_screen(
+    ui: &mut egui::Ui,
+    name: &str,
+    tex: Option<&egui::TextureHandle>,
+    rect: egui::Rect,
+    view: ScreenView,
+) -> Option<ScreenView> {
     let edge = view != ScreenView::Stage;
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, CornerRadius::same(if edge { 0 } else { RADIUS_L }), egui::Color32::BLACK);
+    p.rect_filled(
+        rect,
+        CornerRadius::same(if edge { 0 } else { RADIUS_L }),
+        egui::Color32::BLACK,
+    );
     match tex {
         Some(tex) => {
             let size = tex.size_vec2();
             let scale = (rect.width() / size.x).min(rect.height() / size.y);
-            egui::Image::new(tex).paint_at(ui, egui::Rect::from_center_size(rect.center(), size * scale));
+            egui::Image::new(tex).paint_at(
+                ui,
+                egui::Rect::from_center_size(rect.center(), size * scale),
+            );
         }
         None => {
-            p.text(rect.center(), egui::Align2::CENTER_CENTER, format!("Waiting for {name}'s screen…"), theme::body(), egui::Color32::from_gray(0xC8));
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("Waiting for {name}'s screen…"),
+                theme::body(),
+                egui::Color32::from_gray(0xC8),
+            );
         }
     }
-    let galley = ui.painter().layout_no_wrap(format!("{name}'s screen"), theme::body(), egui::Color32::WHITE);
-    let tag = egui::Rect::from_min_size(rect.left_bottom() + Vec2::new(8.0, -8.0 - galley.size().y - 8.0), galley.size() + Vec2::new(16.0, 8.0));
-    p.rect_filled(tag, CornerRadius::same(RADIUS), egui::Color32::from_black_alpha(160));
+    let galley = ui.painter().layout_no_wrap(
+        format!("{name}'s screen"),
+        theme::body(),
+        egui::Color32::WHITE,
+    );
+    let tag = egui::Rect::from_min_size(
+        rect.left_bottom() + Vec2::new(8.0, -8.0 - galley.size().y - 8.0),
+        galley.size() + Vec2::new(16.0, 8.0),
+    );
+    p.rect_filled(
+        tag,
+        CornerRadius::same(RADIUS),
+        egui::Color32::from_black_alpha(160),
+    );
     p.galley(tag.min + Vec2::new(8.0, 4.0), galley, egui::Color32::WHITE);
     if !ui.rect_contains_pointer(rect) {
         return None;
     }
     let (extend, extend_tip, extend_to) = match view {
-        ScreenView::Extended => (Icon::ExtendExit, "Back to the call (Esc)", ScreenView::Stage),
-        _ => (Icon::Extend, "Fill the NotTeams window", ScreenView::Extended),
+        ScreenView::Extended => (
+            Icon::ExtendExit,
+            "Back to the call (Esc)",
+            ScreenView::Stage,
+        ),
+        _ => (
+            Icon::Extend,
+            "Fill the NotTeams window",
+            ScreenView::Extended,
+        ),
     };
     let (full, full_tip, full_to) = match view {
-        ScreenView::FullScreen => (Icon::FullScreenExit, "Exit full screen (Esc)", ScreenView::Stage),
+        ScreenView::FullScreen => (
+            Icon::FullScreenExit,
+            "Exit full screen (Esc)",
+            ScreenView::Stage,
+        ),
         _ => (Icon::FullScreen, "Full screen", ScreenView::FullScreen),
     };
     let mut chosen = None;
-    let buttons = [(full, full_tip, full_to, 52.0), (extend, extend_tip, extend_to, 100.0)];
+    let buttons = [
+        (full, full_tip, full_to, 52.0),
+        (extend, extend_tip, extend_to, 100.0),
+    ];
     for (i, (icon, tip, to, offset)) in buttons.into_iter().enumerate() {
         // The full-screen window has only its own way back.
         if view == ScreenView::FullScreen && i == 1 {
             continue;
         }
-        let button = egui::Rect::from_min_size(egui::pos2(rect.right() - offset, rect.top() + 12.0), Vec2::splat(40.0));
+        let button = egui::Rect::from_min_size(
+            egui::pos2(rect.right() - offset, rect.top() + 12.0),
+            Vec2::splat(40.0),
+        );
         let resp = ui.interact(button, egui::Id::new(("screen-view", i)), Sense::click());
-        p.rect_filled(button, CornerRadius::same(RADIUS), egui::Color32::from_black_alpha(if resp.hovered() { 220 } else { 160 }));
+        p.rect_filled(
+            button,
+            CornerRadius::same(RADIUS),
+            egui::Color32::from_black_alpha(if resp.hovered() { 220 } else { 160 }),
+        );
         icons::paint(ui, button.shrink(9.0), icon, egui::Color32::WHITE);
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
+        if resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(tip)
+            .clicked()
+        {
             chosen = Some(to);
         }
     }
@@ -1582,15 +2414,22 @@ fn speaker_layout(area: egui::Rect, n: usize) -> Vec<egui::Rect> {
         return grid(area, n);
     }
     let small_n = n - 1;
-    let small_h = STRIP_H.min(((area.width() - TILE_GAP * (small_n - 1) as f32) / small_n as f32) * 9.0 / 16.0);
-    let main = egui::Rect::from_min_max(area.min, egui::pos2(area.max.x, area.max.y - small_h - TILE_GAP));
+    let small_h = STRIP_H
+        .min(((area.width() - TILE_GAP * (small_n - 1) as f32) / small_n as f32) * 9.0 / 16.0);
+    let main = egui::Rect::from_min_max(
+        area.min,
+        egui::pos2(area.max.x, area.max.y - small_h - TILE_GAP),
+    );
     let mut out = grid(main, 1);
     let strip = egui::Rect::from_min_max(egui::pos2(area.min.x, area.max.y - small_h), area.max);
     let w = small_h * 16.0 / 9.0;
     let row_w = w * small_n as f32 + TILE_GAP * (small_n - 1) as f32;
     let x0 = strip.center().x - row_w / 2.0;
     for i in 0..small_n {
-        out.push(egui::Rect::from_min_size(egui::pos2(x0 + i as f32 * (w + TILE_GAP), strip.min.y), Vec2::new(w, small_h)));
+        out.push(egui::Rect::from_min_size(
+            egui::pos2(x0 + i as f32 * (w + TILE_GAP), strip.min.y),
+            Vec2::new(w, small_h),
+        ));
     }
     out
 }
@@ -1604,7 +2443,11 @@ fn grid(area: egui::Rect, n: usize) -> Vec<egui::Rect> {
         let rows = n.div_ceil(cols);
         let w = (area.width() - TILE_GAP * (cols - 1) as f32) / cols as f32;
         let h = (area.height() - TILE_GAP * (rows - 1) as f32) / rows as f32;
-        let size = if w / h > 16.0 / 9.0 { Vec2::new(h * 16.0 / 9.0, h) } else { Vec2::new(w, w * 9.0 / 16.0) };
+        let size = if w / h > 16.0 / 9.0 {
+            Vec2::new(h * 16.0 / 9.0, h)
+        } else {
+            Vec2::new(w, w * 9.0 / 16.0)
+        };
         if size.x > best.x {
             (best, cols_best) = (size, cols);
         }
@@ -1618,14 +2461,22 @@ fn grid(area: egui::Rect, n: usize) -> Vec<egui::Rect> {
         let x0 = area.center().x - row_w / 2.0;
         let y = area.center().y - total_h / 2.0 + row as f32 * (best.y + TILE_GAP);
         for col in 0..in_row {
-            out.push(egui::Rect::from_min_size(egui::pos2(x0 + col as f32 * (best.x + TILE_GAP), y), best));
+            out.push(egui::Rect::from_min_size(
+                egui::pos2(x0 + col as f32 * (best.x + TILE_GAP), y),
+                best,
+            ));
         }
     }
     out
 }
 
 /// Draws a tile; returns what its pin or × button asks for when one was clicked.
-fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile, rect: egui::Rect) -> Option<StageAction> {
+fn paint_tile(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    tile: &Tile,
+    rect: egui::Rect,
+) -> Option<StageAction> {
     let p = ui.painter_at(rect);
     p.rect_filled(rect, CornerRadius::same(RADIUS_L), TILE_BG);
     match &tile.texture {
@@ -1633,27 +2484,54 @@ fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile
             let size = tex.size_vec2();
             let scale = (rect.width() / size.x).min(rect.height() / size.y);
             let pic = egui::Rect::from_center_size(rect.center(), size * scale);
-            egui::Image::new(tex).corner_radius(CornerRadius::same(RADIUS_L)).paint_at(ui, pic);
+            egui::Image::new(tex)
+                .corner_radius(CornerRadius::same(RADIUS_L))
+                .paint_at(ui, pic);
         }
         None if tile.calling => paint_calling(ui, media, tile, rect),
         None => {
             let d = (rect.height() * 0.4).clamp(28.0, 120.0);
-            let at = egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 8.0), Vec2::splat(d));
+            let at =
+                egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 8.0), Vec2::splat(d));
             if tile.talking {
                 p.circle_stroke(at.center(), d / 2.0 + 5.0, Stroke::new(3.0_f32, brand()));
             }
-            crate::people_ui::paint_avatar(ui, media, at, &tile.name, tile.mri.as_deref(), false, TILE_BG);
+            crate::people_ui::paint_avatar(
+                ui,
+                media,
+                at,
+                &tile.name,
+                tile.mri.as_deref(),
+                false,
+                TILE_BG,
+            );
         }
     }
     if tile.talking {
-        p.rect_stroke(rect.shrink(1.5), CornerRadius::same(RADIUS_L), Stroke::new(3.0_f32, brand()), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            rect.shrink(1.5),
+            CornerRadius::same(RADIUS_L),
+            Stroke::new(3.0_f32, brand()),
+            egui::StrokeKind::Inside,
+        );
     }
     if tile.hand {
         // A raised hand: a yellow frame and a hand badge in the corner, as Teams marks it.
-        p.rect_stroke(rect.shrink(1.5), CornerRadius::same(RADIUS_L), Stroke::new(3.0_f32, HAND_YELLOW), egui::StrokeKind::Inside);
-        let badge = egui::Rect::from_min_size(rect.left_top() + Vec2::splat(10.0), Vec2::splat(32.0));
+        p.rect_stroke(
+            rect.shrink(1.5),
+            CornerRadius::same(RADIUS_L),
+            Stroke::new(3.0_f32, HAND_YELLOW),
+            egui::StrokeKind::Inside,
+        );
+        let badge =
+            egui::Rect::from_min_size(rect.left_top() + Vec2::splat(10.0), Vec2::splat(32.0));
         p.circle_filled(badge.center(), 16.0, HAND_YELLOW);
-        icons::paint(ui, badge.shrink(6.0), Icon::Hand, egui::Color32::from_rgb(0x24, 0x24, 0x24));
+        icons::paint(
+            ui,
+            badge.shrink(6.0),
+            Icon::Hand,
+            egui::Color32::from_rgb(0x24, 0x24, 0x24),
+        );
     }
     if let Some((picture, progress)) = &tile.reaction {
         // It rises and fades over its few seconds.
@@ -1662,10 +2540,18 @@ fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile
         let alpha = ((1.0 - progress) * 2.0).min(1.0);
         match media.emoji.get(ui.ctx(), picture) {
             Some(tex) => {
-                egui::Image::new((tex.id(), Vec2::splat(size))).tint(egui::Color32::from_white_alpha((alpha * 255.0) as u8)).paint_at(ui, egui::Rect::from_center_size(at, Vec2::splat(size)));
+                egui::Image::new((tex.id(), Vec2::splat(size)))
+                    .tint(egui::Color32::from_white_alpha((alpha * 255.0) as u8))
+                    .paint_at(ui, egui::Rect::from_center_size(at, Vec2::splat(size)));
             }
             None => {
-                p.text(at, egui::Align2::CENTER_CENTER, crate::reactions_ui::emoji_for(picture), egui::FontId::proportional(size - 8.0), egui::Color32::WHITE.gamma_multiply(alpha));
+                p.text(
+                    at,
+                    egui::Align2::CENTER_CENTER,
+                    crate::reactions_ui::emoji_for(picture),
+                    egui::FontId::proportional(size - 8.0),
+                    egui::Color32::WHITE.gamma_multiply(alpha),
+                );
             }
         }
         ui.ctx().request_repaint();
@@ -1675,7 +2561,10 @@ fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile
     // it; a muted microphone still shows as a small badge.
     if rect.height() < SMALL_TILE_H && !hovered {
         if tile.muted {
-            let badge = egui::Rect::from_min_size(rect.left_bottom() + Vec2::new(6.0, -30.0), Vec2::splat(24.0));
+            let badge = egui::Rect::from_min_size(
+                rect.left_bottom() + Vec2::new(6.0, -30.0),
+                Vec2::splat(24.0),
+            );
             p.circle_filled(badge.center(), 12.0, egui::Color32::from_black_alpha(150));
             icons::paint(ui, badge.shrink(5.0), Icon::MicOff, egui::Color32::WHITE);
         }
@@ -1685,25 +2574,59 @@ fn paint_tile(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, tile: &Tile
         Some(n) => format!("{}  ·  {n}", tile.name),
         None => tile.name.clone(),
     };
-    let font = if rect.height() < SMALL_TILE_H { theme::caption() } else { theme::body() };
-    let galley = ui.painter().layout_no_wrap(label, font, egui::Color32::WHITE);
+    let font = if rect.height() < SMALL_TILE_H {
+        theme::caption()
+    } else {
+        theme::body()
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label, font, egui::Color32::WHITE);
     // Never wider than the tile.
     let galley = if galley.size().x > rect.width() - 40.0 {
-        crate::ui::fit_pub(ui, &galley.text().to_string(), galley.job.sections.first().map(|s| s.format.font_id.clone()).unwrap_or_else(theme::body), egui::Color32::WHITE, rect.width() - 40.0)
+        crate::ui::fit_pub(
+            ui,
+            &galley.text().to_string(),
+            galley
+                .job
+                .sections
+                .first()
+                .map(|s| s.format.font_id.clone())
+                .unwrap_or_else(theme::body),
+            egui::Color32::WHITE,
+            rect.width() - 40.0,
+        )
     } else {
         galley
     };
     let icons_w = 22.0 * (tile.camera as u8 + tile.muted as u8) as f32;
-    let tag = egui::Rect::from_min_size(rect.left_bottom() + Vec2::new(8.0, -8.0 - galley.size().y - 8.0), galley.size() + Vec2::new(16.0 + icons_w, 8.0));
-    p.rect_filled(tag, CornerRadius::same(RADIUS), egui::Color32::from_black_alpha(140));
+    let tag = egui::Rect::from_min_size(
+        rect.left_bottom() + Vec2::new(8.0, -8.0 - galley.size().y - 8.0),
+        galley.size() + Vec2::new(16.0 + icons_w, 8.0),
+    );
+    p.rect_filled(
+        tag,
+        CornerRadius::same(RADIUS),
+        egui::Color32::from_black_alpha(140),
+    );
     p.galley(tag.min + Vec2::new(8.0, 4.0), galley, egui::Color32::WHITE);
     let mut x = tag.right() - 24.0;
     if tile.muted {
-        icons::paint(ui, egui::Rect::from_min_size(egui::pos2(x, tag.center().y - 8.0), Vec2::splat(16.0)), Icon::MicOff, egui::Color32::WHITE);
+        icons::paint(
+            ui,
+            egui::Rect::from_min_size(egui::pos2(x, tag.center().y - 8.0), Vec2::splat(16.0)),
+            Icon::MicOff,
+            egui::Color32::WHITE,
+        );
         x -= 22.0;
     }
     if tile.camera {
-        icons::paint(ui, egui::Rect::from_min_size(egui::pos2(x, tag.center().y - 8.0), Vec2::splat(16.0)), Icon::Video, egui::Color32::WHITE);
+        icons::paint(
+            ui,
+            egui::Rect::from_min_size(egui::pos2(x, tag.center().y - 8.0), Vec2::splat(16.0)),
+            Icon::Video,
+            egui::Color32::WHITE,
+        );
     }
     tile_buttons(ui, tile, rect, hovered)
 }
@@ -1713,20 +2636,49 @@ const SMALL_TILE_H: f32 = 110.0;
 
 /// The tile's round buttons in its top right corner while the pointer is on it: × takes it
 /// off the stage, and left of it the pin (which also stays while pinned).
-fn tile_buttons(ui: &mut egui::Ui, tile: &Tile, rect: egui::Rect, hovered: bool) -> Option<StageAction> {
-    let Some(mri) = tile.mri.as_ref() else { return None };
+fn tile_buttons(
+    ui: &mut egui::Ui,
+    tile: &Tile,
+    rect: egui::Rect,
+    hovered: bool,
+) -> Option<StageAction> {
+    let Some(mri) = tile.mri.as_ref() else {
+        return None;
+    };
     let mut right = rect.right() - 10.0;
     let mut action = None;
     // The × keeps the corner even while it isn't shown, so the pin doesn't move under the
     // pointer when it arrives.
     if tile.hideable {
-        if hovered && round_tile_button(ui, rect, right, ("hide", mri), Icon::Dismiss, "Hide from the stage (bring back from People)") {
+        if hovered
+            && round_tile_button(
+                ui,
+                rect,
+                right,
+                ("hide", mri),
+                Icon::Dismiss,
+                "Hide from the stage (bring back from People)",
+            )
+        {
             action = Some(StageAction::Hide(mri.clone()));
         }
         right -= 38.0;
     }
     if let Some(is_pinned) = tile.pinned {
-        if (hovered || is_pinned) && round_tile_button(ui, rect, right, ("pin", mri), if is_pinned { Icon::PinOff } else { Icon::Pin }, if is_pinned { "Unpin" } else { "Pin to the big tile" }) {
+        if (hovered || is_pinned)
+            && round_tile_button(
+                ui,
+                rect,
+                right,
+                ("pin", mri),
+                if is_pinned { Icon::PinOff } else { Icon::Pin },
+                if is_pinned {
+                    "Unpin"
+                } else {
+                    "Pin to the big tile"
+                },
+            )
+        {
             action = Some(StageAction::Pin((!is_pinned).then(|| mri.clone())));
         }
     }
@@ -1734,24 +2686,61 @@ fn tile_buttons(ui: &mut egui::Ui, tile: &Tile, rect: egui::Rect, hovered: bool)
 }
 
 /// A round button at the top of `tile`, its right edge at `right`; whether it was clicked.
-fn round_tile_button(ui: &mut egui::Ui, tile: egui::Rect, right: f32, id: (&str, &String), icon: Icon, tip: &str) -> bool {
-    let button = egui::Rect::from_min_size(egui::pos2(right - 32.0, tile.top() + 10.0), Vec2::splat(32.0));
+fn round_tile_button(
+    ui: &mut egui::Ui,
+    tile: egui::Rect,
+    right: f32,
+    id: (&str, &String),
+    icon: Icon,
+    tip: &str,
+) -> bool {
+    let button = egui::Rect::from_min_size(
+        egui::pos2(right - 32.0, tile.top() + 10.0),
+        Vec2::splat(32.0),
+    );
     let resp = ui.interact(button, egui::Id::new(id), Sense::click());
     let p = ui.painter_at(tile);
-    p.circle_filled(button.center(), 16.0, if resp.hovered() { egui::Color32::from_black_alpha(200) } else { egui::Color32::from_black_alpha(140) });
+    p.circle_filled(
+        button.center(),
+        16.0,
+        if resp.hovered() {
+            egui::Color32::from_black_alpha(200)
+        } else {
+            egui::Color32::from_black_alpha(140)
+        },
+    );
     icons::paint(ui, button.shrink(8.0), icon, egui::Color32::WHITE);
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked()
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tip)
+        .clicked()
 }
 
 /// A count on the top right corner of a button.
 fn count_badge(ui: &egui::Ui, button: egui::Rect, n: usize) {
     let p = ui.painter();
-    let text = if n > 99 { "99+".to_string() } else { n.to_string() };
+    let text = if n > 99 {
+        "99+".to_string()
+    } else {
+        n.to_string()
+    };
     let galley = p.layout_no_wrap(text, theme::strong(11.0), egui::Color32::WHITE);
     let w = (galley.size().x + 10.0).max(18.0);
-    let badge = egui::Rect::from_center_size(button.right_top() + Vec2::new(-4.0, 3.0), Vec2::new(w, 18.0));
-    p.rect(badge, CornerRadius::same(9), LEAVE_RED, Stroke::new(1.5_f32, STAGE_BG), egui::StrokeKind::Outside);
-    p.galley(badge.center() - galley.size() / 2.0, galley, egui::Color32::WHITE);
+    let badge = egui::Rect::from_center_size(
+        button.right_top() + Vec2::new(-4.0, 3.0),
+        Vec2::new(w, 18.0),
+    );
+    p.rect(
+        badge,
+        CornerRadius::same(9),
+        LEAVE_RED,
+        Stroke::new(1.5_f32, STAGE_BG),
+        egui::StrokeKind::Outside,
+    );
+    p.galley(
+        badge.center() - galley.size() / 2.0,
+        galley,
+        egui::Color32::WHITE,
+    );
 }
 
 #[cfg(test)]
@@ -1775,11 +2764,20 @@ mod tests {
     fn a_crowd_with_a_shared_screen_leaves_me_and_the_organizer_on_the_stage() {
         let feeds = crate::call::VideoFeeds::default();
         *feeds.participants.lock().unwrap() = (0..6).map(|n| person(n, n == 2)).collect();
-        let mut call = CallUi { me_mri: "8:orgid:me".into(), organizer_mri: Some("8:orgid:p1".into()), crowd_limit: 4, ..Default::default() };
+        let mut call = CallUi {
+            me_mri: "8:orgid:me".into(),
+            organizer_mri: Some("8:orgid:p1".into()),
+            crowd_limit: 4,
+            ..Default::default()
+        };
         let off = call.off_stage(&feeds);
         assert_eq!(off.len(), 5, "everyone but me and the organizer");
         assert!(!off.contains("8:orgid:p1") && !off.contains("8:orgid:me"));
-        assert_eq!(*feeds.hidden.lock().unwrap(), off, "their video isn't asked for");
+        assert_eq!(
+            *feeds.hidden.lock().unwrap(),
+            off,
+            "their video isn't asked for"
+        );
 
         call.apply(&feeds, StageAction::Show("8:orgid:p3".into()));
         call.apply(&feeds, StageAction::Hide("8:orgid:p1".into()));
@@ -1788,8 +2786,18 @@ mod tests {
         assert!(off.contains("8:orgid:p1"), "taken off with its ×");
 
         // Without a shared screen only the × hides anyone.
-        feeds.participants.lock().unwrap().iter_mut().for_each(|p| p.sharing = None);
-        assert_eq!(call.off_stage(&feeds), ["8:orgid:p1".to_string()].into_iter().collect::<std::collections::HashSet<_>>());
+        feeds
+            .participants
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .for_each(|p| p.sharing = None);
+        assert_eq!(
+            call.off_stage(&feeds),
+            ["8:orgid:p1".to_string()]
+                .into_iter()
+                .collect::<std::collections::HashSet<_>>()
+        );
     }
 
     #[test]
@@ -1797,7 +2805,10 @@ mod tests {
         let feeds = crate::call::VideoFeeds::default();
         *feeds.participants.lock().unwrap() = vec![person(0, false)];
         *feeds.pinned.lock().unwrap() = Some("8:orgid:p0".into());
-        let mut call = CallUi { crowd_limit: 4, ..Default::default() };
+        let mut call = CallUi {
+            crowd_limit: 4,
+            ..Default::default()
+        };
         call.apply(&feeds, StageAction::Hide("8:orgid:p0".into()));
         assert_eq!(*feeds.pinned.lock().unwrap(), None);
         assert!(call.off_stage(&feeds).contains("8:orgid:p0"));

@@ -166,7 +166,11 @@ pub fn selection() -> Color32 {
 
 fn apply_visuals(ctx: &egui::Context) {
     ctx.style_mut(|style| {
-        style.visuals = if is_dark() { egui::Visuals::dark() } else { egui::Visuals::light() };
+        style.visuals = if is_dark() {
+            egui::Visuals::dark()
+        } else {
+            egui::Visuals::light()
+        };
         style.visuals.panel_fill = bg_3();
         style.visuals.window_fill = bg_1();
         style.visuals.extreme_bg_color = bg_1();
@@ -211,7 +215,11 @@ pub fn avatar_colours(name: &str) -> (Color32, Color32) {
         .bytes()
         .fold(5381u32, |h, b| h.wrapping_mul(33).wrapping_add(b as u32));
     let (bg, fg) = AVATAR_COLOURS[(h as usize) % AVATAR_COLOURS.len()];
-    if is_dark() { (hex(fg), hex(bg)) } else { (hex(bg), hex(fg)) }
+    if is_dark() {
+        (hex(fg), hex(bg))
+    } else {
+        (hex(bg), hex(fg))
+    }
 }
 
 pub fn initials(name: &str) -> String {
@@ -221,11 +229,20 @@ pub fn initials(name: &str) -> String {
         .collect();
     let mut s = String::new();
     if let Some(first) = words.first() {
-        s.extend(first.chars().next().map(|c| c.to_uppercase().next().unwrap_or(c)));
+        s.extend(
+            first
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().next().unwrap_or(c)),
+        );
     }
     if words.len() > 1 {
         if let Some(last) = words.last() {
-            s.extend(last.chars().next().map(|c| c.to_uppercase().next().unwrap_or(c)));
+            s.extend(
+                last.chars()
+                    .next()
+                    .map(|c| c.to_uppercase().next().unwrap_or(c)),
+            );
         }
     }
     if s.is_empty() { "?".into() } else { s }
@@ -235,7 +252,8 @@ pub fn initials(name: &str) -> String {
 pub fn close_button(ui: &mut egui::Ui, size: f32, colour: Color32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(RADIUS), bg_4());
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(RADIUS), bg_4());
     }
     let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat((size * 0.6).round()));
     crate::icons::paint(ui, icon, crate::icons::Icon::Dismiss, colour);
@@ -256,14 +274,49 @@ pub fn paint_logo(p: &egui::Painter, rect: egui::Rect, opacity: f32) {
     let at = |x: f32, y: f32| rect.min + egui::vec2(x * u, y * u);
     let radius = egui::CornerRadius::same((10.0 * u).round().min(255.0) as u8);
     let c = |colour: Color32| colour.gamma_multiply(opacity);
-    p.rect_filled(egui::Rect::from_min_max(at(18.0, 4.0), at(60.0, 46.0)), radius, c(brand_tint_hover()));
-    p.rect_filled(egui::Rect::from_min_max(at(4.0, 18.0), at(46.0, 60.0)), radius, c(brand()));
+    p.rect_filled(
+        egui::Rect::from_min_max(at(18.0, 4.0), at(60.0, 46.0)),
+        radius,
+        c(brand_tint_hover()),
+    );
+    p.rect_filled(
+        egui::Rect::from_min_max(at(4.0, 18.0), at(46.0, 60.0)),
+        radius,
+        c(brand()),
+    );
     // The "N": two bars and a diagonal (the SVG's single path, split into convex parts).
     let none = egui::Stroke::NONE;
     let white = c(fg_on_brand());
-    p.add(egui::Shape::convex_polygon(vec![at(13.0, 27.0), at(19.0, 27.0), at(19.0, 51.0), at(13.0, 51.0)], white, none));
-    p.add(egui::Shape::convex_polygon(vec![at(31.0, 27.0), at(37.0, 27.0), at(37.0, 51.0), at(31.0, 51.0)], white, none));
-    p.add(egui::Shape::convex_polygon(vec![at(13.0, 27.0), at(19.0, 27.0), at(37.0, 51.0), at(31.0, 51.0)], white, none));
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            at(13.0, 27.0),
+            at(19.0, 27.0),
+            at(19.0, 51.0),
+            at(13.0, 51.0),
+        ],
+        white,
+        none,
+    ));
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            at(31.0, 27.0),
+            at(37.0, 27.0),
+            at(37.0, 51.0),
+            at(31.0, 51.0),
+        ],
+        white,
+        none,
+    ));
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            at(13.0, 27.0),
+            at(19.0, 27.0),
+            at(37.0, 51.0),
+            at(31.0, 51.0),
+        ],
+        white,
+        none,
+    ));
 }
 
 /// Texture filtering for pictures shown smaller than they are (photos, chat pictures, emoji):

@@ -31,7 +31,17 @@ impl ScreenPointer {
         // SAFETY: a query on the connection opened in new(); every out-pointer is a local.
         let on_screen = unsafe {
             let window = (lib.XDefaultRootWindow)(*display);
-            (lib.XQueryPointer)(*display, window, &mut root, &mut child, &mut root_x, &mut root_y, &mut win_x, &mut win_y, &mut mask)
+            (lib.XQueryPointer)(
+                *display,
+                window,
+                &mut root,
+                &mut child,
+                &mut root_x,
+                &mut root_y,
+                &mut win_x,
+                &mut win_y,
+                &mut mask,
+            )
         };
         (on_screen != 0).then_some((root_x as f32, root_y as f32))
     }

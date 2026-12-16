@@ -87,7 +87,9 @@ pub fn api() -> Option<OpenH264API> {
     if !matches!(status(), Status::Ready | Status::Unknown) || !enabled() {
         return None;
     }
-    OpenH264API::from_blob_path(path()?).map_err(|e| eprintln!("H.264 codec: {e}")).ok()
+    OpenH264API::from_blob_path(path()?)
+        .map_err(|e| eprintln!("H.264 codec: {e}"))
+        .ok()
 }
 
 /// Makes sure the codec is there when it's turned on (downloading it in the background), and
@@ -124,7 +126,10 @@ pub fn prepare() {
 }
 
 fn download(target: &std::path::Path) -> Result<(), String> {
-    let name = target.file_name().and_then(|n| n.to_str()).ok_or("bad codec path")?;
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("bad codec path")?;
     let url = format!("https://ciscobinary.openh264.org/{name}.bz2");
     let packed = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
@@ -141,7 +146,9 @@ fn download(target: &std::path::Path) -> Result<(), String> {
     // The hash check happens before the library is loaded.
     if let Err(e) = OpenH264API::from_blob_path(&part) {
         let _ = std::fs::remove_file(&part);
-        return Err(format!("the downloaded codec isn't one of Cisco's builds: {e}"));
+        return Err(format!(
+            "the downloaded codec isn't one of Cisco's builds: {e}"
+        ));
     }
     std::fs::rename(&part, target).map_err(|e| {
         let _ = std::fs::remove_file(&part);
@@ -165,7 +172,9 @@ fn bunzip(packed: &[u8]) -> Result<Vec<u8>, String> {
     let packed = packed.to_vec();
     // Written from another thread: bzip2 fills its output pipe before it has read everything.
     let writer = std::thread::spawn(move || stdin.write_all(&packed));
-    let out = child.wait_with_output().map_err(|e| format!("bzip2: {e}"))?;
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("bzip2: {e}"))?;
     let _ = writer.join();
     if !out.status.success() || out.stdout.is_empty() {
         return Err("bzip2 couldn't unpack the codec".into());

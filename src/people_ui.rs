@@ -37,22 +37,46 @@ pub fn status_label(a: Availability) -> &'static str {
 }
 
 /// A presence badge: a filled circle with the mark Teams uses for each status.
-pub fn paint_presence(p: &egui::Painter, center: egui::Pos2, r: f32, a: Availability, ring: Color32) {
+pub fn paint_presence(
+    p: &egui::Painter,
+    center: egui::Pos2,
+    r: f32,
+    a: Availability,
+    ring: Color32,
+) {
     p.circle_filled(center, r + 1.5, ring);
     let white = Stroke::new((r * 0.35).max(1.2), Color32::WHITE);
     match a {
         Availability::Available => {
             p.circle_filled(center, r, AVAILABLE);
             // A tick.
-            p.line_segment([center + egui::vec2(-r * 0.45, 0.0), center + egui::vec2(-r * 0.1, r * 0.35)], white);
-            p.line_segment([center + egui::vec2(-r * 0.1, r * 0.35), center + egui::vec2(r * 0.45, -r * 0.35)], white);
+            p.line_segment(
+                [
+                    center + egui::vec2(-r * 0.45, 0.0),
+                    center + egui::vec2(-r * 0.1, r * 0.35),
+                ],
+                white,
+            );
+            p.line_segment(
+                [
+                    center + egui::vec2(-r * 0.1, r * 0.35),
+                    center + egui::vec2(r * 0.45, -r * 0.35),
+                ],
+                white,
+            );
         }
         Availability::Busy => {
             p.circle_filled(center, r, BUSY);
         }
         Availability::DoNotDisturb => {
             p.circle_filled(center, r, BUSY);
-            p.line_segment([center + egui::vec2(-r * 0.5, 0.0), center + egui::vec2(r * 0.5, 0.0)], white);
+            p.line_segment(
+                [
+                    center + egui::vec2(-r * 0.5, 0.0),
+                    center + egui::vec2(r * 0.5, 0.0),
+                ],
+                white,
+            );
         }
         Availability::BeRightBack | Availability::Away => {
             p.circle_filled(center, r, AWAY);
@@ -85,13 +109,29 @@ pub fn avatar(
 }
 
 /// An avatar that opens the person's card when clicked.
-pub fn avatar_with_card(ui: &mut egui::Ui, media: &mut Media, name: &str, mri: Option<&str>, size: f32, presence: bool, ring: Color32) -> egui::Response {
+pub fn avatar_with_card(
+    ui: &mut egui::Ui,
+    media: &mut Media,
+    name: &str,
+    mri: Option<&str>,
+    size: f32,
+    presence: bool,
+    ring: Color32,
+) -> egui::Response {
     let resp = avatar(ui, media, name, mri, size, presence, ring);
     let Some(mri) = mri else { return resp };
-    let resp = resp.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let resp = resp
+        .interact(Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.clicked() {
         let at = resp.rect.left_bottom() + egui::vec2(0.0, 6.0);
-        media.actions.push(crate::media_ui::MediaAction::ShowProfile { mri: mri.to_string(), name: name.to_string(), at });
+        media
+            .actions
+            .push(crate::media_ui::MediaAction::ShowProfile {
+                mri: mri.to_string(),
+                name: name.to_string(),
+                at,
+            });
     }
     resp
 }
@@ -132,7 +172,10 @@ pub fn paint_avatar(
         }
     }
     if presence {
-        if let Some(a) = mri.and_then(|m| media.presence.get(m)).map(|p| p.availability) {
+        if let Some(a) = mri
+            .and_then(|m| media.presence.get(m))
+            .map(|p| p.availability)
+        {
             let r = (size * 0.16).max(5.0);
             let c = rect.right_bottom() - egui::vec2(r * 0.8, r * 0.8);
             paint_presence(ui.painter(), c, r, a, ring);
@@ -142,7 +185,10 @@ pub fn paint_avatar(
 
 /// The status section of the profile menu. Returns the status picked, if any:
 /// `Some(None)` means "reset to automatic".
-pub fn status_menu(ui: &mut egui::Ui, current: Option<&crate::people::Presence>) -> Option<Option<Availability>> {
+pub fn status_menu(
+    ui: &mut egui::Ui,
+    current: Option<&crate::people::Presence>,
+) -> Option<Option<Availability>> {
     let mut picked = None;
     if let Some(p) = current {
         ui.horizontal(|ui| {
@@ -167,7 +213,11 @@ pub fn status_menu(ui: &mut egui::Ui, current: Option<&crate::people::Presence>)
             picked = Some(Some(a));
         }
     }
-    if ui.add(egui::Button::new("Reset status").frame(false)).on_hover_text("Go back to automatic, from your activity and calendar").clicked() {
+    if ui
+        .add(egui::Button::new("Reset status").frame(false))
+        .on_hover_text("Go back to automatic, from your activity and calendar")
+        .clicked()
+    {
         picked = Some(None);
     }
     picked

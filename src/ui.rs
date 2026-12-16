@@ -8,14 +8,17 @@ use eframe::egui::{
 };
 
 use crate::api::{Chat, Message};
-use crate::icons::Icon;
 use crate::auth::DeviceCode;
+use crate::icons::Icon;
 use crate::theme::{self, *};
 use crate::worker::{Command, Event, OPEN_CHAT_POLL, Worker};
 
 enum Screen {
     Starting,
-    SignIn { code: Option<DeviceCode>, waiting: bool },
+    SignIn {
+        code: Option<DeviceCode>,
+        waiting: bool,
+    },
     Main,
 }
 
@@ -86,7 +89,10 @@ pub struct TeamsApp {
     settings: crate::settings_ui::SettingsUi,
     call: crate::call_ui::CallUi,
     /// Clicks on desktop notifications, and the incoming call's notification while it rings.
-    notes: (crate::notify::NoteSender, std::sync::mpsc::Receiver<crate::notify::NoteAction>),
+    notes: (
+        crate::notify::NoteSender,
+        std::sync::mpsc::Receiver<crate::notify::NoteAction>,
+    ),
     /// Unicorn mode's animations (sparkles, the galloping unicorn).
     unicorn: crate::unicorn::Unicorn,
     unicorn_forced: bool,
@@ -170,7 +176,10 @@ pub struct TeamsApp {
     thumb_tx: std::sync::mpsc::Sender<(std::path::PathBuf, Option<egui::ColorImage>)>,
     thumb_rx: std::sync::mpsc::Receiver<(std::path::PathBuf, Option<egui::ColorImage>)>,
     /// A clipboard read in progress, for the chat that was open when Ctrl+V was pressed.
-    pasting: Option<(String, std::sync::mpsc::Receiver<Result<Vec<std::path::PathBuf>, String>>)>,
+    pasting: Option<(
+        String,
+        std::sync::mpsc::Receiver<Result<Vec<std::path::PathBuf>, String>>,
+    )>,
     splash: crate::splash::Splash,
     screenshot: Option<Screenshot>,
 }
@@ -389,7 +398,8 @@ impl TeamsApp {
                     self.chats = chats;
                     self.notice_started_meetings(ctx);
                     // Keep new chats in the list until the service lists them itself.
-                    self.local_chats.retain(|l| !self.chats.iter().any(|c| c.id == l.id));
+                    self.local_chats
+                        .retain(|l| !self.chats.iter().any(|c| c.id == l.id));
                     for (i, l) in self.local_chats.iter().enumerate() {
                         self.chats.insert((1 + i).min(self.chats.len()), l.clone());
                     }
@@ -398,7 +408,16 @@ impl TeamsApp {
                     // partial, so a later one may still bring it.
                     let wanted = crate::brand::env("OPEN_CHAT").map(|w| w.to_lowercase());
                     let pick = wanted
-                        .and_then(|w| self.chats.iter().find(|c| c.id.to_lowercase() == w).or_else(|| self.chats.iter().find(|c| c.title.to_lowercase().contains(&w))))
+                        .and_then(|w| {
+                            self.chats
+                                .iter()
+                                .find(|c| c.id.to_lowercase() == w)
+                                .or_else(|| {
+                                    self.chats
+                                        .iter()
+                                        .find(|c| c.title.to_lowercase().contains(&w))
+                                })
+                        })
                         .map(|c| c.id.clone());
                     if pick.is_some() && self.selected != pick && !self.open_chat_found {
                         self.open_chat_found = true;
@@ -424,17 +443,22 @@ impl TeamsApp {
                         // marks read up to anyway.
                         let newest = messages.last().map(|m| m.id.clone()).unwrap_or_default();
                         let still_unread = self.chats.iter().any(|c| c.id == chat_id && c.unread);
-                        if still_unread || (!newest.is_empty() && self.marked_read.get(&chat_id) != Some(&newest)) {
+                        if still_unread
+                            || (!newest.is_empty()
+                                && self.marked_read.get(&chat_id) != Some(&newest))
+                        {
                             self.marked_read.insert(chat_id.clone(), newest.clone());
-                            self.send(Command::MarkChatRead { chat_id: chat_id.clone(), message_id: newest });
+                            self.send(Command::MarkChatRead {
+                                chat_id: chat_id.clone(),
+                                message_id: newest,
+                            });
                         }
                     }
                     self.messages_in_flight = None;
                     self.message_errors.remove(&chat_id);
-                    let grew = self
-                        .messages
-                        .get(&chat_id)
-                        .is_none_or(|old| old.last().map(|m| &m.id) != messages.last().map(|m| &m.id));
+                    let grew = self.messages.get(&chat_id).is_none_or(|old| {
+                        old.last().map(|m| &m.id) != messages.last().map(|m| &m.id)
+                    });
                     if grew && self.selected.as_deref() == Some(chat_id.as_str()) {
                         self.scroll_to_bottom = true;
                     }
@@ -494,7 +518,9 @@ impl TeamsApp {
                     // OPEN_ACTIVITY: start on Activity; with a number, open that entry as a
                     // click would (which also marks it read in Teams), for screenshots.
                     // Nobody sets it in normal use.
-                    if let Some(wanted) = crate::brand::env("OPEN_ACTIVITY").filter(|_| !self.open_activity_done) {
+                    if let Some(wanted) =
+                        crate::brand::env("OPEN_ACTIVITY").filter(|_| !self.open_activity_done)
+                    {
                         self.open_activity_done = true;
                         self.view = View::Activity;
                         if let Ok(n) = wanted.parse::<usize>() {
@@ -542,12 +568,22 @@ impl TeamsApp {
                 Event::Image { id, result } => {
                     let state = match result {
                         Ok(img) => {
-                            let tex = ctx.load_texture(format!("img-{id}"), img.pixels, theme::SMOOTH);
+                            let tex =
+                                ctx.load_texture(format!("img-{id}"), img.pixels, theme::SMOOTH);
                             let frames = img
                                 .frames
                                 .into_iter()
                                 .enumerate()
-                                .map(|(i, (pixels, delay))| (ctx.load_texture(format!("img-{id}-{i}"), pixels, theme::SMOOTH), delay))
+                                .map(|(i, (pixels, delay))| {
+                                    (
+                                        ctx.load_texture(
+                                            format!("img-{id}-{i}"),
+                                            pixels,
+                                            theme::SMOOTH,
+                                        ),
+                                        delay,
+                                    )
+                                })
                                 .collect();
                             crate::media_ui::ImgState::Ready { tex, frames }
                         }
@@ -555,17 +591,34 @@ impl TeamsApp {
                     };
                     self.media.images.insert(id, state);
                 }
-                Event::CallStarted { levels, name, test, video, camera, commands } => self.call.started(levels, name, test, video, camera, commands),
+                Event::CallStarted {
+                    levels,
+                    name,
+                    test,
+                    video,
+                    camera,
+                    commands,
+                } => self
+                    .call
+                    .started(levels, name, test, video, camera, commands),
                 Event::Call(state) => {
                     // TEST_SHARE: start sharing once a call connects, for checking the share view.
-                    if state == crate::call::CallState::Connected && crate::brand::env("TEST_SHARE").is_some() {
+                    if state == crate::call::CallState::Connected
+                        && crate::brand::env("TEST_SHARE").is_some()
+                    {
                         self.call.control(crate::call::CallCmd::Share(true));
                     }
                     self.call.update(state)
                 }
                 Event::Ringing(ring) => {
                     if self.settings.settings.desktop_notifications {
-                        let note = crate::notify::incoming_call(&ring.call_id, &ring.caller_name, Some(&ring.caller_mri), self.notes.0.clone(), ctx.clone());
+                        let note = crate::notify::incoming_call(
+                            &ring.call_id,
+                            &ring.caller_name,
+                            Some(&ring.caller_mri),
+                            self.notes.0.clone(),
+                            ctx.clone(),
+                        );
                         if let Some((_, old)) = self.call_note.take() {
                             old.close();
                         }
@@ -575,22 +628,39 @@ impl TeamsApp {
                 }
                 Event::RingStopped(id) => self.call.ring_stopped(&id),
                 Event::PictureOpened { id, path } => {
-                    if self.notice.as_ref().is_some_and(|(t, _)| t.starts_with("Opening the full-size picture")) {
+                    if self
+                        .notice
+                        .as_ref()
+                        .is_some_and(|(t, _)| t.starts_with("Opening the full-size picture"))
+                    {
                         self.notice = None;
                     }
                     // A copy saved to Downloads stays the one its folder button shows.
-                    if !matches!(self.media.saved.get(&id), Some(crate::media_ui::Saved::At(_))) {
-                        self.media.saved.insert(id, crate::media_ui::Saved::At(path));
+                    if !matches!(
+                        self.media.saved.get(&id),
+                        Some(crate::media_ui::Saved::At(_))
+                    ) {
+                        self.media
+                            .saved
+                            .insert(id, crate::media_ui::Saved::At(path));
                     }
                 }
                 Event::PictureSaved { id, result } => match result {
                     Ok(path) => {
-                        self.notice = Some((format!("Saved the picture to {}", path.display()), Some(path.clone())));
-                        self.media.saved.insert(id, crate::media_ui::Saved::At(path));
+                        self.notice = Some((
+                            format!("Saved the picture to {}", path.display()),
+                            Some(path.clone()),
+                        ));
+                        self.media
+                            .saved
+                            .insert(id, crate::media_ui::Saved::At(path));
                     }
                     Err(e) => {
                         // Opened meanwhile, it's still on this computer.
-                        if matches!(self.media.saved.get(&id), Some(crate::media_ui::Saved::Saving)) {
+                        if matches!(
+                            self.media.saved.get(&id),
+                            Some(crate::media_ui::Saved::Saving)
+                        ) {
                             self.media.saved.remove(&id);
                         }
                         self.notice = Some((format!("Couldn't save the picture: {e}"), None));
@@ -599,7 +669,11 @@ impl TeamsApp {
                 Event::MeetingInfo { thread_id, info } => {
                     self.meeting_info.insert(thread_id, info);
                 }
-                Event::SearchResults { query, from, result } => {
+                Event::SearchResults {
+                    query,
+                    from,
+                    result,
+                } => {
                     if query == self.search.query {
                         self.search.loading = false;
                         match result {
@@ -610,7 +684,9 @@ impl TeamsApp {
                             Ok(page) => {
                                 self.search.page = page;
                                 // OPEN_SEARCH_HIT=<n>: open that result at once, for checking it.
-                                if let Some(i) = crate::brand::env("OPEN_SEARCH_HIT").and_then(|n| n.parse::<usize>().ok()) {
+                                if let Some(i) = crate::brand::env("OPEN_SEARCH_HIT")
+                                    .and_then(|n| n.parse::<usize>().ok())
+                                {
                                     self.open_search_hit(i);
                                 }
                             }
@@ -618,14 +694,32 @@ impl TeamsApp {
                         }
                     }
                 }
-                Event::Typing { chat_id, mri, name, typing } => {
+                Event::Typing {
+                    chat_id,
+                    mri,
+                    name,
+                    typing,
+                } => {
                     if mri != self.me_mri {
                         // Not every client puts a name in it (guests): use one we know.
                         let name = if name == "Someone" {
                             self.messages
                                 .get(&chat_id)
-                                .and_then(|l| l.iter().rev().find(|m| m.sender_mri == mri && !m.sender_name.is_empty()).map(|m| m.sender_name.clone()))
-                                .or_else(|| self.chats.iter().find(|c| c.id == chat_id && c.partner.as_deref() == Some(mri.as_str())).map(|c| c.title.clone()))
+                                .and_then(|l| {
+                                    l.iter()
+                                        .rev()
+                                        .find(|m| m.sender_mri == mri && !m.sender_name.is_empty())
+                                        .map(|m| m.sender_name.clone())
+                                })
+                                .or_else(|| {
+                                    self.chats
+                                        .iter()
+                                        .find(|c| {
+                                            c.id == chat_id
+                                                && c.partner.as_deref() == Some(mri.as_str())
+                                        })
+                                        .map(|c| c.title.clone())
+                                })
                                 .unwrap_or(name)
                         } else {
                             name
@@ -646,7 +740,9 @@ impl TeamsApp {
                         self.last_messages_poll = None;
                     }
                 }
-                Event::Calendar { from, days, result } => self.calendar.received(from, days, result),
+                Event::Calendar { from, days, result } => {
+                    self.calendar.received(from, days, result)
+                }
                 Event::Upcoming(events) => self.upcoming = events,
                 Event::CalendarChanged(result) => self.calendar.changed(result),
                 Event::NewMessages(arrived) => {
@@ -655,20 +751,41 @@ impl TeamsApp {
                             let chat = self.chats.iter().find(|c| c.id == m.chat_id);
                             // A one-to-one chat is named after the sender; elsewhere say where.
                             let title = match chat {
-                                Some(c) if c.partner.is_none() && !c.title.is_empty() && c.title != m.sender_name => format!("{} in {}", m.sender_name, c.title),
+                                Some(c)
+                                    if c.partner.is_none()
+                                        && !c.title.is_empty()
+                                        && c.title != m.sender_name =>
+                                {
+                                    format!("{} in {}", m.sender_name, c.title)
+                                }
                                 _ if !m.sender_name.is_empty() => m.sender_name.clone(),
                                 Some(c) => c.title.clone(),
                                 None => crate::brand::NAME.to_string(),
                             };
-                            crate::notify::message(&m.chat_id, &title, &m.text, Some(&m.sender_mri), self.notes.0.clone(), ctx.clone());
+                            crate::notify::message(
+                                &m.chat_id,
+                                &title,
+                                &m.text,
+                                Some(&m.sender_mri),
+                                self.notes.0.clone(),
+                                ctx.clone(),
+                            );
                         }
                     }
                 }
-                Event::Downloaded { id, name, opened, result } => {
+                Event::Downloaded {
+                    id,
+                    name,
+                    opened,
+                    result,
+                } => {
                     use crate::media_ui::Saved;
                     match &result {
                         // A copy in Downloads stays the one a picture's folder button shows.
-                        Ok(path) if !opened || !matches!(self.media.saved.get(&id), Some(Saved::At(_))) => {
+                        Ok(path)
+                            if !opened
+                                || !matches!(self.media.saved.get(&id), Some(Saved::At(_))) =>
+                        {
                             self.media.saved.insert(id, Saved::At(path.clone()));
                         }
                         Ok(_) => {}
@@ -681,7 +798,9 @@ impl TeamsApp {
                     }
                     self.notice = match (result, opened) {
                         (Ok(_), true) => None,
-                        (Ok(path), false) => Some((format!("Saved {name} to {}", path.display()), Some(path))),
+                        (Ok(path), false) => {
+                            Some((format!("Saved {name} to {}", path.display()), Some(path)))
+                        }
                         (Err(e), true) => Some((format!("Couldn't open {name}: {e}"), None)),
                         (Err(e), false) => Some((format!("Couldn't download {name}: {e}"), None)),
                     };
@@ -695,7 +814,8 @@ impl TeamsApp {
         if !matches!(self.screen, Screen::Main) {
             return;
         }
-        let due = |last: Option<Instant>, every: Duration| last.is_none_or(|t| t.elapsed() >= every);
+        let due =
+            |last: Option<Instant>, every: Duration| last.is_none_or(|t| t.elapsed() >= every);
         // The worker refreshes the chat list and the feed on its own timer; these ask it to
         // do it now (opening the app, after sending, opening Activity).
         if self.last_chats_poll.is_none() {
@@ -751,15 +871,24 @@ impl TeamsApp {
                     crate::tray::show_window(ctx);
                     self.call.answer_from_note = Some((id, true));
                 }
-                crate::notify::NoteAction::Decline(id) => self.call.answer_from_note = Some((id, false)),
+                crate::notify::NoteAction::Decline(id) => {
+                    self.call.answer_from_note = Some((id, false))
+                }
                 crate::notify::NoteAction::ShowWindow => crate::tray::show_window(ctx),
                 crate::notify::NoteAction::JoinLive(chat_id) => {
                     crate::tray::show_window(ctx);
                     self.join_live(&chat_id);
                 }
                 crate::notify::NoteAction::JoinMeeting(id) => {
-                    let event = self.upcoming.iter().find(|e| e.id == id).or_else(|| self.calendar.event(&id)).cloned();
-                    if let Some((meetup, title)) = event.and_then(|e| e.meeting.clone().map(|m| (m, e.subject.clone()))) {
+                    let event = self
+                        .upcoming
+                        .iter()
+                        .find(|e| e.id == id)
+                        .or_else(|| self.calendar.event(&id))
+                        .cloned();
+                    if let Some((meetup, title)) =
+                        event.and_then(|e| e.meeting.clone().map(|m| (m, e.subject.clone())))
+                    {
                         crate::tray::show_window(ctx);
                         self.join_meeting(meetup, title);
                     }
@@ -772,7 +901,12 @@ impl TeamsApp {
             let due: Vec<crate::calendar::CalendarEvent> = self
                 .upcoming
                 .iter()
-                .filter(|e| e.is_online() && !e.cancelled && e.response != "Declined" && !self.reminded.contains(&e.id))
+                .filter(|e| {
+                    e.is_online()
+                        && !e.cancelled
+                        && e.response != "Declined"
+                        && !self.reminded.contains(&e.id)
+                })
                 .filter(|e| {
                     let until = (e.start - now).num_seconds();
                     (-60..=REMIND_BEFORE_SECS).contains(&until)
@@ -784,7 +918,10 @@ impl TeamsApp {
                 crate::notify::meeting_reminder(&e, self.notes.0.clone(), ctx.clone());
             }
         }
-        let still_ringing = self.call_note.as_ref().is_some_and(|(id, _)| self.call.ringing_id() == Some(id.as_str()));
+        let still_ringing = self
+            .call_note
+            .as_ref()
+            .is_some_and(|(id, _)| self.call.ringing_id() == Some(id.as_str()));
         if !still_ringing {
             if let Some((_, note)) = self.call_note.take() {
                 note.close();
@@ -808,19 +945,33 @@ impl TeamsApp {
 
     /// The check before joining, and joining when it says so.
     fn prejoin_window(&mut self, ctx: &egui::Context) {
-        let Some(p) = self.prejoin.as_mut() else { return };
-        let Some(action) = p.show(ctx, &mut self.settings.settings, &mut self.settings.devices) else { return };
+        let Some(p) = self.prejoin.as_mut() else {
+            return;
+        };
+        let Some(action) = p.show(ctx, &mut self.settings.settings, &mut self.settings.devices)
+        else {
+            return;
+        };
         // Closes the preview's camera and sound before the meeting opens them.
         let Some(p) = self.prejoin.take() else { return };
         if let crate::prejoin::PreJoinAction::Join { camera, muted } = action {
             self.call.wants_camera = camera;
             self.call.start_muted = muted;
             self.call.joining = true;
-            self.call.chat_id = p.chat_id.clone().or_else(|| Some(p.meetup.thread_id.clone()));
-            self.call.organizer_mri = Some(&p.meetup.organizer_id).filter(|o| !o.is_empty()).map(|o| format!("8:orgid:{o}"));
+            self.call.chat_id = p
+                .chat_id
+                .clone()
+                .or_else(|| Some(p.meetup.thread_id.clone()));
+            self.call.organizer_mri = Some(&p.meetup.organizer_id)
+                .filter(|o| !o.is_empty())
+                .map(|o| format!("8:orgid:{o}"));
             let (meetup, title) = (p.meetup.clone(), p.title.clone());
             drop(p);
-            self.send(Command::JoinMeeting { meetup, title, video: camera });
+            self.send(Command::JoinMeeting {
+                meetup,
+                title,
+                video: camera,
+            });
             if muted {
                 self.send(Command::MuteCall(true));
             }
@@ -850,11 +1001,19 @@ impl TeamsApp {
             }
             self.editing = None;
             self.drafts.insert(chat_id.to_string(), String::new());
-            if let Some(m) = self.messages.get_mut(chat_id).and_then(|l| l.iter_mut().find(|m| m.id == message_id)) {
+            if let Some(m) = self
+                .messages
+                .get_mut(chat_id)
+                .and_then(|l| l.iter_mut().find(|m| m.id == message_id))
+            {
                 m.text = text.clone();
                 m.edited = true;
             }
-            self.send(Command::EditMessage { chat_id: chat, message_id, text });
+            self.send(Command::EditMessage {
+                chat_id: chat,
+                message_id,
+                text,
+            });
             return;
         }
         let attachments = self.pending.remove(chat_id).unwrap_or_default();
@@ -864,7 +1023,12 @@ impl TeamsApp {
         self.drafts.insert(chat_id.to_string(), String::new());
         let names: Vec<String> = attachments
             .iter()
-            .map(|p| p.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string())
+            .map(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("file")
+                    .to_string()
+            })
             .collect();
         let local_id = crate::api::new_client_message_id();
         self.outgoing
@@ -907,13 +1071,20 @@ impl eframe::App for TeamsApp {
     /// message box pastes them as text, and attach them instead.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.ime_fix.apply(&mut raw.events);
-        let Some(chat_id) = self.selected.clone().filter(|_| matches!(self.screen, Screen::Main)) else {
+        let Some(chat_id) = self
+            .selected
+            .clone()
+            .filter(|_| matches!(self.screen, Screen::Main))
+        else {
             return;
         };
         raw.events.retain(|e| match e {
             egui::Event::Paste(text) => match crate::clipboard::copied_files(text) {
                 Some(paths) => {
-                    self.pending.entry(chat_id.clone()).or_default().extend(paths);
+                    self.pending
+                        .entry(chat_id.clone())
+                        .or_default()
+                        .extend(paths);
                     false
                 }
                 None => true,
@@ -949,12 +1120,28 @@ impl eframe::App for TeamsApp {
         // FAKE_MEETING_ALERT: show a started meeting's card (no sound, no notification), for
         // checking its look.
         if ctx.cumulative_frame_nr() == 0 && crate::brand::env("FAKE_MEETING_ALERT").is_some() {
-            self.meeting_alert = Some(MeetingAlert { chat_id: "fake".into(), title: "Team stand-up".into(), since: Instant::now(), sounded: MEETING_ALERT_SOUNDS });
+            self.meeting_alert = Some(MeetingAlert {
+                chat_id: "fake".into(),
+                title: "Team stand-up".into(),
+                since: Instant::now(),
+                sounded: MEETING_ALERT_SOUNDS,
+            });
         }
         // OPEN_PREJOIN: start with the check before joining (for a made-up meeting), for checking it.
         if ctx.cumulative_frame_nr() == 0 && crate::brand::env("OPEN_PREJOIN").is_some() {
-            let meetup = crate::api::Meetup { thread_id: "19:meeting_sample@thread.v2".into(), message_id: "0".into(), organizer_id: String::new(), tenant_id: String::new(), kind: "scheduledMeeting".into() };
-            self.prejoin = Some(crate::prejoin::PreJoin::new(meetup, "Team stand-up".into(), None, true));
+            let meetup = crate::api::Meetup {
+                thread_id: "19:meeting_sample@thread.v2".into(),
+                message_id: "0".into(),
+                organizer_id: String::new(),
+                tenant_id: String::new(),
+                kind: "scheduledMeeting".into(),
+            };
+            self.prejoin = Some(crate::prejoin::PreJoin::new(
+                meetup,
+                "Team stand-up".into(),
+                None,
+                true,
+            ));
         }
         // OPEN_PROFILE=<mri>: start with that person's card open, for checking it.
         if ctx.cumulative_frame_nr() == 0 {
@@ -971,12 +1158,17 @@ impl eframe::App for TeamsApp {
         }
         // Closing the window during a call keeps the call (and a screen share) going: the
         // window goes to the tray, or is minimised where there's no tray.
-        let closing = ctx.input(|i| i.viewport().close_requested()) && !self.quit.is_set() && self.screenshot.is_none();
+        let closing = ctx.input(|i| i.viewport().close_requested())
+            && !self.quit.is_set()
+            && self.screenshot.is_none();
         if closing && self.tray.is_none() && self.call.active() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
-        if closing && self.tray.is_some() && (self.settings.settings.close_to_tray || self.call.active()) {
+        if closing
+            && self.tray.is_some()
+            && (self.settings.settings.close_to_tray || self.call.active())
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             // A hidden window may not draw again to notice it lost focus; say so now, so
@@ -994,7 +1186,8 @@ impl eframe::App for TeamsApp {
         // Before any panel, which may ask `unicorn::on`. Only the main screen dresses up.
         let wanted = self.settings.settings.unicorn_mode || self.unicorn_forced;
         let top_bar = matches!(self.screen, Screen::Main) && !self.call.extended_shown();
-        self.unicorn.frame(ctx, wanted && top_bar, &mut self.media.emoji);
+        self.unicorn
+            .frame(ctx, wanted && top_bar, &mut self.media.emoji);
         // The desktop's title bar follows the setting alone: hiding and showing it changes the
         // window's height, which shouldn't happen on every full-window screen share.
         self.chrome.set(ctx, wanted);
@@ -1003,7 +1196,9 @@ impl eframe::App for TeamsApp {
             Screen::SignIn { .. } => self.sign_in_screen(ctx),
             Screen::Main => {
                 self.main_screen(ctx);
-                if let Some(crate::profile_ui::CardAction::Chat(person)) = self.profiles.show(ctx, &mut self.media, &self.me_mri) {
+                if let Some(crate::profile_ui::CardAction::Chat(person)) =
+                    self.profiles.show(ctx, &mut self.media, &self.me_mri)
+                {
                     self.open_person(person);
                 }
             }
@@ -1018,16 +1213,29 @@ impl eframe::App for TeamsApp {
             self.paste_pictures(ctx);
             self.settings.window(ctx);
             if std::mem::take(&mut self.settings.devices_changed) && self.call.active() {
-                let _ = self.worker.tx.send(Command::CallDevices(self.settings.settings.devices.clone()));
+                let _ = self
+                    .worker
+                    .tx
+                    .send(Command::CallDevices(self.settings.settings.devices.clone()));
             }
             // JOIN_MEETING=<chat title>: joins the meeting going on there once it shows up, for
             // checking the call screen with a test meeting.
-            if let Some(title) = crate::brand::env("JOIN_MEETING").filter(|_| !self.call.active() && !self.call.joining) {
-                if let Some(chat) = self.chats.iter().find(|c| c.meetup.is_some() && c.title.starts_with(&title)) {
+            if let Some(title) = crate::brand::env("JOIN_MEETING")
+                .filter(|_| !self.call.active() && !self.call.joining)
+            {
+                if let Some(chat) = self
+                    .chats
+                    .iter()
+                    .find(|c| c.meetup.is_some() && c.title.starts_with(&title))
+                {
                     self.call.joining = true;
                     self.call.wants_camera = false;
                     self.call.chat_id = Some(chat.id.clone());
-                    let _ = self.worker.tx.send(Command::JoinMeeting { meetup: chat.meetup.clone().unwrap(), title: chat.title.clone(), video: false });
+                    let _ = self.worker.tx.send(Command::JoinMeeting {
+                        meetup: chat.meetup.clone().unwrap(),
+                        title: chat.title.clone(),
+                        video: false,
+                    });
                 }
             }
             if std::mem::take(&mut self.settings.test_call_requested) && !self.call.active() {
@@ -1068,7 +1276,9 @@ impl TeamsApp {
         }
         for mri in std::mem::take(&mut self.media.wanted_pictures) {
             if !self.media.pictures.contains_key(&mri) {
-                self.media.pictures.insert(mri.clone(), crate::people_ui::PicState::Loading);
+                self.media
+                    .pictures
+                    .insert(mri.clone(), crate::people_ui::PicState::Loading);
                 self.send(Command::FetchPicture { mri });
             }
         }
@@ -1076,7 +1286,10 @@ impl TeamsApp {
         for img in std::mem::take(&mut self.media.wanted) {
             if !self.media.images.contains_key(&img.id) {
                 self.media.images.insert(img.id.clone(), ImgState::Loading);
-                self.send(Command::FetchImage { id: img.id, url: img.url });
+                self.send(Command::FetchImage {
+                    id: img.id,
+                    url: img.url,
+                });
             }
         }
         for (id, url) in std::mem::take(&mut self.media.wanted_previews) {
@@ -1091,8 +1304,14 @@ impl TeamsApp {
                     self.notice = Some(("Opening the full-size picture…".into(), None));
                     self.send(Command::OpenFullSize { id, url });
                 }
-                MediaAction::React { message_id, key, add } => {
-                    let Some(chat_id) = self.selected.clone() else { continue };
+                MediaAction::React {
+                    message_id,
+                    key,
+                    add,
+                } => {
+                    let Some(chat_id) = self.selected.clone() else {
+                        continue;
+                    };
                     if let Some(msg) = self
                         .messages
                         .get_mut(&chat_id)
@@ -1100,7 +1319,12 @@ impl TeamsApp {
                     {
                         apply_reaction(msg, &key, add);
                     }
-                    self.send(Command::React { chat_id, message_id, key, add });
+                    self.send(Command::React {
+                        chat_id,
+                        message_id,
+                        key,
+                        add,
+                    });
                 }
                 MediaAction::ShowMessage(message_id) => {
                     if let Some(chat) = self.selected.clone() {
@@ -1109,8 +1333,14 @@ impl TeamsApp {
                     }
                 }
                 MediaAction::EditMessage { message_id } => {
-                    let Some(chat_id) = self.selected.clone() else { continue };
-                    let text = self.messages.get(&chat_id).and_then(|l| l.iter().find(|m| m.id == message_id)).map(|m| crate::html::plain(&m.text));
+                    let Some(chat_id) = self.selected.clone() else {
+                        continue;
+                    };
+                    let text = self
+                        .messages
+                        .get(&chat_id)
+                        .and_then(|l| l.iter().find(|m| m.id == message_id))
+                        .map(|m| crate::html::plain(&m.text));
                     if let Some(text) = text {
                         self.drafts.insert(chat_id.clone(), text);
                         self.editing = Some((chat_id, message_id));
@@ -1129,12 +1359,20 @@ impl TeamsApp {
                 }
                 MediaAction::Open(f) => {
                     self.notice = Some((format!("Opening {}…", f.name), None));
-                    self.send(Command::Download { file: f, open: true });
+                    self.send(Command::Download {
+                        file: f,
+                        open: true,
+                    });
                 }
                 MediaAction::Download(f) => {
-                    self.media.saved.insert(f.preview_id(), crate::media_ui::Saved::Saving);
+                    self.media
+                        .saved
+                        .insert(f.preview_id(), crate::media_ui::Saved::Saving);
                     self.notice = Some((format!("Downloading {}…", f.name), None));
-                    self.send(Command::Download { file: f, open: false });
+                    self.send(Command::Download {
+                        file: f,
+                        open: false,
+                    });
                 }
                 MediaAction::SavePicture(id, url) => {
                     self.media.saved.insert(id.clone(), Saved::Saving);
@@ -1160,7 +1398,10 @@ impl TeamsApp {
             match rx.try_recv() {
                 Ok(Ok(paths)) => {
                     if !paths.is_empty() {
-                        self.pending.entry(chat_id.clone()).or_default().extend(paths);
+                        self.pending
+                            .entry(chat_id.clone())
+                            .or_default()
+                            .extend(paths);
                     }
                     self.pasting = None;
                 }
@@ -1168,7 +1409,9 @@ impl TeamsApp {
                     self.notice = Some((e, None));
                     self.pasting = None;
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(100)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(100))
+                }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.pasting = None,
             }
         }
@@ -1195,13 +1438,25 @@ impl TeamsApp {
     /// go.
     fn file_drops(&mut self, ctx: &egui::Context) {
         let (dropped, now, hovering) = ctx.input(|i| {
-            (i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>(), i.time, !i.raw.hovered_files.is_empty())
+            (
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .collect::<Vec<_>>(),
+                i.time,
+                !i.raw.hovered_files.is_empty(),
+            )
         });
         // Only rows drawn this frame count: other views leave the chat list undrawn.
         let rows = std::mem::take(&mut self.chat_rows);
         // winit doesn't say where dragged files are; the X server does, where there is one.
         let busy = hovering || !dropped.is_empty() || self.unplaced_drop.is_some();
-        let pointer = if busy { self.pointer_in_window(ctx) } else { None };
+        let pointer = if busy {
+            self.pointer_in_window(ctx)
+        } else {
+            None
+        };
         let pointer = match (pointer, &mut self.drag_pointer) {
             (Some(at), Some((first, live))) => {
                 *live |= at != *first;
@@ -1213,7 +1468,11 @@ impl TeamsApp {
             }
             (None, _) => None,
         };
-        let row_at = |at: egui::Pos2| rows.iter().find(|(_, r)| r.contains(at)).map(|(id, _)| id.clone());
+        let row_at = |at: egui::Pos2| {
+            rows.iter()
+                .find(|(_, r)| r.contains(at))
+                .map(|(id, _)| id.clone())
+        };
         if !dropped.is_empty() {
             match &mut self.unplaced_drop {
                 Some((files, _)) => files.extend(dropped),
@@ -1222,10 +1481,22 @@ impl TeamsApp {
         }
         if let Some((_, since)) = &self.unplaced_drop {
             // Without the X server, the pointer's place is known once it moves after the drop.
-            let moved = ctx.input(|i| i.events.iter().rev().find_map(|e| if let egui::Event::PointerMoved(p) = e { Some(*p) } else { None }));
+            let moved = ctx.input(|i| {
+                i.events.iter().rev().find_map(|e| {
+                    if let egui::Event::PointerMoved(p) = e {
+                        Some(*p)
+                    } else {
+                        None
+                    }
+                })
+            });
             let at = pointer.or(moved);
             if at.is_some() || now - since >= DROP_PLACE_WAIT {
-                let files = self.unplaced_drop.take().map(|(f, _)| f).unwrap_or_default();
+                let files = self
+                    .unplaced_drop
+                    .take()
+                    .map(|(f, _)| f)
+                    .unwrap_or_default();
                 if let Some(id) = at.and_then(row_at) {
                     self.open_from_list(&id);
                     self.focus_compose = true;
@@ -1244,8 +1515,14 @@ impl TeamsApp {
             }
             return;
         }
-        let dim = theme::either(Color32::from_rgba_unmultiplied(255, 255, 255, 170), Color32::from_rgba_unmultiplied(10, 10, 10, 170));
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop")));
+        let dim = theme::either(
+            Color32::from_rgba_unmultiplied(255, 255, 255, 170),
+            Color32::from_rgba_unmultiplied(10, 10, 10, 170),
+        );
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("drop"),
+        ));
         let target = pointer.and_then(row_at);
         let visible = rows.iter().filter(|(_, r)| r.is_positive());
         match pointer {
@@ -1254,8 +1531,17 @@ impl TeamsApp {
                 for (id, r) in visible {
                     if target.as_ref() == Some(id) {
                         let r = r.shrink2(Vec2::new(6.0, 1.0));
-                        painter.rect_filled(r, CornerRadius::same(RADIUS), brand().gamma_multiply(0.12));
-                        painter.rect_stroke(r, CornerRadius::same(RADIUS), Stroke::new(2.0_f32, brand()), egui::StrokeKind::Inside);
+                        painter.rect_filled(
+                            r,
+                            CornerRadius::same(RADIUS),
+                            brand().gamma_multiply(0.12),
+                        );
+                        painter.rect_stroke(
+                            r,
+                            CornerRadius::same(RADIUS),
+                            Stroke::new(2.0_f32, brand()),
+                            egui::StrokeKind::Inside,
+                        );
                     } else {
                         painter.rect_filled(*r, CornerRadius::ZERO, dim);
                     }
@@ -1270,26 +1556,64 @@ impl TeamsApp {
                 }
                 for (_, r) in visible {
                     let r = r.shrink2(Vec2::new(6.0, 2.0));
-                    let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-                    painter.extend(egui::Shape::dashed_line(&corners, Stroke::new(1.5_f32, brand()), 6.0, 4.0));
+                    let corners = [
+                        r.left_top(),
+                        r.right_top(),
+                        r.right_bottom(),
+                        r.left_bottom(),
+                        r.left_top(),
+                    ];
+                    painter.extend(egui::Shape::dashed_line(
+                        &corners,
+                        Stroke::new(1.5_f32, brand()),
+                        6.0,
+                        4.0,
+                    ));
                 }
             }
         }
-        let Some(rect) = self.conversation_rect else { return };
+        let Some(rect) = self.conversation_rect else {
+            return;
+        };
         if target.is_some() {
             painter.rect_filled(rect, CornerRadius::ZERO, dim);
             return;
         }
-        let Some(chat_id) = self.selected.clone() else { return };
-        let title = self.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
-        painter.rect_filled(rect, CornerRadius::ZERO, theme::either(Color32::from_rgba_unmultiplied(232, 235, 250, 230), Color32::from_rgba_unmultiplied(51, 51, 87, 230)));
-        painter.rect_stroke(rect.shrink(12.0), CornerRadius::same(RADIUS_L), Stroke::new(2.0_f32, brand()), egui::StrokeKind::Inside);
+        let Some(chat_id) = self.selected.clone() else {
+            return;
+        };
+        let title = self
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .map(|c| c.title.clone())
+            .unwrap_or_default();
+        painter.rect_filled(
+            rect,
+            CornerRadius::ZERO,
+            theme::either(
+                Color32::from_rgba_unmultiplied(232, 235, 250, 230),
+                Color32::from_rgba_unmultiplied(51, 51, 87, 230),
+            ),
+        );
+        painter.rect_stroke(
+            rect.shrink(12.0),
+            CornerRadius::same(RADIUS_L),
+            Stroke::new(2.0_f32, brand()),
+            egui::StrokeKind::Inside,
+        );
         let text = if pointer.is_none() && !rows.is_empty() {
             format!("Drop files to send to {title}, or on a chat in the list")
         } else {
             format!("Drop files to send to {title}")
         };
-        painter.text(rect.center(), Align2::CENTER_CENTER, text, theme::strong(18.0), brand_pressed_text());
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            theme::strong(18.0),
+            brand_pressed_text(),
+        );
     }
 
     /// Where the pointer is in the window, from the X server (egui doesn't know while files are
@@ -1333,14 +1657,23 @@ fn apply_reaction(msg: &mut Message, key: &str, add: bool) {
 /// A picture id as a file name: media-store ids are already safe, this keeps it that way.
 /// "Clear after" choices for the status message: hours from now (0 = never, -1 = end of today,
 /// -7 = end of this week).
-const NOTE_EXPIRY: [(&str, i64); 5] = [("Never", 0), ("1 hour", 1), ("4 hours", 4), ("Today", -1), ("This week", -7)];
+const NOTE_EXPIRY: [(&str, i64); 5] = [
+    ("Never", 0),
+    ("1 hour", 1),
+    ("4 hours", 4),
+    ("Today", -1),
+    ("This week", -7),
+];
 
 fn note_expiry_time(choice: i64) -> Option<chrono::DateTime<chrono::Utc>> {
     use chrono::{Datelike, TimeZone};
     let now = chrono::Local::now();
     let end_of = |days: i64| {
         let date = now.date_naive() + chrono::Duration::days(days);
-        chrono::Local.from_local_datetime(&date.and_hms_opt(23, 59, 59)?).earliest().map(|t| t.with_timezone(&chrono::Utc))
+        chrono::Local
+            .from_local_datetime(&date.and_hms_opt(23, 59, 59)?)
+            .earliest()
+            .map(|t| t.with_timezone(&chrono::Utc))
     };
     match choice {
         0 => None,
@@ -1357,12 +1690,17 @@ const REMIND_BEFORE_SECS: i64 = 5 * 60;
 const ACTIVITY_SEEN_KEPT: usize = 500;
 
 fn brand_pressed_text() -> Color32 {
-    theme::either(Color32::from_rgb(0x44, 0x47, 0x91), Color32::from_rgb(0xC5, 0xCB, 0xFA))
+    theme::either(
+        Color32::from_rgb(0x44, 0x47, 0x91),
+        Color32::from_rgb(0xC5, 0xCB, 0xFA),
+    )
 }
 
 impl TeamsApp {
     fn take_screenshot(&mut self, ctx: &egui::Context) {
-        let Some(shot) = self.screenshot.as_mut() else { return };
+        let Some(shot) = self.screenshot.as_mut() else {
+            return;
+        };
         let image = ctx.input(|i| {
             i.raw.events.iter().find_map(|e| match e {
                 egui::Event::Screenshot { image, .. } => Some(image.clone()),
@@ -1395,7 +1733,9 @@ impl TeamsApp {
 // Shared drawing helpers.
 
 fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
-    let text = RichText::new(label).font(theme::strong(14.0)).color(fg_on_brand());
+    let text = RichText::new(label)
+        .font(theme::strong(14.0))
+        .color(fg_on_brand());
     let button = egui::Button::new(text)
         .fill(if enabled { brand() } else { stroke_1() })
         .stroke(Stroke::NONE)
@@ -1430,8 +1770,15 @@ fn error_banner(ui: &mut egui::Ui, error: &mut Option<String>) {
                         *error = None;
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(&text).color(fg_error()).font(theme::caption())).truncate())
-                            .on_hover_text(&text);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&text)
+                                    .color(fg_error())
+                                    .font(theme::caption()),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&text);
                     });
                 });
             });
@@ -1439,7 +1786,10 @@ fn error_banner(ui: &mut egui::Ui, error: &mut Option<String>) {
 }
 
 fn hex_stroke_error() -> Color32 {
-    theme::either(Color32::from_rgb(0xEE, 0xAC, 0xB2), Color32::from_rgb(0x8C, 0x24, 0x30))
+    theme::either(
+        Color32::from_rgb(0xEE, 0xAC, 0xB2),
+        Color32::from_rgb(0x8C, 0x24, 0x30),
+    )
 }
 
 fn short_time(ms: i64) -> String {
@@ -1468,7 +1818,13 @@ fn message_time(ms: i64) -> String {
     } else if t.year() == now.year() {
         format!("{}/{} {}", t.day(), t.month(), t.format("%H:%M"))
     } else {
-        format!("{}/{}/{} {}", t.day(), t.month(), t.year(), t.format("%H:%M"))
+        format!(
+            "{}/{}/{} {}",
+            t.day(),
+            t.month(),
+            t.year(),
+            t.format("%H:%M")
+        )
     }
 }
 
@@ -1646,9 +2002,11 @@ impl TeamsApp {
             self.call.me_mri = self.me_mri.clone();
         }
         self.call.crowd_limit = self.settings.settings.crowd_limit as usize;
-        self.call.bar(ctx, &self.worker.tx, &mut self.settings, &mut self.media);
+        self.call
+            .bar(ctx, &self.worker.tx, &mut self.settings, &mut self.media);
         self.call.participants_strip(ctx, &mut self.media);
-        self.call.incoming_card(ctx, &self.worker.tx, &mut self.media);
+        self.call
+            .incoming_card(ctx, &self.worker.tx, &mut self.media);
         self.call.video_panel(ctx, &self.worker.tx);
         self.app_rail(ctx);
         match self.view {
@@ -1674,15 +2032,25 @@ impl TeamsApp {
         } else if self.view == View::Calendar {
             for action in self.calendar.show(ctx) {
                 match action {
-                    crate::calendar_ui::CalAction::Load { from, days } => self.send(Command::LoadCalendar { from, days }),
-                    crate::calendar_ui::CalAction::Join { meetup, title } => self.join_meeting(meetup, title),
+                    crate::calendar_ui::CalAction::Load { from, days } => {
+                        self.send(Command::LoadCalendar { from, days })
+                    }
+                    crate::calendar_ui::CalAction::Join { meetup, title } => {
+                        self.join_meeting(meetup, title)
+                    }
                     crate::calendar_ui::CalAction::OpenChat(thread) => {
                         self.view = View::Chat;
                         self.select(&thread);
                     }
-                    crate::calendar_ui::CalAction::Create(event) => self.send(Command::CreateEvent(Box::new(event))),
-                    crate::calendar_ui::CalAction::Delete { id, cancel } => self.send(Command::DeleteEvent { id, cancel }),
-                    crate::calendar_ui::CalAction::Respond { id, rsvp } => self.send(Command::RespondEvent { id, rsvp }),
+                    crate::calendar_ui::CalAction::Create(event) => {
+                        self.send(Command::CreateEvent(Box::new(event)))
+                    }
+                    crate::calendar_ui::CalAction::Delete { id, cancel } => {
+                        self.send(Command::DeleteEvent { id, cancel })
+                    }
+                    crate::calendar_ui::CalAction::Respond { id, rsvp } => {
+                        self.send(Command::RespondEvent { id, rsvp })
+                    }
                 }
             }
         } else {
@@ -1702,11 +2070,15 @@ impl TeamsApp {
         let live: std::collections::HashSet<String> = self
             .chats
             .iter()
-            .filter(|c| c.meetup.is_some() && c.partner.is_none() && c.id != crate::api::SELF_CHAT_ID)
+            .filter(|c| {
+                c.meetup.is_some() && c.partner.is_none() && c.id != crate::api::SELF_CHAT_ID
+            })
             .map(|c| c.id.clone())
             .collect();
         // The meeting ended (or was never there) in a chat we know: the alert goes too.
-        if self.meeting_alert.as_ref().is_some_and(|a| !live.contains(&a.chat_id) && self.chats.iter().any(|c| c.id == a.chat_id)) {
+        if self.meeting_alert.as_ref().is_some_and(|a| {
+            !live.contains(&a.chat_id) && self.chats.iter().any(|c| c.id == a.chat_id)
+        }) {
             self.meeting_alert = None;
         }
         let started: Vec<String> = match &self.live_meetings {
@@ -1718,14 +2090,38 @@ impl TeamsApp {
             return;
         }
         let mine = |id: &String| self.call.of_chat(id);
-        let Some(chat) = started.iter().filter(|id| !mine(id)).find_map(|id| self.chats.iter().find(|c| c.id == *id)).cloned() else { return };
+        let Some(chat) = started
+            .iter()
+            .filter(|id| !mine(id))
+            .find_map(|id| self.chats.iter().find(|c| c.id == *id))
+            .cloned()
+        else {
+            return;
+        };
         crate::call::call_log(&format!("meeting started in {}", chat.title));
-        self.meeting_alert = Some(MeetingAlert { chat_id: chat.id.clone(), title: chat.title.clone(), since: Instant::now(), sounded: 1 });
+        self.meeting_alert = Some(MeetingAlert {
+            chat_id: chat.id.clone(),
+            title: chat.title.clone(),
+            since: Instant::now(),
+            sounded: 1,
+        });
         crate::notify::play_meeting_alert();
         crate::tray::show_window(ctx);
-        let _ = self.worker.tx.send(Command::MeetingInfo { thread_id: chat.id.clone() });
-        let place = chat.team.as_ref().map(|t| format!("In {t}")).unwrap_or_else(|| "Teams meeting".to_string());
-        crate::notify::meeting_started(&chat.id, &chat.title, &place, self.notes.0.clone(), ctx.clone());
+        let _ = self.worker.tx.send(Command::MeetingInfo {
+            thread_id: chat.id.clone(),
+        });
+        let place = chat
+            .team
+            .as_ref()
+            .map(|t| format!("In {t}"))
+            .unwrap_or_else(|| "Teams meeting".to_string());
+        crate::notify::meeting_started(
+            &chat.id,
+            &chat.title,
+            &place,
+            self.notes.0.clone(),
+            ctx.clone(),
+        );
     }
 
     /// Opens the check before joining the meeting going on in this chat.
@@ -1741,12 +2137,15 @@ impl TeamsApp {
     /// The card of a meeting that just started: big, at the top of the window, with Join; the
     /// alarm sounds again a couple of times while it shows.
     fn meeting_alert_card(&mut self, ctx: &egui::Context) {
-        let Some(alert) = self.meeting_alert.as_mut() else { return };
+        let Some(alert) = self.meeting_alert.as_mut() else {
+            return;
+        };
         if alert.since.elapsed() > MEETING_ALERT_SHOWN || self.call.active() {
             self.meeting_alert = None;
             return;
         }
-        let due = alert.sounded < MEETING_ALERT_SOUNDS && alert.since.elapsed() >= MEETING_ALERT_REPEAT * alert.sounded;
+        let due = alert.sounded < MEETING_ALERT_SOUNDS
+            && alert.since.elapsed() >= MEETING_ALERT_REPEAT * alert.sounded;
         if due {
             alert.sounded += 1;
             crate::notify::play_meeting_alert();
@@ -1763,7 +2162,12 @@ impl TeamsApp {
                     .fill(bg_1())
                     .stroke(Stroke::new(2.0_f32, brand()))
                     .corner_radius(CornerRadius::same(RADIUS_L))
-                    .shadow(egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(70) })
+                    .shadow(egui::Shadow {
+                        offset: [0, 8],
+                        blur: 28,
+                        spread: 0,
+                        color: Color32::from_black_alpha(70),
+                    })
                     .inner_margin(Margin::same(22))
                     .show(ui, |ui| {
                         ui.set_width(460.0);
@@ -1773,11 +2177,28 @@ impl TeamsApp {
                             crate::icons::paint(ui, r.shrink(12.0), Icon::Video, Color32::WHITE);
                             ui.add_space(10.0);
                             ui.vertical(|ui| {
-                                ui.label(RichText::new("Meeting started").font(theme::strong(13.0)).color(brand()));
-                                ui.add(egui::Label::new(RichText::new(&title).font(theme::strong(20.0)).color(fg_1())).truncate());
-                                let who = info.as_ref().and_then(|i| i.started_by.clone().or_else(|| i.organizer.clone()));
+                                ui.label(
+                                    RichText::new("Meeting started")
+                                        .font(theme::strong(13.0))
+                                        .color(brand()),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&title)
+                                            .font(theme::strong(20.0))
+                                            .color(fg_1()),
+                                    )
+                                    .truncate(),
+                                );
+                                let who = info.as_ref().and_then(|i| {
+                                    i.started_by.clone().or_else(|| i.organizer.clone())
+                                });
                                 if let Some(who) = who {
-                                    ui.label(RichText::new(format!("Started by {who}")).font(theme::body()).color(fg_2()));
+                                    ui.label(
+                                        RichText::new(format!("Started by {who}"))
+                                            .font(theme::body())
+                                            .color(fg_2()),
+                                    );
                                 }
                             });
                         });
@@ -1788,7 +2209,9 @@ impl TeamsApp {
                                 action = Some(true);
                             }
                             ui.add_space(8.0);
-                            let dismiss = egui::Button::new("Dismiss").corner_radius(CornerRadius::same(RADIUS)).min_size(Vec2::new(0.0, 32.0));
+                            let dismiss = egui::Button::new("Dismiss")
+                                .corner_radius(CornerRadius::same(RADIUS))
+                                .min_size(Vec2::new(0.0, 32.0));
                             if ui.add(dismiss).clicked() {
                                 action = Some(false);
                             }
@@ -1804,13 +2227,31 @@ impl TeamsApp {
 
     /// My status message in the profile menu: what it says now, and a field to change it.
     fn status_note_editor(&mut self, ui: &mut egui::Ui) {
-        let current = self.media.presence.get(&self.me_mri).map(|p| crate::html::to_plain_text(&p.note)).unwrap_or_default();
+        let current = self
+            .media
+            .presence
+            .get(&self.me_mri)
+            .map(|p| crate::html::to_plain_text(&p.note))
+            .unwrap_or_default();
         let current = current.trim().to_string();
-        ui.label(RichText::new("Status message").font(theme::caption()).color(fg_3()));
+        ui.label(
+            RichText::new("Status message")
+                .font(theme::caption())
+                .color(fg_3()),
+        );
         let draft = self.note_draft.get_or_insert_with(|| current.clone());
-        ui.add(egui::TextEdit::multiline(draft).hint_text("Let people know what you're up to").desired_rows(2).desired_width(260.0));
+        ui.add(
+            egui::TextEdit::multiline(draft)
+                .hint_text("Let people know what you're up to")
+                .desired_rows(2)
+                .desired_width(260.0),
+        );
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Clear after").font(theme::caption()).color(fg_3()));
+            ui.label(
+                RichText::new("Clear after")
+                    .font(theme::caption())
+                    .color(fg_3()),
+            );
             egui::ComboBox::from_id_salt("note-expiry")
                 .selected_text(NOTE_EXPIRY[self.note_expiry.min(NOTE_EXPIRY.len() - 1)].0)
                 .show_ui(ui, |ui| {
@@ -1823,38 +2264,57 @@ impl TeamsApp {
             ui.spacing_mut().button_padding = Vec2::new(14.0, 4.0);
             let text = self.note_draft.clone().unwrap_or_default();
             let changed = text.trim() != current;
-            let save = egui::Button::new(RichText::new("Save").color(fg_on_brand())).fill(brand()).corner_radius(CornerRadius::same(RADIUS));
-            if ui.add_enabled(changed && !text.trim().is_empty(), save).clicked() {
+            let save = egui::Button::new(RichText::new("Save").color(fg_on_brand()))
+                .fill(brand())
+                .corner_radius(CornerRadius::same(RADIUS));
+            if ui
+                .add_enabled(changed && !text.trim().is_empty(), save)
+                .clicked()
+            {
                 let expiry = note_expiry_time(NOTE_EXPIRY[self.note_expiry].1);
                 if let Some(p) = self.media.presence.get_mut(&self.me_mri) {
                     p.note = crate::html::from_plain_text(text.trim());
                 }
-                self.send(Command::SetStatusNote { message: text.trim().to_string(), expiry });
+                self.send(Command::SetStatusNote {
+                    message: text.trim().to_string(),
+                    expiry,
+                });
             }
             if !current.is_empty() && ui.button("Clear").clicked() {
                 if let Some(p) = self.media.presence.get_mut(&self.me_mri) {
                     p.note.clear();
                 }
                 self.note_draft = Some(String::new());
-                self.send(Command::SetStatusNote { message: String::new(), expiry: None });
+                self.send(Command::SetStatusNote {
+                    message: String::new(),
+                    expiry: None,
+                });
             }
         });
     }
 
     /// "Delete this message?" for one of my messages, asked once before it goes.
     fn confirm_message_delete(&mut self, ctx: &egui::Context) {
-        let Some((chat_id, message_id)) = self.confirm_delete_msg.clone() else { return };
+        let Some((chat_id, message_id)) = self.confirm_delete_msg.clone() else {
+            return;
+        };
         let mut answer: Option<bool> = None;
         egui::Window::new("Delete this message?")
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.label(RichText::new("Everyone in the chat will see that a message was deleted.").color(fg_2()));
+                ui.label(
+                    RichText::new("Everyone in the chat will see that a message was deleted.")
+                        .color(fg_2()),
+                );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().button_padding = Vec2::new(16.0, 5.0);
-                    let delete = egui::Button::new(RichText::new("Delete").color(fg_on_brand()).strong()).fill(fg_error()).corner_radius(CornerRadius::same(RADIUS));
+                    let delete =
+                        egui::Button::new(RichText::new("Delete").color(fg_on_brand()).strong())
+                            .fill(fg_error())
+                            .corner_radius(CornerRadius::same(RADIUS));
                     if ui.add(delete).clicked() {
                         answer = Some(true);
                     }
@@ -1869,12 +2329,19 @@ impl TeamsApp {
         match answer {
             Some(true) => {
                 self.confirm_delete_msg = None;
-                if let Some(m) = self.messages.get_mut(&chat_id).and_then(|l| l.iter_mut().find(|m| m.id == message_id)) {
+                if let Some(m) = self
+                    .messages
+                    .get_mut(&chat_id)
+                    .and_then(|l| l.iter_mut().find(|m| m.id == message_id))
+                {
                     m.text = "This message has been deleted.".into();
                     m.is_event = true;
                     m.reactions.clear();
                 }
-                self.send(Command::DeleteMessage { chat_id, message_id });
+                self.send(Command::DeleteMessage {
+                    chat_id,
+                    message_id,
+                });
             }
             Some(false) => self.confirm_delete_msg = None,
             None => {}
@@ -1887,7 +2354,11 @@ impl TeamsApp {
             .exact_height(TITLE_BAR_H)
             // No vertical margin: the search box would make the content taller than the bar,
             // and egui then leaves the overflow as a gap under it.
-            .frame(Frame::new().fill(bg_5()).inner_margin(Margin::symmetric(12, 0)))
+            .frame(
+                Frame::new()
+                    .fill(bg_5())
+                    .inner_margin(Margin::symmetric(12, 0)),
+            )
             .show_separator_line(false)
             .show(ctx, |ui| {
                 let bar = ui.max_rect();
@@ -1901,138 +2372,211 @@ impl TeamsApp {
                 if unicorn {
                     crate::unicorn::top_bar(ui.painter(), full);
                     let y = full.bottom() - crate::unicorn::DIVIDER / 2.0;
-                    crate::unicorn::divider(ui.painter(), egui::pos2(full.left(), y), egui::pos2(full.right(), y));
+                    crate::unicorn::divider(
+                        ui.painter(),
+                        egui::pos2(full.left(), y),
+                        egui::pos2(full.right(), y),
+                    );
                 } else {
-                    ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, stroke_2()));
+                    ui.painter().hline(
+                        bar.x_range(),
+                        bar.bottom() - 0.5,
+                        Stroke::new(1.0_f32, stroke_2()),
+                    );
                 }
                 // Where the logo ends, the search box sits and the buttons on the right begin,
                 // for unicorn mode's friends.
-                let (logo_right, search, tools_left) = ui.horizontal_centered(|ui| {
-                    if own_chrome && crate::chrome::ON_LEFT {
-                        crate::chrome::buttons(ui);
-                        ui.add_space(10.0);
-                    }
-                    logo(ui);
-                    let logo_right = ui.min_rect().right();
-                    let search_w = (ui.available_width() - 120.0).clamp(160.0, 680.0);
-                    let pad = ((ui.available_width() - search_w) / 2.0 - 40.0).max(8.0);
-                    ui.add_space(pad);
-                    let search = Frame::new()
-                        .fill(bg_1())
-                        .corner_radius(CornerRadius::same(RADIUS))
-                        .inner_margin(Margin::symmetric(10, 6))
-                        .show(ui, |ui| {
-                            ui.set_width(search_w - 20.0);
-                            ui.horizontal(|ui| {
-                                crate::icons::show(ui, crate::icons::Icon::Search, 16.0, fg_3());
-                                let text_w = ui.available_width() - if self.filter.is_empty() { 0.0 } else { 24.0 };
-                                // The arrows pick a result in the list; Enter then opens it
-                                // instead of searching messages. Taken before the field sees
-                                // them, which would move its cursor.
-                                let search_id = ui.make_persistent_id("title-search");
-                                let in_chats = self.view == View::Chat;
-                                if in_chats && !self.filter.trim().is_empty() && ui.memory(|m| m.has_focus(search_id)) {
-                                    let (down, up) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowDown), i.consume_key(Modifiers::NONE, Key::ArrowUp)));
-                                    let at = self.search_pick.as_ref().and_then(|k| self.search_hits.iter().position(|h| h == k));
-                                    let next = match (down, up, at) {
-                                        (true, _, None) => Some(0),
-                                        (true, _, Some(n)) => Some((n + 1).min(self.search_hits.len().saturating_sub(1))),
-                                        (_, true, Some(n)) => n.checked_sub(1),
-                                        _ => at,
-                                    };
-                                    if down || up {
-                                        self.search_pick = next.and_then(|n| self.search_hits.get(n)).cloned();
-                                        self.search_pick_moved = true;
-                                    }
-                                }
-                                let box_ = ui.add(
-                                    TextEdit::singleline(&mut self.filter)
-                                        .hint_text("Search (Ctrl+Alt+E) · Enter searches messages")
-                                        .frame(false)
-                                        .desired_width(text_w)
-                                        .id(search_id),
-                                );
-                                if !self.filter.is_empty() && theme::close_button(ui, 18.0, fg_3()).on_hover_text("Clear the search").clicked() {
-                                    self.filter.clear();
-                                    // Leaving search results too, back to the chats.
-                                    if self.view == View::Search {
-                                        self.view = View::Chat;
-                                    }
-                                    box_.request_focus();
-                                }
-                                // Web Teams' shortcut (Ctrl+Alt+E), and the desktop app's (Ctrl+E).
-                                let shortcut = ui.input_mut(|i| {
-                                    i.consume_key(Modifiers::CTRL | Modifiers::ALT, Key::E) || i.consume_key(Modifiers::CTRL, Key::E)
-                                });
-                                if shortcut {
-                                    box_.request_focus();
-                                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), box_.id) {
-                                        let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(self.filter.chars().count()));
-                                        state.cursor.set_char_range(Some(all));
-                                        state.store(ui.ctx(), box_.id);
-                                    }
-                                }
-                                if box_.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                                    box_.surrender_focus();
-                                }
-                                if box_.changed() {
-                                    self.search_pick = None;
-                                }
-                                let box_ = box_.on_hover_text("Ctrl+Alt+E or Ctrl+E to search");
-                                if box_.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                    if self.search_pick.is_some() && in_chats {
-                                        self.open_search_pick = true;
-                                    } else {
-                                        search_now = true;
-                                    }
-                                }
-                            });
-                        })
-                        .response
-                        .rect;
-                    let tools_left = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if own_chrome && !crate::chrome::ON_LEFT {
+                let (logo_right, search, tools_left) = ui
+                    .horizontal_centered(|ui| {
+                        if own_chrome && crate::chrome::ON_LEFT {
                             crate::chrome::buttons(ui);
                             ui.add_space(10.0);
                         }
-                        let me = (!self.me_mri.is_empty()).then(|| self.me_mri.clone());
-                        let r = crate::people_ui::avatar(ui, &mut self.media, &self.me_name, me.as_deref(), 32.0, true, bg_5())
-                            .interact(Sense::click());
-                        let tip = format!("{}\n{}", self.me_name, self.me_account);
-                        ui.add_space(4.0);
-                        self.settings.cog(ui);
-                        let r = r.on_hover_text(tip);
-                        egui::Popup::menu(&r).show(|ui| {
-                            ui.label(RichText::new(&self.me_name).font(theme::strong(14.0)));
-                            ui.label(RichText::new(&self.me_account).color(fg_3()).font(theme::caption()));
-                            ui.separator();
-                            if let Some(choice) = crate::people_ui::status_menu(ui, self.media.presence.get(&self.me_mri)) {
-                                // Show it at once; the service's answer follows.
-                                if let (Some(a), Some(p)) = (choice, self.media.presence.get_mut(&self.me_mri)) {
-                                    p.availability = a;
-                                    p.activity = a.as_api().to_string();
+                        logo(ui);
+                        let logo_right = ui.min_rect().right();
+                        let search_w = (ui.available_width() - 120.0).clamp(160.0, 680.0);
+                        let pad = ((ui.available_width() - search_w) / 2.0 - 40.0).max(8.0);
+                        ui.add_space(pad);
+                        let search = Frame::new()
+                            .fill(bg_1())
+                            .corner_radius(CornerRadius::same(RADIUS))
+                            .inner_margin(Margin::symmetric(10, 6))
+                            .show(ui, |ui| {
+                                ui.set_width(search_w - 20.0);
+                                ui.horizontal(|ui| {
+                                    crate::icons::show(
+                                        ui,
+                                        crate::icons::Icon::Search,
+                                        16.0,
+                                        fg_3(),
+                                    );
+                                    let text_w = ui.available_width()
+                                        - if self.filter.is_empty() { 0.0 } else { 24.0 };
+                                    // The arrows pick a result in the list; Enter then opens it
+                                    // instead of searching messages. Taken before the field sees
+                                    // them, which would move its cursor.
+                                    let search_id = ui.make_persistent_id("title-search");
+                                    let in_chats = self.view == View::Chat;
+                                    if in_chats
+                                        && !self.filter.trim().is_empty()
+                                        && ui.memory(|m| m.has_focus(search_id))
+                                    {
+                                        let (down, up) = ui.input_mut(|i| {
+                                            (
+                                                i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                                                i.consume_key(Modifiers::NONE, Key::ArrowUp),
+                                            )
+                                        });
+                                        let at = self.search_pick.as_ref().and_then(|k| {
+                                            self.search_hits.iter().position(|h| h == k)
+                                        });
+                                        let next = match (down, up, at) {
+                                            (true, _, None) => Some(0),
+                                            (true, _, Some(n)) => Some(
+                                                (n + 1)
+                                                    .min(self.search_hits.len().saturating_sub(1)),
+                                            ),
+                                            (_, true, Some(n)) => n.checked_sub(1),
+                                            _ => at,
+                                        };
+                                        if down || up {
+                                            self.search_pick =
+                                                next.and_then(|n| self.search_hits.get(n)).cloned();
+                                            self.search_pick_moved = true;
+                                        }
+                                    }
+                                    let box_ = ui.add(
+                                        TextEdit::singleline(&mut self.filter)
+                                            .hint_text(
+                                                "Search (Ctrl+Alt+E) · Enter searches messages",
+                                            )
+                                            .frame(false)
+                                            .desired_width(text_w)
+                                            .id(search_id),
+                                    );
+                                    if !self.filter.is_empty()
+                                        && theme::close_button(ui, 18.0, fg_3())
+                                            .on_hover_text("Clear the search")
+                                            .clicked()
+                                    {
+                                        self.filter.clear();
+                                        // Leaving search results too, back to the chats.
+                                        if self.view == View::Search {
+                                            self.view = View::Chat;
+                                        }
+                                        box_.request_focus();
+                                    }
+                                    // Web Teams' shortcut (Ctrl+Alt+E), and the desktop app's (Ctrl+E).
+                                    let shortcut = ui.input_mut(|i| {
+                                        i.consume_key(Modifiers::CTRL | Modifiers::ALT, Key::E)
+                                            || i.consume_key(Modifiers::CTRL, Key::E)
+                                    });
+                                    if shortcut {
+                                        box_.request_focus();
+                                        if let Some(mut state) =
+                                            egui::TextEdit::load_state(ui.ctx(), box_.id)
+                                        {
+                                            let all = egui::text::CCursorRange::two(
+                                                egui::text::CCursor::new(0),
+                                                egui::text::CCursor::new(
+                                                    self.filter.chars().count(),
+                                                ),
+                                            );
+                                            state.cursor.set_char_range(Some(all));
+                                            state.store(ui.ctx(), box_.id);
+                                        }
+                                    }
+                                    if box_.has_focus() && ui.input(|i| i.key_pressed(Key::Escape))
+                                    {
+                                        box_.surrender_focus();
+                                    }
+                                    if box_.changed() {
+                                        self.search_pick = None;
+                                    }
+                                    let box_ = box_.on_hover_text("Ctrl+Alt+E or Ctrl+E to search");
+                                    if box_.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+                                    {
+                                        if self.search_pick.is_some() && in_chats {
+                                            self.open_search_pick = true;
+                                        } else {
+                                            search_now = true;
+                                        }
+                                    }
+                                });
+                            })
+                            .response
+                            .rect;
+                        let tools_left =
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if own_chrome && !crate::chrome::ON_LEFT {
+                                    crate::chrome::buttons(ui);
+                                    ui.add_space(10.0);
                                 }
-                                let _ = self.worker.tx.send(Command::SetStatus(choice));
-                            }
-                            ui.separator();
-                            self.status_note_editor(ui);
-                            ui.separator();
-                            if ui.button(format!("About {}", crate::brand::NAME)).clicked() {
-                                self.settings.open_about();
-                            }
-                            if ui.button("Sign out").clicked() {
-                                let _ = self.worker.tx.send(Command::SignOut);
-                            }
-                        });
-                        ui.min_rect().left()
-                    });
-                    (logo_right, search, tools_left.inner)
-                })
-                .inner;
+                                let me = (!self.me_mri.is_empty()).then(|| self.me_mri.clone());
+                                let r = crate::people_ui::avatar(
+                                    ui,
+                                    &mut self.media,
+                                    &self.me_name,
+                                    me.as_deref(),
+                                    32.0,
+                                    true,
+                                    bg_5(),
+                                )
+                                .interact(Sense::click());
+                                let tip = format!("{}\n{}", self.me_name, self.me_account);
+                                ui.add_space(4.0);
+                                self.settings.cog(ui);
+                                let r = r.on_hover_text(tip);
+                                egui::Popup::menu(&r).show(|ui| {
+                                    ui.label(
+                                        RichText::new(&self.me_name).font(theme::strong(14.0)),
+                                    );
+                                    ui.label(
+                                        RichText::new(&self.me_account)
+                                            .color(fg_3())
+                                            .font(theme::caption()),
+                                    );
+                                    ui.separator();
+                                    if let Some(choice) = crate::people_ui::status_menu(
+                                        ui,
+                                        self.media.presence.get(&self.me_mri),
+                                    ) {
+                                        // Show it at once; the service's answer follows.
+                                        if let (Some(a), Some(p)) =
+                                            (choice, self.media.presence.get_mut(&self.me_mri))
+                                        {
+                                            p.availability = a;
+                                            p.activity = a.as_api().to_string();
+                                        }
+                                        let _ = self.worker.tx.send(Command::SetStatus(choice));
+                                    }
+                                    ui.separator();
+                                    self.status_note_editor(ui);
+                                    ui.separator();
+                                    if ui.button(format!("About {}", crate::brand::NAME)).clicked()
+                                    {
+                                        self.settings.open_about();
+                                    }
+                                    if ui.button("Sign out").clicked() {
+                                        let _ = self.worker.tx.send(Command::SignOut);
+                                    }
+                                });
+                                ui.min_rect().left()
+                            });
+                        (logo_right, search, tools_left.inner)
+                    })
+                    .inner;
                 if unicorn {
                     let left = egui::Rangef::new(logo_right, search.left());
                     let right = egui::Rangef::new(search.right(), tools_left);
-                    crate::unicorn::top_bar_friends(ui.painter(), ctx, &mut self.media.emoji, left, right, bar.center().y);
+                    crate::unicorn::top_bar_friends(
+                        ui.painter(),
+                        ctx,
+                        &mut self.media.emoji,
+                        left,
+                        right,
+                        bar.center().y,
+                    );
                 }
             });
         if search_now {
@@ -2047,15 +2591,34 @@ impl TeamsApp {
             return;
         }
         self.view = View::Search;
-        self.search = crate::search_ui::Search { query: query.clone(), loading: true, ..Default::default() };
+        self.search = crate::search_ui::Search {
+            query: query.clone(),
+            loading: true,
+            ..Default::default()
+        };
         self.send(Command::SearchMessages { query, from: 0 });
     }
 
     fn search_list(&mut self, ctx: &egui::Context) {
-        let selected = self.focus_message.as_ref().map(|(c, m, _)| (c.as_str(), m.as_str()));
-        let own = self.chats.iter().find(|c| c.id == crate::api::SELF_CHAT_ID).cloned();
-        let own_selected = self.selected.as_deref() == Some(crate::api::SELF_CHAT_ID) && self.focus_message.is_none();
-        let action = crate::search_ui::panel(ctx, &self.search, &mut self.media, &self.chats, selected, own.as_ref().map(|c| (c, own_selected)));
+        let selected = self
+            .focus_message
+            .as_ref()
+            .map(|(c, m, _)| (c.as_str(), m.as_str()));
+        let own = self
+            .chats
+            .iter()
+            .find(|c| c.id == crate::api::SELF_CHAT_ID)
+            .cloned();
+        let own_selected = self.selected.as_deref() == Some(crate::api::SELF_CHAT_ID)
+            && self.focus_message.is_none();
+        let action = crate::search_ui::panel(
+            ctx,
+            &self.search,
+            &mut self.media,
+            &self.chats,
+            selected,
+            own.as_ref().map(|c| (c, own_selected)),
+        );
         match action {
             Some(crate::search_ui::SearchAction::Close) => {
                 self.view = View::Chat;
@@ -2079,12 +2642,18 @@ impl TeamsApp {
 
     /// Opens a found message's chat at that message.
     fn open_search_hit(&mut self, i: usize) {
-        let Some(hit) = self.search.page.hits.get(i).cloned() else { return };
+        let Some(hit) = self.search.page.hits.get(i).cloned() else {
+            return;
+        };
         // A chat the list doesn't have (an old or hidden one) still opens.
         if !self.chats.iter().any(|c| c.id == hit.chat_id) {
             let chat = Chat {
                 id: hit.chat_id.clone(),
-                title: if hit.thread_type == "chat" { hit.sender.clone() } else { "Conversation".into() },
+                title: if hit.thread_type == "chat" {
+                    hit.sender.clone()
+                } else {
+                    "Conversation".into()
+                },
                 preview: String::new(),
                 last_time_ms: hit.time.map(|t| t.timestamp_millis()),
                 unread: false,
@@ -2109,13 +2678,21 @@ impl TeamsApp {
             .exact_width(RAIL_W)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::new().fill(bg_5()).inner_margin(Margin::symmetric(4, 4)))
+            .frame(
+                Frame::new()
+                    .fill(bg_5())
+                    .inner_margin(Margin::symmetric(4, 4)),
+            )
             .show(ctx, |ui| {
                 if crate::unicorn::on(ctx) {
                     let rail = ui.max_rect().expand(4.0);
                     crate::unicorn::side_panel(ui.painter(), rail, 150);
                     let x = rail.right() - crate::unicorn::DIVIDER / 2.0;
-                    crate::unicorn::divider(ui.painter(), egui::pos2(x, rail.top()), egui::pos2(x, rail.bottom()));
+                    crate::unicorn::divider(
+                        ui.painter(),
+                        egui::pos2(x, rail.top()),
+                        egui::pos2(x, rail.bottom()),
+                    );
                 }
                 ui.vertical_centered(|ui| {
                     // The badge counts what hasn't been seen: opening Activity sees everything in
@@ -2125,11 +2702,35 @@ impl TeamsApp {
                     let activity_unread = self
                         .feed
                         .iter()
-                        .filter(|a| !a.read && !seen.contains(&a.id) && !crate::feed::from_hidden(a, &self.chats, &self.settings.settings))
+                        .filter(|a| {
+                            !a.read
+                                && !seen.contains(&a.id)
+                                && !crate::feed::from_hidden(
+                                    a,
+                                    &self.chats,
+                                    &self.settings.settings,
+                                )
+                        })
                         .count();
-                    if rail_item(ui, Icon::Alert, Icon::AlertFilled, "Activity", self.view == View::Activity, activity_unread).clicked() {
+                    if rail_item(
+                        ui,
+                        Icon::Alert,
+                        Icon::AlertFilled,
+                        "Activity",
+                        self.view == View::Activity,
+                        activity_unread,
+                    )
+                    .clicked()
+                    {
                         self.view = View::Activity;
-                        let new: Vec<String> = self.feed.iter().filter(|a| !a.read && !self.settings.settings.activity_seen.contains(&a.id)).map(|a| a.id.clone()).collect();
+                        let new: Vec<String> = self
+                            .feed
+                            .iter()
+                            .filter(|a| {
+                                !a.read && !self.settings.settings.activity_seen.contains(&a.id)
+                            })
+                            .map(|a| a.id.clone())
+                            .collect();
                         if !new.is_empty() {
                             let seen = &mut self.settings.settings.activity_seen;
                             seen.extend(new);
@@ -2146,15 +2747,39 @@ impl TeamsApp {
                         .iter()
                         .filter(|c| c.unread && (c.team.is_none() || settings.channel_visible(c)))
                         .count();
-                    if rail_item(ui, Icon::Chat, Icon::ChatFilled, "Chat", self.view == View::Chat, chats_unread).clicked() {
+                    if rail_item(
+                        ui,
+                        Icon::Chat,
+                        Icon::ChatFilled,
+                        "Chat",
+                        self.view == View::Chat,
+                        chats_unread,
+                    )
+                    .clicked()
+                    {
                         self.view = View::Chat;
                     }
-                    if rail_item(ui, Icon::Calendar, Icon::Calendar, "Calendar", self.view == View::Calendar, 0).clicked() {
+                    if rail_item(
+                        ui,
+                        Icon::Calendar,
+                        Icon::Calendar,
+                        "Calendar",
+                        self.view == View::Calendar,
+                        0,
+                    )
+                    .clicked()
+                    {
                         self.view = View::Calendar;
                     }
                     if crate::unicorn::on(ui.ctx()) {
                         let used = ui.min_rect().bottom();
-                        crate::unicorn::rail_friends(ui.painter(), ui.ctx(), &mut self.media.emoji, ui.max_rect(), used);
+                        crate::unicorn::rail_friends(
+                            ui.painter(),
+                            ui.ctx(),
+                            &mut self.media.emoji,
+                            ui.max_rect(),
+                            used,
+                        );
                     }
                 });
             });
@@ -2171,7 +2796,12 @@ impl TeamsApp {
                 let panel = ui.max_rect();
                 list_panel_backdrop(ui, panel);
                 Frame::new()
-                    .inner_margin(Margin { left: 20, right: 12, top: 14, bottom: 10 })
+                    .inner_margin(Margin {
+                        left: 20,
+                        right: 12,
+                        top: 14,
+                        bottom: 10,
+                    })
                     .show(ui, |ui| {
                         crate::unicorn::heading(ui, "Activity", theme::strong(20.0), fg_1());
                     });
@@ -2194,7 +2824,9 @@ impl TeamsApp {
     /// What clicking an Activity entry does: marks it read and opens where it happened, a
     /// chat or channel, or for a calendar entry its meeting in the calendar.
     fn open_activity(&mut self, i: usize) {
-        let Some(a) = self.feed.get(i).cloned() else { return };
+        let Some(a) = self.feed.get(i).cloned() else {
+            return;
+        };
         self.activity_clicked = Some(a.id.clone());
         if !a.read {
             self.feed[i].read = true;
@@ -2224,7 +2856,8 @@ impl TeamsApp {
                 preview: String::new(),
                 last_time_ms: Some(a.time_ms),
                 unread: false,
-                partner: (a.thread_type == "chat" && a.roster_count <= 2).then(|| a.user_mri.clone()),
+                partner: (a.thread_type == "chat" && a.roster_count <= 2)
+                    .then(|| a.user_mri.clone()),
                 team: None,
                 team_id: None,
                 shown_in_teams: false,
@@ -2244,7 +2877,11 @@ impl TeamsApp {
         let mut person_clicked: Option<crate::people::Person> = None;
         // The search's results in the order listed, for the arrow keys.
         let mut hits: Vec<SearchHit> = Vec::new();
-        let pick = if self.filter.trim().is_empty() { None } else { self.search_pick.clone() };
+        let pick = if self.filter.trim().is_empty() {
+            None
+        } else {
+            self.search_pick.clone()
+        };
         let picked = |hit: &SearchHit| pick.as_deref() == Some(hit.key().as_str());
         let scroll_to_pick = std::mem::take(&mut self.search_pick_moved);
         // A chat whose X was clicked: (id, its newest message's time).
@@ -2283,13 +2920,21 @@ impl TeamsApp {
                         });
                     });
                 // The filters: chats, channels or both (remembered).
-                let (mut show_chats, mut show_channels) =
-                    (self.settings.settings.show_chats, self.settings.settings.show_channels);
-                let unread_chats = self.chats.iter().filter(|c| c.team.is_none() && c.unread).count();
+                let (mut show_chats, mut show_channels) = (
+                    self.settings.settings.show_chats,
+                    self.settings.settings.show_channels,
+                );
+                let unread_chats = self
+                    .chats
+                    .iter()
+                    .filter(|c| c.team.is_none() && c.unread)
+                    .count();
                 let unread_channels = self
                     .chats
                     .iter()
-                    .filter(|c| c.team.is_some() && c.unread && self.settings.settings.channel_visible(c))
+                    .filter(|c| {
+                        c.team.is_some() && c.unread && self.settings.settings.channel_visible(c)
+                    })
                     .count();
                 ui.horizontal(|ui| {
                     ui.add_space(20.0);
@@ -2300,7 +2945,8 @@ impl TeamsApp {
                     if filter_chip(ui, "Channels", show_channels, unread_channels).clicked() {
                         show_channels = !show_channels;
                     }
-                    let shown_unread = if show_chats { unread_chats } else { 0 } + if show_channels { unread_channels } else { 0 };
+                    let shown_unread = if show_chats { unread_chats } else { 0 }
+                        + if show_channels { unread_channels } else { 0 };
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(12.0);
                         if unread_button(ui, shown_unread, self.unread_only).clicked() {
@@ -2308,7 +2954,12 @@ impl TeamsApp {
                         }
                     });
                 });
-                if (show_chats, show_channels) != (self.settings.settings.show_chats, self.settings.settings.show_channels) {
+                if (show_chats, show_channels)
+                    != (
+                        self.settings.settings.show_chats,
+                        self.settings.settings.show_channels,
+                    )
+                {
                     self.settings.settings.show_chats = show_chats;
                     self.settings.settings.show_channels = show_channels;
                     let _ = self.settings.settings.save();
@@ -2321,7 +2972,11 @@ impl TeamsApp {
                 }
                 let needle = self.filter.trim().to_string();
                 let matches = |c: &&Chat| {
-                    needle.is_empty() || crate::name_match::matches(&needle, &[&c.title]) || c.team.as_ref().is_some_and(|t| crate::name_match::matches(&needle, &[t]))
+                    needle.is_empty()
+                        || crate::name_match::matches(&needle, &[&c.title])
+                        || c.team
+                            .as_ref()
+                            .is_some_and(|t| crate::name_match::matches(&needle, &[t]))
                 };
                 if let Some(query) = self.directory.tick(ctx, &needle) {
                     let _ = self.worker.tx.send(Command::SearchPeople { query });
@@ -2332,12 +2987,25 @@ impl TeamsApp {
                     .show(ui, |ui| {
                         ui.add_space(2.0);
                         // Meetings going on in my chats, at the top, as Teams shows them.
-                        let live: Vec<Chat> = self.chats.iter().filter(|c| c.meetup.is_some()).take(3).cloned().collect();
+                        let live: Vec<Chat> = self
+                            .chats
+                            .iter()
+                            .filter(|c| c.meetup.is_some())
+                            .take(3)
+                            .cloned()
+                            .collect();
                         for chat in &live {
                             // Who started it and when: asked for once a minute while it shows.
-                            if self.meeting_info_asked.get(&chat.id).is_none_or(|t| t.elapsed() > MEETING_INFO_EVERY) {
-                                self.meeting_info_asked.insert(chat.id.clone(), Instant::now());
-                                let _ = self.worker.tx.send(Command::MeetingInfo { thread_id: chat.id.clone() });
+                            if self
+                                .meeting_info_asked
+                                .get(&chat.id)
+                                .is_none_or(|t| t.elapsed() > MEETING_INFO_EVERY)
+                            {
+                                self.meeting_info_asked
+                                    .insert(chat.id.clone(), Instant::now());
+                                let _ = self.worker.tx.send(Command::MeetingInfo {
+                                    thread_id: chat.id.clone(),
+                                });
                             }
                             let info = self.meeting_info.get(&chat.id).cloned();
                             let presence = if self.call.of_chat(&chat.id) {
@@ -2352,7 +3020,8 @@ impl TeamsApp {
                                 Some(StripAction::ShowCall) => self.call.stage = true,
                                 Some(StripAction::Join) => {
                                     if let Some(meetup) = chat.meetup.clone() {
-                                        self.pending_join = Some((meetup, chat.title.clone(), chat.id.clone()));
+                                        self.pending_join =
+                                            Some((meetup, chat.title.clone(), chat.id.clone()));
                                     }
                                 }
                                 None => {}
@@ -2361,11 +3030,18 @@ impl TeamsApp {
                         if !show_chats && !show_channels {
                             ui.add_space(16.0);
                             ui.vertical_centered(|ui| {
-                                ui.label(RichText::new("Turn on Chats or Channels above.").color(fg_3()));
+                                ui.label(
+                                    RichText::new("Turn on Chats or Channels above.").color(fg_3()),
+                                );
                             });
                         }
                         // My own chat (notes) stays on top, whatever the search or filter.
-                        if let Some(own) = self.chats.iter().find(|c| c.id == crate::api::SELF_CHAT_ID).cloned() {
+                        if let Some(own) = self
+                            .chats
+                            .iter()
+                            .find(|c| c.id == crate::api::SELF_CHAT_ID)
+                            .cloned()
+                        {
                             let selected = self.selected.as_deref() == Some(own.id.as_str());
                             let row = chat_row(ui, &mut self.media, &own, selected);
                             rows.push((own.id.clone(), ui.clip_rect().intersect(row.rect)));
@@ -2396,7 +3072,11 @@ impl TeamsApp {
                             }
                             // Searching shows every match; otherwise the most recent few.
                             let all = self.chats_expanded || !needle.is_empty() || unread_only;
-                            let count = if all { chats.len() } else { chats.len().min(limit) };
+                            let count = if all {
+                                chats.len()
+                            } else {
+                                chats.len().min(limit)
+                            };
                             for chat in &chats[..count] {
                                 let selected = self.selected.as_deref() == Some(chat.id.as_str());
                                 let row = chat_row(ui, &mut self.media, chat, selected);
@@ -2419,9 +3099,18 @@ impl TeamsApp {
                                 self.directory
                                     .found
                                     .iter()
-                                    .filter(|p| !chats.iter().any(|c| c.partner.as_deref() == Some(p.mri.as_str())))
+                                    .filter(|p| {
+                                        !chats
+                                            .iter()
+                                            .any(|c| c.partner.as_deref() == Some(p.mri.as_str()))
+                                    })
                                     // Found for earlier text while the next search is out.
-                                    .filter(|p| crate::name_match::matches(&needle.replace('"', ""), &[&p.name, &p.email]))
+                                    .filter(|p| {
+                                        crate::name_match::matches(
+                                            &needle.replace('"', ""),
+                                            &[&p.name, &p.email],
+                                        )
+                                    })
                                     .cloned()
                                     .collect()
                             };
@@ -2431,7 +3120,9 @@ impl TeamsApp {
                                     ui.label(RichText::new("No chats").color(fg_3()));
                                 });
                             }
-                            if !people.is_empty() || (!needle.is_empty() && self.directory.searching) {
+                            if !people.is_empty()
+                                || (!needle.is_empty() && self.directory.searching)
+                            {
                                 section_caption(ui, "People");
                                 if people.is_empty() {
                                     ui.horizontal(|ui| {
@@ -2458,7 +3149,14 @@ impl TeamsApp {
                                         format!("Show more ({})", chats.len() - limit)
                                     };
                                     if ui
-                                        .add(egui::Button::new(RichText::new(label).font(theme::caption()).color(brand())).frame(false))
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(label)
+                                                    .font(theme::caption())
+                                                    .color(brand()),
+                                            )
+                                            .frame(false),
+                                        )
                                         .clicked()
                                     {
                                         self.chats_expanded = !self.chats_expanded;
@@ -2471,16 +3169,30 @@ impl TeamsApp {
                             let channels: Vec<&Chat> = self
                                 .chats
                                 .iter()
-                                .filter(|c| c.team.is_some() && settings.channel_visible(c) && (!self.unread_only || c.unread))
+                                .filter(|c| {
+                                    c.team.is_some()
+                                        && settings.channel_visible(c)
+                                        && (!self.unread_only || c.unread)
+                                })
                                 .filter(matches)
                                 .collect();
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 ui.add_space(20.0);
-                                crate::unicorn::heading(ui, "Channels", theme::strong(12.0), fg_3());
+                                crate::unicorn::heading(
+                                    ui,
+                                    "Channels",
+                                    theme::strong(12.0),
+                                    fg_3(),
+                                );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.add_space(12.0);
-                                    if crate::settings_ui::small_cog(ui, "Choose teams and channels").clicked() {
+                                    if crate::settings_ui::small_cog(
+                                        ui,
+                                        "Choose teams and channels",
+                                    )
+                                    .clicked()
+                                    {
                                         open_config = Some(crate::channel_config::Page::Teams);
                                     }
                                 });
@@ -2492,17 +3204,32 @@ impl TeamsApp {
                                     ui.add_space(6.0);
                                     ui.horizontal(|ui| {
                                         ui.add_space(20.0);
-                                        let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                                        let (r, _) = ui
+                                            .allocate_exact_size(Vec2::splat(18.0), Sense::hover());
                                         team_tile(ui.painter(), r, team.unwrap_or(""));
-                                        ui.label(RichText::new(team.unwrap_or("")).font(theme::strong(13.0)).color(fg_2()));
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            ui.add_space(12.0);
-                                            if crate::settings_ui::small_cog(ui, "Choose this team's channels").clicked() {
-                                                if let Some(id) = chat.team_id.clone() {
-                                                    open_config = Some(crate::channel_config::Page::Team(id));
+                                        ui.label(
+                                            RichText::new(team.unwrap_or(""))
+                                                .font(theme::strong(13.0))
+                                                .color(fg_2()),
+                                        );
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                ui.add_space(12.0);
+                                                if crate::settings_ui::small_cog(
+                                                    ui,
+                                                    "Choose this team's channels",
+                                                )
+                                                .clicked()
+                                                {
+                                                    if let Some(id) = chat.team_id.clone() {
+                                                        open_config = Some(
+                                                            crate::channel_config::Page::Team(id),
+                                                        );
+                                                    }
                                                 }
-                                            }
-                                        });
+                                            },
+                                        );
                                     });
                                 }
                                 let selected = self.selected.as_deref() == Some(chat.id.as_str());
@@ -2535,7 +3262,11 @@ impl TeamsApp {
         // The pick is a result, not a place in the list, so results arriving above it don't
         // move it; it goes when its result leaves the list.
         self.search_hits = hits.iter().map(SearchHit::key).collect();
-        if self.search_pick.as_ref().is_some_and(|k| !self.search_hits.contains(k)) {
+        if self
+            .search_pick
+            .as_ref()
+            .is_some_and(|k| !self.search_hits.contains(k))
+        {
             self.search_pick = None;
         }
         if std::mem::take(&mut self.open_search_pick) {
@@ -2578,7 +3309,15 @@ impl TeamsApp {
             let mut changed = false;
             let outcome = egui::CentralPanel::default()
                 .frame(Frame::new().fill(bg_1()))
-                .show(ctx, |ui| crate::channel_config::show(ui, &page, &self.chats, &mut self.settings.settings, &mut changed))
+                .show(ctx, |ui| {
+                    crate::channel_config::show(
+                        ui,
+                        &page,
+                        &self.chats,
+                        &mut self.settings.settings,
+                        &mut changed,
+                    )
+                })
                 .inner;
             if changed {
                 let _ = self.settings.settings.save();
@@ -2617,11 +3356,20 @@ impl TeamsApp {
                             let team = chat.as_ref().and_then(|c| c.team.clone());
                             match &team {
                                 Some(t) => {
-                                    let (r, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+                                    let (r, _) =
+                                        ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
                                     team_tile(ui.painter(), r, t);
                                 }
                                 None => {
-                                    crate::people_ui::avatar_with_card(ui, &mut self.media, &title, partner.as_deref(), 32.0, true, bg_1());
+                                    crate::people_ui::avatar_with_card(
+                                        ui,
+                                        &mut self.media,
+                                        &title,
+                                        partner.as_deref(),
+                                        32.0,
+                                        true,
+                                        bg_1(),
+                                    );
                                 }
                             }
                             ui.add_space(4.0);
@@ -2639,24 +3387,45 @@ impl TeamsApp {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let busy = self.call.active();
                                     if crate::call_ui::join_button(ui, !busy).clicked() && !busy {
-                                        self.pending_join = Some((meetup, title.clone(), chat_id.clone()));
+                                        self.pending_join =
+                                            Some((meetup, title.clone(), chat_id.clone()));
                                     }
                                 });
                             } else if let Some(mri) = partner.filter(|p| *p != self.me_mri) {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let busy = self.call.active();
                                     let tip = |r: egui::Response, what: &str| {
-                                        if busy { r.on_hover_text("You're already in a call") } else { r.on_hover_text(format!("{what} {title}")) }
+                                        if busy {
+                                            r.on_hover_text("You're already in a call")
+                                        } else {
+                                            r.on_hover_text(format!("{what} {title}"))
+                                        }
                                     };
-                                    let audio = tip(crate::call_ui::call_button(ui, !busy, Icon::Call, "Call"), "Call");
+                                    let audio = tip(
+                                        crate::call_ui::call_button(ui, !busy, Icon::Call, "Call"),
+                                        "Call",
+                                    );
                                     ui.add_space(6.0);
-                                    let video = tip(crate::call_ui::call_button(ui, !busy, Icon::Video, "Video"), "Video call");
+                                    let video = tip(
+                                        crate::call_ui::call_button(
+                                            ui,
+                                            !busy,
+                                            Icon::Video,
+                                            "Video",
+                                        ),
+                                        "Video call",
+                                    );
                                     if !busy && (audio.clicked() || video.clicked()) {
                                         self.call.wants_camera = video.clicked();
                                         self.call.joining = false;
                                         self.call.chat_id = Some(chat_id.clone());
                                         self.call.callee_mri = Some(mri.clone());
-                                        let _ = self.worker.tx.send(Command::StartCall { mri, name: title.clone(), test: false, video: video.clicked() });
+                                        let _ = self.worker.tx.send(Command::StartCall {
+                                            mri,
+                                            name: title.clone(),
+                                            test: false,
+                                            video: video.clicked(),
+                                        });
                                     }
                                 });
                             }
@@ -2678,14 +3447,27 @@ impl TeamsApp {
 
                 self.conversation_rect = Some(ui.max_rect());
                 let pending = self.pending.get(&chat_id);
-                let has_picture = pending.is_some_and(|p| p.iter().any(|f| crate::attachments::is_picture(f)));
-                let has_other = pending.is_some_and(|p| p.iter().any(|f| !crate::attachments::is_picture(f)));
+                let has_picture =
+                    pending.is_some_and(|p| p.iter().any(|f| crate::attachments::is_picture(f)));
+                let has_other =
+                    pending.is_some_and(|p| p.iter().any(|f| !crate::attachments::is_picture(f)));
                 // Until it's been drawn once: a guess from what it holds.
-                let guess = 76.0
-                    + if has_picture { crate::media_ui::PREVIEW_ROW_H } else { 0.0 }
-                    + if has_other { 40.0 } else { 0.0 }
-                    + if self.notice.is_some() { 30.0 } else { 0.0 }
-                    + if self.reply_to.as_ref().is_some_and(|(c, _, _)| *c == chat_id) { 26.0 } else { 0.0 };
+                let guess =
+                    76.0 + if has_picture {
+                        crate::media_ui::PREVIEW_ROW_H
+                    } else {
+                        0.0
+                    } + if has_other { 40.0 } else { 0.0 }
+                        + if self.notice.is_some() { 30.0 } else { 0.0 }
+                        + if self
+                            .reply_to
+                            .as_ref()
+                            .is_some_and(|(c, _, _)| *c == chat_id)
+                        {
+                            26.0
+                        } else {
+                            0.0
+                        };
                 let compose_h = self.compose_heights.get("chat").copied().unwrap_or(guess);
                 let list_h = (ui.available_height() - compose_h).max(80.0);
                 ui.allocate_ui(Vec2::new(ui.available_width(), list_h), |ui| {
@@ -2697,7 +3479,9 @@ impl TeamsApp {
 
     fn new_chat_pane(&mut self, ctx: &egui::Context) {
         use crate::new_chat::Outcome;
-        let Some(nc) = self.new_chat.as_mut() else { return };
+        let Some(nc) = self.new_chat.as_mut() else {
+            return;
+        };
         let media = &mut self.media;
         let outcome = egui::CentralPanel::default()
             .frame(Frame::new().fill(bg_1()))
@@ -2717,7 +3501,10 @@ impl TeamsApp {
         let existing = self
             .chats
             .iter()
-            .find(|c| c.partner.as_deref() == Some(person.mri.as_str()) && c.id != crate::api::SELF_CHAT_ID)
+            .find(|c| {
+                c.partner.as_deref() == Some(person.mri.as_str())
+                    && c.id != crate::api::SELF_CHAT_ID
+            })
             .map(|c| c.id.clone());
         match existing {
             Some(id) => {
@@ -2748,24 +3535,47 @@ impl TeamsApp {
             self.last_messages_poll = None;
             self.scroll_to_bottom = true;
         }
-        let title = self.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+        let title = self
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .map(|c| c.title.clone())
+            .unwrap_or_default();
         egui::SidePanel::right("call-chat-panel")
             .exact_width(380.0)
             .resizable(false)
             .frame(Frame::new().fill(bg_1()))
             .show(ctx, |ui| {
-                Frame::new().inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Chat").font(theme::strong(15.0)).color(fg_1()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if crate::icons::button(ui, Icon::Dismiss, 18.0, fg_3()).on_hover_text("Close").clicked() {
-                                self.call.side = crate::call_ui::Side::Nothing;
-                            }
+                Frame::new()
+                    .inner_margin(Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Chat")
+                                    .font(theme::strong(15.0))
+                                    .color(fg_1()),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if crate::icons::button(ui, Icon::Dismiss, 18.0, fg_3())
+                                    .on_hover_text("Close")
+                                    .clicked()
+                                {
+                                    self.call.side = crate::call_ui::Side::Nothing;
+                                }
+                            });
                         });
                     });
-                });
                 self.conversation_rect = Some(ui.max_rect());
-                let guess = 76.0 + if self.reply_to.as_ref().is_some_and(|(c, _, _)| *c == chat_id) { 26.0 } else { 0.0 };
+                let guess = 76.0
+                    + if self
+                        .reply_to
+                        .as_ref()
+                        .is_some_and(|(c, _, _)| *c == chat_id)
+                    {
+                        26.0
+                    } else {
+                        0.0
+                    };
                 let compose_h = self.compose_heights.get("call").copied().unwrap_or(guess);
                 let list_h = (ui.available_height() - compose_h).max(80.0);
                 ui.allocate_ui(Vec2::new(ui.available_width(), list_h), |ui| {
@@ -2776,7 +3586,10 @@ impl TeamsApp {
     }
 
     fn message_list(&mut self, ui: &mut egui::Ui, chat_id: &str) {
-        let is_channel = self.chats.iter().any(|c| c.id == chat_id && c.team.is_some());
+        let is_channel = self
+            .chats
+            .iter()
+            .any(|c| c.id == chat_id && c.team.is_some());
         let mut reply_clicked: Option<(String, String)> = None;
         let messages = self.messages.get(chat_id);
         let load_error = self.message_errors.get(chat_id).cloned();
@@ -2800,91 +3613,128 @@ impl TeamsApp {
         let content_h = Frame::new().fill(bg_3()).show(ui, |ui| {
             crate::unicorn::wallpaper(ui, &mut self.media.emoji);
             ui.set_min_size(ui.available_size());
-            scroll.show(ui, |ui| {
-                let content_w = (width - 40.0).min(1000.0);
-                let side = ((width - content_w) / 2.0).max(20.0);
-                Frame::new()
-                    .inner_margin(Margin { left: 0, right: 0, top: 16, bottom: 16 })
-                    .show(ui, |ui| centered_column(ui, side, content_w, |ui| {
-                        ui.set_width(content_w);
-                        let Some(messages) = messages else {
-                            ui.add_space(40.0);
-                            ui.vertical_centered(|ui| match &load_error {
-                                Some(e) => {
-                                    ui.label(RichText::new("Couldn't load this chat. Trying again…").color(fg_2()));
-                                    ui.label(RichText::new(e).font(theme::caption()).color(fg_3()));
+            scroll
+                .show(ui, |ui| {
+                    let content_w = (width - 40.0).min(1000.0);
+                    let side = ((width - content_w) / 2.0).max(20.0);
+                    Frame::new()
+                        .inner_margin(Margin {
+                            left: 0,
+                            right: 0,
+                            top: 16,
+                            bottom: 16,
+                        })
+                        .show(ui, |ui| {
+                            centered_column(ui, side, content_w, |ui| {
+                                ui.set_width(content_w);
+                                let Some(messages) = messages else {
+                                    ui.add_space(40.0);
+                                    ui.vertical_centered(|ui| match &load_error {
+                                        Some(e) => {
+                                            ui.label(
+                                                RichText::new(
+                                                    "Couldn't load this chat. Trying again…",
+                                                )
+                                                .color(fg_2()),
+                                            );
+                                            ui.label(
+                                                RichText::new(e)
+                                                    .font(theme::caption())
+                                                    .color(fg_3()),
+                                            );
+                                        }
+                                        None => {
+                                            ui.add(egui::Spinner::new().color(brand()));
+                                        }
+                                    });
+                                    return;
+                                };
+                                if messages.is_empty() && outgoing.is_none_or(|o| o.is_empty()) {
+                                    ui.add_space(40.0);
+                                    ui.vertical_centered(|ui| {
+                                        ui.label(RichText::new("No messages yet").color(fg_3()));
+                                    });
                                 }
-                                None => {
-                                    ui.add(egui::Spinner::new().color(brand()));
-                                }
-                            });
-                            return;
-                        };
-                        if messages.is_empty() && outgoing.is_none_or(|o| o.is_empty()) {
-                            ui.add_space(40.0);
-                            ui.vertical_centered(|ui| {
-                                ui.label(RichText::new("No messages yet").color(fg_3()));
-                            });
-                        }
-                        if is_channel {
-                            for post in channel_posts(messages) {
-                                if channel_post(ui, &mut self.media, &post, content_w) {
-                                    reply_clicked = Some((post.root_id.clone(), post.author()));
-                                }
-                            }
-                        }
-                        let mut prev: Option<&Message> = None;
-                        for m in messages.iter().filter(|_| !is_channel) {
-                            let grouped = prev.is_some_and(|p| {
-                                p.sender_mri == m.sender_mri
-                                    && !p.is_event
-                                    && (m.time_ms - p.time_ms).abs() < 5 * 60 * 1000
-                            });
-                            let top = ui.cursor().top();
-                            // Held so a found message's mark can go behind it once its size is known.
-                            let behind = ui.painter().add(egui::Shape::Noop);
-                            if m.call.is_some() {
-                                call_row(ui, m);
-                            } else if m.is_event {
-                                event_row(ui, m);
-                            } else {
-                                message_row(ui, &mut self.media, m, grouped, content_w, false);
-                            }
-                            if let Some((c, id, shown)) = &mut self.focus_message {
-                                // Search names a message by the id its sender's app gave it.
-                                if c == chat_id && (*id == m.id || *id == m.client_id) {
-                                    let since = *shown.get_or_insert_with(Instant::now);
-                                    let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top());
-                                    // Scrolled to once; marked for a few seconds.
-                                    if since.elapsed() < FOCUS_SCROLL {
-                                        ui.scroll_to_rect(rect, Some(Align::Center));
-                                    }
-                                    if since.elapsed() < FOCUS_MARK {
-                                        ui.painter().set(behind, egui::Shape::rect_filled(rect.expand2(Vec2::new(10.0, 4.0)), CornerRadius::same(RADIUS), found_bg()));
-                                        ui.ctx().request_repaint_after(Duration::from_millis(200));
+                                if is_channel {
+                                    for post in channel_posts(messages) {
+                                        if channel_post(ui, &mut self.media, &post, content_w) {
+                                            reply_clicked =
+                                                Some((post.root_id.clone(), post.author()));
+                                        }
                                     }
                                 }
-                            }
-                            prev = Some(m);
-                        }
-                        if let Some(out) = outgoing {
-                            for o in out {
-                                outgoing_row(ui, o, content_w);
-                            }
-                        }
-                        let end = ui.allocate_response(Vec2::new(1.0, 1.0), Sense::hover());
-                        if jump_to_end {
-                            // Not animated: an animation still running when the jump ends
-                            // would stop short and leave stick-to-bottom off.
-                            end.scroll_to_me_animation(
-                                Some(Align::BOTTOM),
-                                egui::style::ScrollAnimation::none(),
-                            );
-                        }
-                    }));
-            })
-            .content_size
-            .y
+                                let mut prev: Option<&Message> = None;
+                                for m in messages.iter().filter(|_| !is_channel) {
+                                    let grouped = prev.is_some_and(|p| {
+                                        p.sender_mri == m.sender_mri
+                                            && !p.is_event
+                                            && (m.time_ms - p.time_ms).abs() < 5 * 60 * 1000
+                                    });
+                                    let top = ui.cursor().top();
+                                    // Held so a found message's mark can go behind it once its size is known.
+                                    let behind = ui.painter().add(egui::Shape::Noop);
+                                    if m.call.is_some() {
+                                        call_row(ui, m);
+                                    } else if m.is_event {
+                                        event_row(ui, m);
+                                    } else {
+                                        message_row(
+                                            ui,
+                                            &mut self.media,
+                                            m,
+                                            grouped,
+                                            content_w,
+                                            false,
+                                        );
+                                    }
+                                    if let Some((c, id, shown)) = &mut self.focus_message {
+                                        // Search names a message by the id its sender's app gave it.
+                                        if c == chat_id && (*id == m.id || *id == m.client_id) {
+                                            let since = *shown.get_or_insert_with(Instant::now);
+                                            let rect = egui::Rect::from_x_y_ranges(
+                                                ui.max_rect().x_range(),
+                                                top..=ui.cursor().top(),
+                                            );
+                                            // Scrolled to once; marked for a few seconds.
+                                            if since.elapsed() < FOCUS_SCROLL {
+                                                ui.scroll_to_rect(rect, Some(Align::Center));
+                                            }
+                                            if since.elapsed() < FOCUS_MARK {
+                                                ui.painter().set(
+                                                    behind,
+                                                    egui::Shape::rect_filled(
+                                                        rect.expand2(Vec2::new(10.0, 4.0)),
+                                                        CornerRadius::same(RADIUS),
+                                                        found_bg(),
+                                                    ),
+                                                );
+                                                ui.ctx().request_repaint_after(
+                                                    Duration::from_millis(200),
+                                                );
+                                            }
+                                        }
+                                    }
+                                    prev = Some(m);
+                                }
+                                if let Some(out) = outgoing {
+                                    for o in out {
+                                        outgoing_row(ui, o, content_w);
+                                    }
+                                }
+                                let end = ui.allocate_response(Vec2::new(1.0, 1.0), Sense::hover());
+                                if jump_to_end {
+                                    // Not animated: an animation still running when the jump ends
+                                    // would stop short and leave stick-to-bottom off.
+                                    end.scroll_to_me_animation(
+                                        Some(Align::BOTTOM),
+                                        egui::style::ScrollAnimation::none(),
+                                    );
+                                }
+                            })
+                        });
+                })
+                .content_size
+                .y
         });
         if jump_to_end {
             // Pictures and reactions arrive after the text and make the chat taller, so keep
@@ -2896,7 +3746,11 @@ impl TeamsApp {
                 self.bottom_frames = self.bottom_frames.saturating_add(1);
             }
             // A picture that never finishes loading mustn't keep the chat pinned to the bottom.
-            let pictures_loading = self.media.images.values().any(|i| matches!(i, crate::media_ui::ImgState::Loading));
+            let pictures_loading = self
+                .media
+                .images
+                .values()
+                .any(|i| matches!(i, crate::media_ui::ImgState::Loading));
             if self.bottom_frames >= 10 && (!pictures_loading || self.bottom_frames >= 240) {
                 self.scroll_to_bottom = false;
                 self.bottom_frames = 0;
@@ -2931,25 +3785,48 @@ impl TeamsApp {
         if chat_id.starts_with("48:") || self.editing.as_ref().is_some_and(|(c, _)| c == chat_id) {
             return;
         }
-        if self.typing_sent.as_ref().is_some_and(|(c, at)| c == chat_id && at.elapsed() < TYPING_RESEND) {
+        if self
+            .typing_sent
+            .as_ref()
+            .is_some_and(|(c, at)| c == chat_id && at.elapsed() < TYPING_RESEND)
+        {
             return;
         }
         self.typing_sent = Some((chat_id.to_string(), Instant::now()));
-        self.send(Command::SendTyping { chat_id: chat_id.to_string() });
+        self.send(Command::SendTyping {
+            chat_id: chat_id.to_string(),
+        });
     }
 
     /// The compose box, remembering how tall it came out under `place`; when that changed, the
     /// next frame lays the message list out again to fit.
-    fn compose_measured(&mut self, ui: &mut egui::Ui, place: &'static str, chat_id: &str, title: &str) {
-        let height = ui.scope(|ui| self.compose(ui, chat_id, title)).response.rect.height();
-        if self.compose_heights.get(place).is_none_or(|h| (h - height).abs() > 0.5) {
+    fn compose_measured(
+        &mut self,
+        ui: &mut egui::Ui,
+        place: &'static str,
+        chat_id: &str,
+        title: &str,
+    ) {
+        let height = ui
+            .scope(|ui| self.compose(ui, chat_id, title))
+            .response
+            .rect
+            .height();
+        if self
+            .compose_heights
+            .get(place)
+            .is_none_or(|h| (h - height).abs() > 0.5)
+        {
             self.compose_heights.insert(place, height);
             ui.ctx().request_repaint();
         }
     }
 
     fn compose(&mut self, ui: &mut egui::Ui, chat_id: &str, title: &str) {
-        let is_channel = self.chats.iter().any(|c| c.id == chat_id && c.team.is_some());
+        let is_channel = self
+            .chats
+            .iter()
+            .any(|c| c.id == chat_id && c.team.is_some());
         let mut submit = false;
         let mut typed = false;
         let full_w = ui.available_width();
@@ -2957,157 +3834,205 @@ impl TeamsApp {
         let side = ((full_w - content_w) / 2.0).max(20.0);
         Frame::new()
             .fill(bg_3())
-            .inner_margin(Margin { left: 0, right: 0, top: 8, bottom: 16 })
-            .show(ui, |ui| centered_column(ui, side, content_w, |ui| {
-                ui.set_width(content_w);
-                if let Some(text) = self.typing_line(chat_id) {
-                    ui.label(RichText::new(text).font(theme::caption()).color(fg_2()));
-                    ui.add_space(2.0);
-                    ui.ctx().request_repaint_after(Duration::from_secs(1));
-                }
-                let replying = self
-                    .reply_to
-                    .as_ref()
-                    .filter(|(c, _, _)| c == chat_id)
-                    .map(|(_, _, who)| who.clone());
-                if self.editing.as_ref().is_some_and(|(c, _)| c == chat_id) {
-                    let cancel = ui
-                        .horizontal(|ui| {
-                            crate::icons::show(ui, crate::icons::Icon::Edit, 16.0, brand());
-                            ui.label(RichText::new("Editing your message · Enter saves, Esc cancels").font(theme::caption()).color(fg_2()));
-                            theme::close_button(ui, 18.0, fg_3()).on_hover_text("Stop editing").clicked()
-                        })
-                        .inner;
-                    if cancel || ui.input(|i| i.key_pressed(Key::Escape)) {
-                        self.editing = None;
-                        self.drafts.insert(chat_id.to_string(), String::new());
+            .inner_margin(Margin {
+                left: 0,
+                right: 0,
+                top: 8,
+                bottom: 16,
+            })
+            .show(ui, |ui| {
+                centered_column(ui, side, content_w, |ui| {
+                    ui.set_width(content_w);
+                    if let Some(text) = self.typing_line(chat_id) {
+                        ui.label(RichText::new(text).font(theme::caption()).color(fg_2()));
+                        ui.add_space(2.0);
+                        ui.ctx().request_repaint_after(Duration::from_secs(1));
                     }
-                    ui.add_space(4.0);
-                }
-                if let Some(who) = &replying {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Replying to {who}'s post")).font(theme::caption()).color(fg_2()));
-                        if theme::close_button(ui, 18.0, fg_3()).on_hover_text("Start a new post instead").clicked() {
-                            self.reply_to = None;
-                        }
-                    });
-                    ui.add_space(4.0);
-                }
-                if let Some((text, path)) = self.notice.clone() {
-                    ui.horizontal(|ui| {
-                        let max = (ui.available_width() - 80.0).max(60.0);
-                        ui.scope(|ui| {
-                            ui.set_max_width(max);
-                            ui.add(egui::Label::new(RichText::new(&text).font(theme::caption()).color(fg_2())).truncate())
-                                .on_hover_text(&text);
-                        });
-                        if let Some(p) = path {
-                            if ui
-                                .add(egui::Button::new(RichText::new("Show").font(theme::caption()).color(brand())).frame(false))
-                                .clicked()
-                            {
-                                let _ = open::that_detached(p.parent().unwrap_or(&p));
-                            }
-                        }
-                        if theme::close_button(ui, 18.0, fg_3()).clicked() {
-                            self.notice = None;
-                        }
-                    });
-                    ui.add_space(4.0);
-                }
-                let mut pick_files = false;
-                let has_pending = self.pending.get(chat_id).is_some_and(|p| !p.is_empty());
-                let draft = self.drafts.entry(chat_id.to_string()).or_default();
-                let frame = Frame::new()
-                    .fill(bg_1())
-                    .corner_radius(CornerRadius::same(RADIUS))
-                    .stroke(Stroke::new(1.0_f32, stroke_2()))
-                    .inner_margin(Margin::symmetric(12, 10));
-                let pending = self.pending.entry(chat_id.to_string()).or_default();
-                let media = &mut self.media;
-                let focus_now = std::mem::take(&mut self.focus_compose);
-                let inner = frame.show(ui, |ui| {
-                    if !pending.is_empty() {
-                        if let Some(i) = crate::media_ui::pending_chips(ui, media, pending) {
-                            pending.remove(i);
-                        }
-                        ui.add_space(6.0);
-                    }
-                    ui.horizontal(|ui| {
-                        let text_w = ui.available_width() - 68.0;
-                        // The height the text takes, laid out as the field lays it out (the field
-                        // adds 2 px above and below).
-                        let font = egui::TextStyle::Body.resolve(ui.style());
-                        let lines = if draft.is_empty() { " ".to_string() } else { draft.clone() };
-                        let text_h = ui.fonts_mut(|f| f.layout(lines, font, Color32::WHITE, text_w - 8.0)).size().y + 4.0;
-                        let edit = TextEdit::multiline(draft)
-                            .hint_text(match (&replying, is_channel) {
-                                (Some(_), _) => "Reply".to_string(),
-                                (None, true) => format!("Start a post in {title}"),
-                                (None, false) => format!("Type a message to {title}"),
-                            })
-                            .frame(false)
-                            .desired_rows(1)
-                            .desired_width(text_w)
-                            .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
-                            .id_salt(("compose", chat_id));
-                        // Grows with what's typed up to about ten lines, then scrolls. The text
-                        // gets room for all of that whatever is left this frame: a scroll area is
-                        // never taller than its room, and the room here is the box's height last
-                        // frame, so it couldn't grow. The message list makes way the next frame.
-                        let resp = ui
-                            .allocate_ui(Vec2::new(text_w, text_h.min(COMPOSE_MAX_H)), |ui| {
-                                egui::ScrollArea::vertical()
-                                    .id_salt(("compose-scroll", chat_id))
-                                    .max_height(COMPOSE_MAX_H)
-                                    // egui keeps a scrolling area at least 64 px tall by default;
-                                    // one line would sit in a box twice its height.
-                                    .min_scrolled_height(0.0)
-                                    .show(ui, |ui| ui.add(edit))
-                                    .inner
+                    let replying = self
+                        .reply_to
+                        .as_ref()
+                        .filter(|(c, _, _)| c == chat_id)
+                        .map(|(_, _, who)| who.clone());
+                    if self.editing.as_ref().is_some_and(|(c, _)| c == chat_id) {
+                        let cancel = ui
+                            .horizontal(|ui| {
+                                crate::icons::show(ui, crate::icons::Icon::Edit, 16.0, brand());
+                                ui.label(
+                                    RichText::new(
+                                        "Editing your message · Enter saves, Esc cancels",
+                                    )
+                                    .font(theme::caption())
+                                    .color(fg_2()),
+                                );
+                                theme::close_button(ui, 18.0, fg_3())
+                                    .on_hover_text("Stop editing")
+                                    .clicked()
                             })
                             .inner;
-                        if resp.changed() && !draft.trim().is_empty() {
-                            typed = true;
+                        if cancel || ui.input(|i| i.key_pressed(Key::Escape)) {
+                            self.editing = None;
+                            self.drafts.insert(chat_id.to_string(), String::new());
                         }
-                        if focus_now {
-                            resp.request_focus();
-                        }
-                        if (resp.has_focus() || resp.lost_focus())
-                            && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift)
-                        {
-                            submit = true;
-                            resp.request_focus();
-                        }
-                        if crate::media_ui::attach_button(ui).clicked() {
-                            pick_files = true;
-                        }
-                        let can_send = !draft.trim().is_empty() || has_pending;
-                        if send_button(ui, can_send).clicked() && can_send {
-                            submit = true;
-                        }
-                        resp
-                    })
-                    .inner
-                });
-                if crate::unicorn::on(ui.ctx()) {
-                    crate::unicorn::outline(ui.painter(), inner.response.rect, RADIUS as f32);
-                }
-                // Fluent inputs mark focus with a brand-coloured bottom edge.
-                if inner.inner.has_focus() {
-                    let r = inner.response.rect;
-                    ui.painter().hline(
-                        r.x_range().shrink(2.0),
-                        r.bottom() - 1.0,
-                        Stroke::new(2.0_f32, brand()),
-                    );
-                }
-                if pick_files {
-                    if let Some(paths) = rfd::FileDialog::new().set_title("Attach files").pick_files() {
-                        self.pending.entry(chat_id.to_string()).or_default().extend(paths);
+                        ui.add_space(4.0);
                     }
-                }
-            }));
+                    if let Some(who) = &replying {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("Replying to {who}'s post"))
+                                    .font(theme::caption())
+                                    .color(fg_2()),
+                            );
+                            if theme::close_button(ui, 18.0, fg_3())
+                                .on_hover_text("Start a new post instead")
+                                .clicked()
+                            {
+                                self.reply_to = None;
+                            }
+                        });
+                        ui.add_space(4.0);
+                    }
+                    if let Some((text, path)) = self.notice.clone() {
+                        ui.horizontal(|ui| {
+                            let max = (ui.available_width() - 80.0).max(60.0);
+                            ui.scope(|ui| {
+                                ui.set_max_width(max);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&text).font(theme::caption()).color(fg_2()),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(&text);
+                            });
+                            if let Some(p) = path {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Show")
+                                                .font(theme::caption())
+                                                .color(brand()),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    let _ = open::that_detached(p.parent().unwrap_or(&p));
+                                }
+                            }
+                            if theme::close_button(ui, 18.0, fg_3()).clicked() {
+                                self.notice = None;
+                            }
+                        });
+                        ui.add_space(4.0);
+                    }
+                    let mut pick_files = false;
+                    let has_pending = self.pending.get(chat_id).is_some_and(|p| !p.is_empty());
+                    let draft = self.drafts.entry(chat_id.to_string()).or_default();
+                    let frame = Frame::new()
+                        .fill(bg_1())
+                        .corner_radius(CornerRadius::same(RADIUS))
+                        .stroke(Stroke::new(1.0_f32, stroke_2()))
+                        .inner_margin(Margin::symmetric(12, 10));
+                    let pending = self.pending.entry(chat_id.to_string()).or_default();
+                    let media = &mut self.media;
+                    let focus_now = std::mem::take(&mut self.focus_compose);
+                    let inner = frame.show(ui, |ui| {
+                        if !pending.is_empty() {
+                            if let Some(i) = crate::media_ui::pending_chips(ui, media, pending) {
+                                pending.remove(i);
+                            }
+                            ui.add_space(6.0);
+                        }
+                        ui.horizontal(|ui| {
+                            let text_w = ui.available_width() - 68.0;
+                            // The height the text takes, laid out as the field lays it out (the field
+                            // adds 2 px above and below).
+                            let font = egui::TextStyle::Body.resolve(ui.style());
+                            let lines = if draft.is_empty() {
+                                " ".to_string()
+                            } else {
+                                draft.clone()
+                            };
+                            let text_h = ui
+                                .fonts_mut(|f| f.layout(lines, font, Color32::WHITE, text_w - 8.0))
+                                .size()
+                                .y
+                                + 4.0;
+                            let edit = TextEdit::multiline(draft)
+                                .hint_text(match (&replying, is_channel) {
+                                    (Some(_), _) => "Reply".to_string(),
+                                    (None, true) => format!("Start a post in {title}"),
+                                    (None, false) => format!("Type a message to {title}"),
+                                })
+                                .frame(false)
+                                .desired_rows(1)
+                                .desired_width(text_w)
+                                .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
+                                .id_salt(("compose", chat_id));
+                            // Grows with what's typed up to about ten lines, then scrolls. The text
+                            // gets room for all of that whatever is left this frame: a scroll area is
+                            // never taller than its room, and the room here is the box's height last
+                            // frame, so it couldn't grow. The message list makes way the next frame.
+                            let resp = ui
+                                .allocate_ui(Vec2::new(text_w, text_h.min(COMPOSE_MAX_H)), |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .id_salt(("compose-scroll", chat_id))
+                                        .max_height(COMPOSE_MAX_H)
+                                        // egui keeps a scrolling area at least 64 px tall by default;
+                                        // one line would sit in a box twice its height.
+                                        .min_scrolled_height(0.0)
+                                        .show(ui, |ui| ui.add(edit))
+                                        .inner
+                                })
+                                .inner;
+                            if resp.changed() && !draft.trim().is_empty() {
+                                typed = true;
+                            }
+                            if focus_now {
+                                resp.request_focus();
+                            }
+                            if (resp.has_focus() || resp.lost_focus())
+                                && ui.input(|i| i.key_pressed(Key::Enter) && !i.modifiers.shift)
+                            {
+                                submit = true;
+                                resp.request_focus();
+                            }
+                            if crate::media_ui::attach_button(ui).clicked() {
+                                pick_files = true;
+                            }
+                            let can_send = !draft.trim().is_empty() || has_pending;
+                            if send_button(ui, can_send).clicked() && can_send {
+                                submit = true;
+                            }
+                            resp
+                        })
+                        .inner
+                    });
+                    if crate::unicorn::on(ui.ctx()) {
+                        crate::unicorn::outline(ui.painter(), inner.response.rect, RADIUS as f32);
+                    }
+                    // Fluent inputs mark focus with a brand-coloured bottom edge.
+                    if inner.inner.has_focus() {
+                        let r = inner.response.rect;
+                        ui.painter().hline(
+                            r.x_range().shrink(2.0),
+                            r.bottom() - 1.0,
+                            Stroke::new(2.0_f32, brand()),
+                        );
+                    }
+                    if pick_files {
+                        if let Some(paths) = rfd::FileDialog::new()
+                            .set_title("Attach files")
+                            .pick_files()
+                        {
+                            self.pending
+                                .entry(chat_id.to_string())
+                                .or_default()
+                                .extend(paths);
+                        }
+                    }
+                })
+            });
         if typed {
             self.say_typing(chat_id);
         }
@@ -3139,7 +4064,10 @@ const FOCUS_SCROLL: Duration = Duration::from_millis(1500);
 const FOCUS_MARK: Duration = Duration::from_secs(4);
 /// Behind a found message: not the brand tint, which my own messages already use.
 fn found_bg() -> Color32 {
-    theme::either(Color32::from_rgb(0xFF, 0xF4, 0xCE), Color32::from_rgb(0x4A, 0x40, 0x14))
+    theme::either(
+        Color32::from_rgb(0xFF, 0xF4, 0xCE),
+        Color32::from_rgb(0x4A, 0x40, 0x14),
+    )
 }
 
 /// The tallest the message being typed gets before it scrolls.
@@ -3158,14 +4086,20 @@ fn send_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let resp = resp.on_hover_text("Send (Enter)");
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), brand_tint());
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(RADIUS), brand_tint());
     }
     let (icon, colour) = if enabled {
         (crate::icons::Icon::SendFilled, brand())
     } else {
         (crate::icons::Icon::Send, fg_4())
     };
-    crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), icon, colour);
+    crate::icons::paint(
+        ui,
+        egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
+        icon,
+        colour,
+    );
     if enabled {
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -3188,9 +4122,17 @@ fn list_panel_backdrop(ui: &egui::Ui, panel: egui::Rect) {
     if crate::unicorn::on(ui.ctx()) {
         crate::unicorn::side_panel(ui.painter(), panel, 45);
         let x = panel.right() - crate::unicorn::DIVIDER / 2.0;
-        crate::unicorn::divider(ui.painter(), egui::pos2(x, panel.top()), egui::pos2(x, panel.bottom()));
+        crate::unicorn::divider(
+            ui.painter(),
+            egui::pos2(x, panel.top()),
+            egui::pos2(x, panel.bottom()),
+        );
     } else {
-        ui.painter().vline(panel.right() - 0.5, panel.y_range(), Stroke::new(1.0_f32, stroke_2()));
+        ui.painter().vline(
+            panel.right() - 0.5,
+            panel.y_range(),
+            Stroke::new(1.0_f32, stroke_2()),
+        );
     }
 }
 
@@ -3208,7 +4150,14 @@ fn rail_item(
     // ringed in rainbow.
     let ink = crate::unicorn::ink(ui.ctx(), label);
     if ink.is_some() && active {
-        p.rect_filled(rect.shrink(3.0), CornerRadius::same(RADIUS_L), theme::either(Color32::from_white_alpha(220), Color32::from_black_alpha(200)));
+        p.rect_filled(
+            rect.shrink(3.0),
+            CornerRadius::same(RADIUS_L),
+            theme::either(
+                Color32::from_white_alpha(220),
+                Color32::from_black_alpha(200),
+            ),
+        );
         crate::unicorn::outline(p, rect.shrink(3.0), RADIUS_L as f32);
     } else if resp.hovered() && !active {
         p.rect_filled(rect.shrink(2.0), CornerRadius::same(RADIUS), bg_4());
@@ -3227,23 +4176,42 @@ fn rail_item(
         p.rect_filled(bar, CornerRadius::same(2), colour);
     }
     let icon = if active { filled } else { regular };
-    crate::icons::paint(ui, egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 8.0), Vec2::splat(24.0)), icon, colour);
+    crate::icons::paint(
+        ui,
+        egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 8.0), Vec2::splat(24.0)),
+        icon,
+        colour,
+    );
     let p = ui.painter();
     p.text(
         rect.center() + Vec2::new(0.0, 14.0),
         Align2::CENTER_CENTER,
         label,
-        if active { theme::strong(10.0) } else { egui::FontId::proportional(10.0) },
+        if active {
+            theme::strong(10.0)
+        } else {
+            egui::FontId::proportional(10.0)
+        },
         colour,
     );
     if badge > 0 {
         // Teams' unread badge: a red pill with the count at the icon's top right.
-        let text = if badge > 99 { "99+".to_string() } else { badge.to_string() };
+        let text = if badge > 99 {
+            "99+".to_string()
+        } else {
+            badge.to_string()
+        };
         let g = p.layout_no_wrap(text, theme::strong(10.0), Color32::WHITE);
         let w = (g.size().x + 8.0).max(16.0);
         let c = rect.center() + Vec2::new(12.0, -16.0);
         let pill = egui::Rect::from_center_size(c, Vec2::new(w, 16.0));
-        p.rect(pill, CornerRadius::same(8), UNREAD_RED, Stroke::new(1.5_f32, bg_5()), egui::StrokeKind::Outside);
+        p.rect(
+            pill,
+            CornerRadius::same(8),
+            UNREAD_RED,
+            Stroke::new(1.5_f32, bg_5()),
+            egui::StrokeKind::Outside,
+        );
         p.galley(c - g.size() / 2.0, g, Color32::WHITE);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -3266,15 +4234,31 @@ pub fn short_time_pub(ms: i64) -> String {
 }
 
 /// One line of text, cut with "…" only when it doesn't fit.
-pub fn fit_pub(ui: &egui::Ui, text: &str, font: egui::FontId, colour: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
-    let whole = ui.painter().layout_no_wrap(text.to_string(), font.clone(), colour);
-    if whole.size().x <= width { whole } else { fit(ui, text, font, colour, width) }
+pub fn fit_pub(
+    ui: &egui::Ui,
+    text: &str,
+    font: egui::FontId,
+    colour: Color32,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let whole = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font.clone(), colour);
+    if whole.size().x <= width {
+        whole
+    } else {
+        fit(ui, text, font, colour, width)
+    }
 }
 
 fn tab(ui: &mut egui::Ui, label: &str, active: bool) {
     let galley = ui.painter().layout_no_wrap(
         label.to_string(),
-        if active { theme::strong(14.0) } else { theme::body() },
+        if active {
+            theme::strong(14.0)
+        } else {
+            theme::body()
+        },
         if active { fg_1() } else { fg_3() },
     );
     let size = galley.size() + Vec2::new(8.0, 0.0);
@@ -3295,7 +4279,12 @@ fn tab(ui: &mut egui::Ui, label: &str, active: bool) {
 
 /// A column `content_w` wide with `side` empty on each side: how the chat and its compose box
 /// stay centred in a wide window (egui's frame margins stop at 127 px).
-fn centered_column<R>(ui: &mut egui::Ui, side: f32, content_w: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+fn centered_column<R>(
+    ui: &mut egui::Ui,
+    side: f32,
+    content_w: f32,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     let spacing = ui.spacing().item_spacing;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -3315,11 +4304,20 @@ fn centered_column<R>(ui: &mut egui::Ui, side: f32, content_w: f32, add: impl Fn
 pub(crate) fn pinned_separator(ui: &mut egui::Ui) {
     ui.add_space(4.0);
     let r = ui.available_rect_before_wrap();
-    ui.painter().hline((r.left() + 20.0)..=(r.right() - 12.0), r.top(), Stroke::new(1.0_f32, stroke_2()));
+    ui.painter().hline(
+        (r.left() + 20.0)..=(r.right() - 12.0),
+        r.top(),
+        Stroke::new(1.0_f32, stroke_2()),
+    );
     ui.add_space(6.0);
 }
 
-pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, chat: &Chat, selected: bool) -> egui::Response {
+pub(crate) fn chat_row(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    chat: &Chat,
+    selected: bool,
+) -> egui::Response {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click());
     let row = egui::Rect::from_min_max(
@@ -3334,7 +4332,13 @@ pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, ch
         p.rect_filled(row, CornerRadius::same(RADIUS), list_hover());
     }
     let av_c = egui::pos2(row.left() + 12.0 + 16.0, row.center().y);
-    let ring = if selected { selected_fill } else if resp.hovered() { list_hover() } else { list_bg() };
+    let ring = if selected {
+        selected_fill
+    } else if resp.hovered() {
+        list_hover()
+    } else {
+        list_bg()
+    };
     let av_rect = egui::Rect::from_center_size(av_c, Vec2::splat(32.0));
     match &chat.team {
         // Channels get their team's square tile, as in Teams.
@@ -3342,7 +4346,15 @@ pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, ch
         None => {
             // The ring first, so the status dot sits on top of it.
             crate::unicorn::avatar_ring(ui.painter(), ui.ctx(), av_rect, &chat.id);
-            crate::people_ui::paint_avatar(ui, media, av_rect, &chat.title, chat.partner.as_deref(), true, ring);
+            crate::people_ui::paint_avatar(
+                ui,
+                media,
+                av_rect,
+                &chat.title,
+                chat.partner.as_deref(),
+                true,
+                ring,
+            );
         }
     }
     let p = ui.painter();
@@ -3357,21 +4369,32 @@ pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, ch
         fg_3(),
     );
     let name_w = (row.right() - 12.0 - time_w - 8.0 - text_left).max(20.0);
-    let name_font = if chat.unread { theme::strong(14.0) } else { theme::body() };
-    let name_g = p.layout(
-        chat.title.clone(),
-        name_font,
-        fg_1(),
-        f32::INFINITY,
-    );
+    let name_font = if chat.unread {
+        theme::strong(14.0)
+    } else {
+        theme::body()
+    };
+    let name_g = p.layout(chat.title.clone(), name_font, fg_1(), f32::INFINITY);
     let name_g = truncate(ui, &chat.title, name_g, name_w, chat.unread, 14.0);
     p.galley(egui::pos2(text_left, row.top() + 7.0), name_g, fg_1());
 
     let preview_w = (row.right() - 12.0 - text_left).max(20.0);
     let preview_colour = if chat.unread { fg_1() } else { fg_3() };
-    let prev_font = if chat.unread { theme::strong(12.0) } else { theme::caption() };
+    let prev_font = if chat.unread {
+        theme::strong(12.0)
+    } else {
+        theme::caption()
+    };
     let preview = one_line(&chat.preview);
-    rich_line(ui, media, &preview, egui::pos2(text_left, row.top() + 28.0), preview_w, prev_font, preview_colour);
+    rich_line(
+        ui,
+        media,
+        &preview,
+        egui::pos2(text_left, row.top() + 28.0),
+        preview_w,
+        prev_font,
+        preview_colour,
+    );
     if chat.unread {
         ui.painter().circle_filled(
             egui::pos2(row.right() - 16.0, row.top() + 34.0),
@@ -3385,19 +4408,37 @@ pub(crate) fn chat_row(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, ch
 /// The X that hides a chat from the list, shown over the time on a hovered row. True when
 /// clicked.
 fn hide_button(ui: &mut egui::Ui, row: &egui::Response, selected: bool) -> bool {
-    let area = egui::Rect::from_center_size(egui::pos2(row.rect.right() - 8.0 - 12.0 - 10.0, row.rect.top() + 16.0), Vec2::splat(22.0));
+    let area = egui::Rect::from_center_size(
+        egui::pos2(row.rect.right() - 8.0 - 12.0 - 10.0, row.rect.top() + 16.0),
+        Vec2::splat(22.0),
+    );
     let resp = ui.interact(area, row.id.with("hide"), Sense::click());
     if !(row.hovered() || resp.hovered()) {
         return false;
     }
-    let base = if selected { crate::unicorn::selected_row(ui.ctx()).unwrap_or(bg_selected()) } else { list_hover() };
+    let base = if selected {
+        crate::unicorn::selected_row(ui.ctx()).unwrap_or(bg_selected())
+    } else {
+        list_hover()
+    };
     // Covers the time beneath it.
-    ui.painter().rect_filled(area.expand2(Vec2::new(10.0, 0.0)), CornerRadius::same(RADIUS), base);
+    ui.painter().rect_filled(
+        area.expand2(Vec2::new(10.0, 0.0)),
+        CornerRadius::same(RADIUS),
+        base,
+    );
     if resp.hovered() {
         ui.painter().circle_filled(area.center(), 11.0, bg_4());
     }
-    crate::icons::paint(ui, egui::Rect::from_center_size(area.center(), Vec2::splat(14.0)), Icon::Dismiss, if resp.hovered() { fg_1() } else { fg_3() });
-    resp.on_hover_text("Hide this chat until someone writes in it").on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    crate::icons::paint(
+        ui,
+        egui::Rect::from_center_size(area.center(), Vec2::splat(14.0)),
+        Icon::Dismiss,
+        if resp.hovered() { fg_1() } else { fg_3() },
+    );
+    resp.on_hover_text("Hide this chat until someone writes in it")
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 pub fn paint_team_tile(p: &egui::Painter, rect: egui::Rect, team: &str) {
@@ -3408,25 +4449,53 @@ pub fn paint_team_tile(p: &egui::Painter, rect: egui::Rect, team: &str) {
 fn team_tile(p: &egui::Painter, rect: egui::Rect, team: &str) {
     let (bg, fg) = theme::avatar_colours(team);
     p.rect_filled(rect, CornerRadius::same(6), bg);
-    p.text(rect.center(), Align2::CENTER_CENTER, theme::initials(team), theme::strong(rect.height() * 0.38), fg);
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        theme::initials(team),
+        theme::strong(rect.height() * 0.38),
+        fg,
+    );
 }
 
 /// A filter switch at the top of the list (Chats / Channels): a pill that's filled when on.
 /// A filter pill: filled in the brand colour when on, a plain outline when off. An off pill
 /// with unread items carries their count as a small badge on its corner.
-pub fn filter_chip(ui: &mut egui::Ui, label: &str, on: bool, unread_badge: usize) -> egui::Response {
-    let text = RichText::new(label).font(if on { theme::strong(13.0) } else { egui::FontId::proportional(13.0) });
+pub fn filter_chip(
+    ui: &mut egui::Ui,
+    label: &str,
+    on: bool,
+    unread_badge: usize,
+) -> egui::Response {
+    let text = RichText::new(label).font(if on {
+        theme::strong(13.0)
+    } else {
+        egui::FontId::proportional(13.0)
+    });
     let resp = ui
         .scope(|ui| {
             ui.spacing_mut().button_padding = Vec2::new(14.0, 4.0);
             let ink = crate::unicorn::ink(ui.ctx(), label);
             let colour = ink.unwrap_or(brand());
             // Some unicorn inks (lemon, bone) are too light for white letters.
-            let light_ink = ink.is_some_and(|c| 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32 > 150.0);
-            let on_text = if light_ink { Color32::from_gray(0x24) } else { Color32::WHITE };
+            let light_ink = ink.is_some_and(|c| {
+                0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32 > 150.0
+            });
+            let on_text = if light_ink {
+                Color32::from_gray(0x24)
+            } else {
+                Color32::WHITE
+            };
             let button = egui::Button::new(text.color(if on { on_text } else { fg_2() }))
                 .fill(if on { colour } else { bg_1() })
-                .stroke(Stroke::new(if ink.is_some() { 2.0_f32 } else { 1.0_f32 }, if on || ink.is_some() { colour } else { stroke_1() }))
+                .stroke(Stroke::new(
+                    if ink.is_some() { 2.0_f32 } else { 1.0_f32 },
+                    if on || ink.is_some() {
+                        colour
+                    } else {
+                        stroke_1()
+                    },
+                ))
                 .corner_radius(CornerRadius::same(14))
                 .min_size(Vec2::new(0.0, 28.0));
             ui.add(button)
@@ -3441,11 +4510,21 @@ pub fn filter_chip(ui: &mut egui::Ui, label: &str, on: bool, unread_badge: usize
 
 /// A red count bubble centred at `c`, ringed with `ring` (the colour behind it).
 fn count_badge(p: &egui::Painter, c: egui::Pos2, n: usize, ring: Color32) {
-    let text = if n > 99 { "99+".to_string() } else { n.to_string() };
+    let text = if n > 99 {
+        "99+".to_string()
+    } else {
+        n.to_string()
+    };
     let g = p.layout_no_wrap(text, theme::strong(10.0), Color32::WHITE);
     let w = (g.size().x + 8.0).max(16.0);
     let pill = egui::Rect::from_center_size(c, Vec2::new(w, 16.0));
-    p.rect(pill, CornerRadius::same(8), UNREAD_RED, Stroke::new(1.5_f32, ring), egui::StrokeKind::Outside);
+    p.rect(
+        pill,
+        CornerRadius::same(8),
+        UNREAD_RED,
+        Stroke::new(1.5_f32, ring),
+        egui::StrokeKind::Outside,
+    );
     p.galley(c - g.size() / 2.0, g, Color32::WHITE);
 }
 
@@ -3465,11 +4544,24 @@ fn unread_button(ui: &mut egui::Ui, n: usize, active: bool) -> egui::Response {
             p.circle_stroke(c, 12.0, Stroke::new(1.0_f32, stroke_1()));
         }
     }
-    let text = if n > 99 { "99+".to_string() } else { n.to_string() };
-    let colour = if n > 0 || active { Color32::WHITE } else { fg_3() };
+    let text = if n > 99 {
+        "99+".to_string()
+    } else {
+        n.to_string()
+    };
+    let colour = if n > 0 || active {
+        Color32::WHITE
+    } else {
+        fg_3()
+    };
     p.text(c, Align2::CENTER_CENTER, text, theme::strong(12.0), colour);
-    let tip = if active { "Showing unread only. Click to show everything." } else { "Show unread only" };
-    resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand)
+    let tip = if active {
+        "Showing unread only. Click to show everything."
+    } else {
+        "Show unread only"
+    };
+    resp.on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// One result of the title bar's search in the chat list.
@@ -3494,7 +4586,12 @@ fn mark_pick(ui: &egui::Ui, row: &egui::Response, picked: bool, scroll: bool) {
     if !picked {
         return;
     }
-    ui.painter().rect_stroke(row.rect.shrink2(Vec2::new(6.0, 1.0)), CornerRadius::same(RADIUS), Stroke::new(2.0_f32, brand()), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        row.rect.shrink2(Vec2::new(6.0, 1.0)),
+        CornerRadius::same(RADIUS),
+        Stroke::new(2.0_f32, brand()),
+        egui::StrokeKind::Inside,
+    );
     if scroll {
         row.scroll_to_me(None);
     }
@@ -3510,7 +4607,15 @@ fn section_caption(ui: &mut egui::Ui, text: &str) {
 }
 
 /// One line of text with Teams emoji and emoji characters drawn as pictures, cut with "…" at `width`.
-pub fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, at: egui::Pos2, width: f32, font: egui::FontId, colour: Color32) {
+pub fn rich_line(
+    ui: &egui::Ui,
+    media: &mut crate::media_ui::Media,
+    text: &str,
+    at: egui::Pos2,
+    width: f32,
+    font: egui::FontId,
+    colour: Color32,
+) {
     use crate::media_ui::ImgState;
     let row_h = ui.fonts_mut(|f| f.row_height(&font));
     let size = (font.size * 1.3).round();
@@ -3519,7 +4624,9 @@ pub fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, 
     for piece in crate::html::pieces(text) {
         match piece {
             crate::html::Piece::Text(t) => {
-                let g = ui.painter().layout_no_wrap(t.to_string(), font.clone(), colour);
+                let g = ui
+                    .painter()
+                    .layout_no_wrap(t.to_string(), font.clone(), colour);
                 if x + g.size().x > right {
                     let g = fit(ui, t, font.clone(), colour, right - x);
                     ui.painter().galley(egui::pos2(x, at.y), g, colour);
@@ -3531,7 +4638,9 @@ pub fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, 
             }
             crate::html::Piece::Emoji { id, alt } => {
                 if x + size > right {
-                    let g = ui.painter().layout_no_wrap("…".into(), font.clone(), colour);
+                    let g = ui
+                        .painter()
+                        .layout_no_wrap("…".into(), font.clone(), colour);
                     ui.painter().galley(egui::pos2(x, at.y), g, colour);
                     return;
                 }
@@ -3547,12 +4656,17 @@ pub fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, 
                 };
                 match tex {
                     Some(tex) => {
-                        let rect = egui::Rect::from_min_size(egui::pos2(x, at.y + (row_h - size) / 2.0), Vec2::splat(size));
+                        let rect = egui::Rect::from_min_size(
+                            egui::pos2(x, at.y + (row_h - size) / 2.0),
+                            Vec2::splat(size),
+                        );
                         egui::Image::new((tex.id(), Vec2::splat(size))).paint_at(ui, rect);
                         x += size + 2.0;
                     }
                     None => {
-                        let g = ui.painter().layout_no_wrap(alt.to_string(), font.clone(), colour);
+                        let g = ui
+                            .painter()
+                            .layout_no_wrap(alt.to_string(), font.clone(), colour);
                         let w = g.size().x;
                         ui.painter().galley(egui::pos2(x, at.y), g, colour);
                         x += w;
@@ -3561,16 +4675,23 @@ pub fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, 
             }
             crate::html::Piece::Char(c) => {
                 if x + size > right {
-                    let g = ui.painter().layout_no_wrap("…".into(), font.clone(), colour);
+                    let g = ui
+                        .painter()
+                        .layout_no_wrap("…".into(), font.clone(), colour);
                     ui.painter().galley(egui::pos2(x, at.y), g, colour);
                     return;
                 }
                 if let Some(tex) = media.emoji.character(ui.ctx(), c) {
-                    let rect = egui::Rect::from_min_size(egui::pos2(x, at.y + (row_h - size) / 2.0), Vec2::splat(size));
+                    let rect = egui::Rect::from_min_size(
+                        egui::pos2(x, at.y + (row_h - size) / 2.0),
+                        Vec2::splat(size),
+                    );
                     egui::Image::new((tex.id(), Vec2::splat(size))).paint_at(ui, rect);
                     x += size + 2.0;
                 } else {
-                    let g = ui.painter().layout_no_wrap(c.to_string(), font.clone(), colour);
+                    let g = ui
+                        .painter()
+                        .layout_no_wrap(c.to_string(), font.clone(), colour);
                     let w = g.size().x;
                     ui.painter().galley(egui::pos2(x, at.y), g, colour);
                     x += w;
@@ -3584,7 +4705,9 @@ pub fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, 
 fn emoji_ref(id: &str) -> crate::attachments::ImageRef {
     crate::attachments::ImageRef {
         id: format!("emoji:{id}"),
-        url: format!("https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/{id}/default/40_f.png"),
+        url: format!(
+            "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/{id}/default/40_f.png"
+        ),
         width: EMOJI_SIZE,
         height: EMOJI_SIZE,
     }
@@ -3605,7 +4728,11 @@ fn truncate(
     if galley.size().x <= width {
         return galley;
     }
-    let font = if bold { theme::strong(size) } else { egui::FontId::proportional(size) };
+    let font = if bold {
+        theme::strong(size)
+    } else {
+        egui::FontId::proportional(size)
+    };
     fit(ui, text, font, fg_1(), width)
 }
 
@@ -3622,7 +4749,11 @@ fn fit(
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
         let candidate: String = chars[..mid].iter().collect::<String>() + "…";
-        let w = ui.painter().layout_no_wrap(candidate, font.clone(), colour).size().x;
+        let w = ui
+            .painter()
+            .layout_no_wrap(candidate, font.clone(), colour)
+            .size()
+            .x;
         if w <= width { lo = mid } else { hi = mid - 1 }
     }
     let s: String = chars[..lo].iter().collect::<String>() + "…";
@@ -3639,21 +4770,30 @@ fn message_row(
 ) {
     // In channels everyone's posts line up on the left, as in Teams.
     let mine = m.mine && !channel;
-    let max_bubble = if channel { content_w - 44.0 } else { (content_w * 0.75).max(200.0) };
+    let max_bubble = if channel {
+        content_w - 44.0
+    } else {
+        (content_w * 0.75).max(200.0)
+    };
     ui.add_space(if grouped { 2.0 } else { 14.0 });
     // The message body's own rectangle, to put the reaction button at its top corner.
     let mut body = egui::Rect::NOTHING;
     let row = if mine {
         ui.with_layout(Layout::top_down(Align::Max), |ui| {
             if !grouped || m.edited {
-                let line = if m.edited { format!("{} · Edited", message_time(m.time_ms)) } else { message_time(m.time_ms) };
+                let line = if m.edited {
+                    format!("{} · Edited", message_time(m.time_ms))
+                } else {
+                    message_time(m.time_ms)
+                };
                 ui.label(RichText::new(line).font(theme::caption()).color(fg_3()));
                 ui.add_space(2.0);
             }
             body = ui
                 .scope(|ui| {
                     if !m.text.is_empty() {
-                        let fill = crate::unicorn::my_bubble(ui.ctx(), &m.id).unwrap_or(brand_tint());
+                        let fill =
+                            crate::unicorn::my_bubble(ui.ctx(), &m.id).unwrap_or(brand_tint());
                         message_bubble(ui, media, m, fill, max_bubble);
                     }
                     if let Some(card) = &m.card {
@@ -3672,14 +4812,30 @@ fn message_row(
                 ui.add_space(32.0);
             } else {
                 let mri = (!m.sender_mri.is_empty()).then_some(m.sender_mri.as_str());
-                crate::people_ui::avatar_with_card(ui, media, &m.sender_name, mri, 32.0, false, bg_3());
+                crate::people_ui::avatar_with_card(
+                    ui,
+                    media,
+                    &m.sender_name,
+                    mri,
+                    32.0,
+                    false,
+                    bg_3(),
+                );
             }
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 if !grouped {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&m.sender_name).font(theme::caption()).color(fg_2()));
-                        ui.label(RichText::new(message_time(m.time_ms)).font(theme::caption()).color(fg_3()));
+                        ui.label(
+                            RichText::new(&m.sender_name)
+                                .font(theme::caption())
+                                .color(fg_2()),
+                        );
+                        ui.label(
+                            RichText::new(message_time(m.time_ms))
+                                .font(theme::caption())
+                                .color(fg_3()),
+                        );
                         if m.edited {
                             ui.label(RichText::new("Edited").font(theme::caption()).color(fg_3()));
                         }
@@ -3711,7 +4867,11 @@ fn message_row(
         // A card (a poll) can't be edited as text: that would replace it.
         let editable = mine && !m.is_event && m.card.is_none();
         let size = crate::reactions_ui::bar_size(editable);
-        let right = if mine { body.right() } else { body.right().max(body.left() + size.x) };
+        let right = if mine {
+            body.right()
+        } else {
+            body.right().max(body.left() + size.x)
+        };
         // Never past the message column's edge.
         let right = right.min(ui.max_rect().right());
         let left = (right - size.x).max(ui.max_rect().left());
@@ -3744,11 +4904,20 @@ impl Post<'_> {
 fn channel_posts(messages: &[Message]) -> Vec<Post<'_>> {
     let mut posts: Vec<Post> = Vec::new();
     for m in messages.iter().filter(|m| !m.is_event) {
-        let root_id = if m.root_id.is_empty() { m.id.clone() } else { m.root_id.clone() };
+        let root_id = if m.root_id.is_empty() {
+            m.id.clone()
+        } else {
+            m.root_id.clone()
+        };
         let i = match posts.iter().position(|p| p.root_id == root_id) {
             Some(i) => i,
             None => {
-                posts.push(Post { root_id: root_id.clone(), root: None, replies: Vec::new(), time: m.time_ms });
+                posts.push(Post {
+                    root_id: root_id.clone(),
+                    root: None,
+                    replies: Vec::new(),
+                    time: m.time_ms,
+                });
                 posts.len() - 1
             }
         };
@@ -3772,14 +4941,24 @@ fn channel_posts(messages: &[Message]) -> Vec<Post<'_>> {
 
 /// One channel post as a card, its replies under it and a "Reply" link. True when Reply
 /// was clicked.
-fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Post, content_w: f32) -> bool {
+fn channel_post(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    post: &Post,
+    content_w: f32,
+) -> bool {
     let mut reply = false;
     ui.add_space(12.0);
     Frame::new()
         .fill(bg_1())
         .stroke(Stroke::new(1.0_f32, stroke_2()))
         .corner_radius(CornerRadius::same(RADIUS_L))
-        .inner_margin(Margin { left: 16, right: 16, top: 2, bottom: 10 })
+        .inner_margin(Margin {
+            left: 16,
+            right: 16,
+            top: 2,
+            bottom: 10,
+        })
         .show(ui, |ui| {
             ui.set_width(content_w - 32.0);
             let inner_w = content_w - 32.0;
@@ -3794,17 +4973,28 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
                 }
                 None => {
                     ui.add_space(10.0);
-                    ui.label(RichText::new("Replies to an earlier post").font(theme::caption()).color(fg_3()));
+                    ui.label(
+                        RichText::new("Replies to an earlier post")
+                            .font(theme::caption())
+                            .color(fg_3()),
+                    );
                 }
             }
             if !post.replies.is_empty() {
                 ui.add_space(8.0);
                 let r = ui.max_rect();
-                ui.painter().hline(r.x_range(), ui.cursor().top(), Stroke::new(1.0_f32, stroke_2()));
+                ui.painter().hline(
+                    r.x_range(),
+                    ui.cursor().top(),
+                    Stroke::new(1.0_f32, stroke_2()),
+                );
                 ui.add_space(2.0);
                 let mut prev: Option<&Message> = None;
                 for m in &post.replies {
-                    let grouped = prev.is_some_and(|p| p.sender_mri == m.sender_mri && (m.time_ms - p.time_ms).abs() < 5 * 60 * 1000);
+                    let grouped = prev.is_some_and(|p| {
+                        p.sender_mri == m.sender_mri
+                            && (m.time_ms - p.time_ms).abs() < 5 * 60 * 1000
+                    });
                     ui.horizontal_top(|ui| {
                         ui.add_space(20.0);
                         ui.vertical(|ui| message_row(ui, media, m, grouped, inner_w - 20.0, true));
@@ -3817,10 +5007,20 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
                 .horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     crate::icons::show(ui, Icon::Reply, 14.0, brand());
-                    ui.add(egui::Button::new(RichText::new("Reply").font(theme::strong(13.0)).color(brand())).frame(false))
+                    ui.add(
+                        egui::Button::new(
+                            RichText::new("Reply")
+                                .font(theme::strong(13.0))
+                                .color(brand()),
+                        )
+                        .frame(false),
+                    )
                 })
                 .inner;
-            if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if link
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 reply = true;
             }
         });
@@ -3829,9 +5029,20 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
 
 /// A message's text, with its tables drawn as grids where they stood and Teams' emoji as their
 /// colour pictures.
-fn message_bubble(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, m: &Message, fill: Color32, max_w: f32) {
+fn message_bubble(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    m: &Message,
+    fill: Color32,
+    max_w: f32,
+) {
     let found = crate::html::find_links(&m.text, &m.links);
-    if m.tables.is_empty() && m.quotes.is_empty() && found.is_empty() && !m.text.contains(crate::html::EMOJI_START) && crate::emoji::find(&m.text).is_none() {
+    if m.tables.is_empty()
+        && m.quotes.is_empty()
+        && found.is_empty()
+        && !m.text.contains(crate::html::EMOJI_START)
+        && crate::emoji::find(&m.text).is_none()
+    {
         return bubble(ui, &m.text, fill, max_w);
     }
     bubble_frame(fill).show(ui, |ui| {
@@ -3870,10 +5081,19 @@ fn hugging(ui: &mut egui::Ui, key: egui::Id, max_w: f32, add: impl FnOnce(&mut e
 }
 
 /// A message's quotes, text, tables and emoji, inside its bubble.
-fn message_content(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, m: &Message, links: &[crate::html::LinkAt]) {
+fn message_content(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    m: &Message,
+    links: &[crate::html::LinkAt],
+) {
     for q in &m.quotes {
         if quote_box(ui, q).clicked() && !q.message_id.is_empty() {
-            media.actions.push(crate::media_ui::MediaAction::ShowMessage(q.message_id.clone()));
+            media
+                .actions
+                .push(crate::media_ui::MediaAction::ShowMessage(
+                    q.message_id.clone(),
+                ));
         }
         ui.add_space(6.0);
     }
@@ -3898,9 +5118,23 @@ const EMOJI_SIZE: f32 = 20.0;
 
 /// Text with emoji pictures and links in it, wrapping between words. `text` is a piece of
 /// `whole`, the message's text, whose `links` were found in it.
-fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str, text: &str, links: &[crate::html::LinkAt], font: egui::FontId) {
-    if !text.contains(crate::html::EMOJI_START) && links.is_empty() && crate::emoji::find(text).is_none() {
-        ui.add(egui::Label::new(RichText::new(text).font(font).color(fg_1())).wrap().selectable(true));
+fn rich_text(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    whole: &str,
+    text: &str,
+    links: &[crate::html::LinkAt],
+    font: egui::FontId,
+) {
+    if !text.contains(crate::html::EMOJI_START)
+        && links.is_empty()
+        && crate::emoji::find(text).is_none()
+    {
+        ui.add(
+            egui::Label::new(RichText::new(text).font(font).color(fg_1()))
+                .wrap()
+                .selectable(true),
+        );
         return;
     }
     let line_h = ui.fonts_mut(|f| f.row_height(&font)).max(EMOJI_SIZE);
@@ -3922,9 +5156,27 @@ fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str,
                                     crate::html::Span::Text(t) => {
                                         for word in t.split_inclusive([' ', '\u{A0}']) {
                                             // A word wider than the bubble breaks; others move to the next line whole.
-                                            let wide = ui.fonts_mut(|f| f.layout_no_wrap(word.to_string(), font.clone(), fg_1())).size().x > ui.max_rect().width();
-                                            let label = egui::Label::new(RichText::new(word).font(font.clone()).color(fg_1())).selectable(true);
-                                            ui.add(if wide { label.wrap() } else { label.extend() });
+                                            let wide =
+                                                ui.fonts_mut(|f| {
+                                                    f.layout_no_wrap(
+                                                        word.to_string(),
+                                                        font.clone(),
+                                                        fg_1(),
+                                                    )
+                                                })
+                                                .size()
+                                                .x > ui.max_rect().width();
+                                            let label = egui::Label::new(
+                                                RichText::new(word)
+                                                    .font(font.clone())
+                                                    .color(fg_1()),
+                                            )
+                                            .selectable(true);
+                                            ui.add(if wide {
+                                                label.wrap()
+                                            } else {
+                                                label.extend()
+                                            });
                                         }
                                     }
                                     crate::html::Span::Link { text, url } => link(ui, text, &url),
@@ -3935,11 +5187,16 @@ fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str,
                         crate::html::Piece::Char(c) => {
                             // An emoji in a link's words stays part of the link (`c` is a piece of `whole`).
                             let at = (c.as_ptr() as usize).wrapping_sub(whole.as_ptr() as usize);
-                            match (links.iter().find(|l| l.start <= at && at < l.end), media.emoji.character(ui.ctx(), c)) {
+                            match (
+                                links.iter().find(|l| l.start <= at && at < l.end),
+                                media.emoji.character(ui.ctx(), c),
+                            ) {
                                 (Some(l), _) => link(ui, c, &l.url),
                                 (None, Some(tex)) => emoji_picture(ui, &tex, c),
                                 (None, None) => {
-                                    ui.add(egui::Label::new(RichText::new(c).font(font.clone()).color(fg_1())));
+                                    ui.add(egui::Label::new(
+                                        RichText::new(c).font(font.clone()).color(fg_1()),
+                                    ));
                                 }
                             }
                         }
@@ -3954,7 +5211,16 @@ fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str,
 /// instead while the pointer is on it.
 fn link(ui: &mut egui::Ui, text: &str, url: &str) {
     let r = ui
-        .add(egui::Label::new(RichText::new(text).font(theme::body()).color(brand()).underline()).wrap().sense(Sense::click()))
+        .add(
+            egui::Label::new(
+                RichText::new(text)
+                    .font(theme::body())
+                    .color(brand())
+                    .underline(),
+            )
+            .wrap()
+            .sense(Sense::click()),
+        )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(url);
     if r.clicked() {
@@ -3964,10 +5230,16 @@ fn link(ui: &mut egui::Ui, text: &str, url: &str) {
     // so it can be reached.
     let shown_id = r.id.with("copy-shown");
     let size = 22.0;
-    let button = egui::Rect::from_min_size(r.rect.right_top() + Vec2::new(2.0, (r.rect.height().min(24.0) - size) / 2.0), Vec2::splat(size));
+    let button = egui::Rect::from_min_size(
+        r.rect.right_top() + Vec2::new(2.0, (r.rect.height().min(24.0) - size) / 2.0),
+        Vec2::splat(size),
+    );
     let pointer = ui.ctx().pointer_hover_pos();
     let near = pointer.is_some_and(|p| r.rect.union(button).expand(2.0).contains(p));
-    let was_shown = ui.ctx().data(|d| d.get_temp::<bool>(shown_id)).unwrap_or(false);
+    let was_shown = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(shown_id))
+        .unwrap_or(false);
     let show = r.hovered() || (was_shown && near);
     ui.ctx().data_mut(|d| d.insert_temp(shown_id, show));
     if !show {
@@ -3978,10 +5250,21 @@ fn link(ui: &mut egui::Ui, text: &str, url: &str) {
         .fixed_pos(button.min)
         .show(ui.ctx(), |ui| {
             let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Copy link");
+            let resp = resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Copy link");
             let p = ui.painter();
-            p.rect_filled(rect, CornerRadius::same(RADIUS), if resp.hovered() { bg_hover() } else { bg_1() });
-            p.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0_f32, stroke_2()), egui::StrokeKind::Inside);
+            p.rect_filled(
+                rect,
+                CornerRadius::same(RADIUS),
+                if resp.hovered() { bg_hover() } else { bg_1() },
+            );
+            p.rect_stroke(
+                rect,
+                CornerRadius::same(RADIUS),
+                Stroke::new(1.0_f32, stroke_2()),
+                egui::StrokeKind::Inside,
+            );
             crate::icons::paint(ui, rect.shrink(4.0), Icon::Copy, fg_2());
             if resp.clicked() {
                 crate::clipboard::copy_text(ui.ctx(), url);
@@ -4007,7 +5290,9 @@ fn emoji(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, id: &str, alt: &
     match tex {
         Some(tex) => emoji_picture(ui, &tex, alt),
         None => {
-            ui.add(egui::Label::new(RichText::new(alt).font(theme::body()).color(fg_1())));
+            ui.add(egui::Label::new(
+                RichText::new(alt).font(theme::body()).color(fg_1()),
+            ));
         }
     }
 }
@@ -4021,13 +5306,25 @@ fn emoji_picture(ui: &mut egui::Ui, tex: &egui::TextureHandle, alt: &str) {
     if ui.available_size_before_wrap().x < slot {
         ui.end_row();
     }
-    let resp = ui.add(egui::Label::new(RichText::new(alt).font(egui::FontId::proportional(4.0)).color(Color32::TRANSPARENT)).selectable(true).extend());
+    let resp = ui.add(
+        egui::Label::new(
+            RichText::new(alt)
+                .font(egui::FontId::proportional(4.0))
+                .color(Color32::TRANSPARENT),
+        )
+        .selectable(true)
+        .extend(),
+    );
     ui.add_space((slot - resp.rect.width()).max(0.0));
     // Painted after the characters, so it also covers them while selected (selection recolours them).
-    let rect = egui::Rect::from_center_size(egui::pos2(resp.rect.left() + slot / 2.0, resp.rect.center().y), Vec2::splat(EMOJI_SIZE));
+    let rect = egui::Rect::from_center_size(
+        egui::pos2(resp.rect.left() + slot / 2.0, resp.rect.center().y),
+        Vec2::splat(EMOJI_SIZE),
+    );
     egui::Image::new((tex.id(), Vec2::splat(EMOJI_SIZE))).paint_at(ui, rect);
     if !alt.is_empty() {
-        ui.interact(rect, resp.id.with("picture"), Sense::hover()).on_hover_text(alt);
+        ui.interact(rect, resp.id.with("picture"), Sense::hover())
+            .on_hover_text(alt);
     }
 }
 
@@ -4038,38 +5335,78 @@ fn quote_box(ui: &mut egui::Ui, q: &crate::html::Quote) -> egui::Response {
         .fill(bg_3())
         .stroke(Stroke::new(1.0_f32, stroke_2()))
         .corner_radius(CornerRadius::same(RADIUS))
-        .inner_margin(Margin { left: 14, right: 12, top: 6, bottom: 6 })
+        .inner_margin(Margin {
+            left: 14,
+            right: 12,
+            top: 6,
+            bottom: 6,
+        })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&q.author).font(theme::caption()).color(fg_2()));
+                ui.label(
+                    RichText::new(&q.author)
+                        .font(theme::caption())
+                        .color(fg_2()),
+                );
                 if let Some(t) = q.time_ms {
-                    ui.label(RichText::new(message_time(t)).font(theme::caption()).color(fg_3()));
+                    ui.label(
+                        RichText::new(message_time(t))
+                            .font(theme::caption())
+                            .color(fg_3()),
+                    );
                 }
             });
             let preview: String = q.preview.chars().take(300).collect();
-            ui.add(egui::Label::new(RichText::new(preview).font(theme::body()).color(fg_1())).wrap().selectable(false));
+            ui.add(
+                egui::Label::new(RichText::new(preview).font(theme::body()).color(fg_1()))
+                    .wrap()
+                    .selectable(false),
+            );
         });
     let r = inner.response.rect;
-    ui.painter().vline(r.left() + 4.0, (r.top() + 6.0)..=(r.bottom() - 6.0), Stroke::new(3.0_f32, stroke_1()));
-    inner.response.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Show the quoted message")
+    ui.painter().vline(
+        r.left() + 4.0,
+        (r.top() + 6.0)..=(r.bottom() - 6.0),
+        Stroke::new(3.0_f32, stroke_1()),
+    );
+    inner
+        .response
+        .interact(Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Show the quoted message")
 }
 
 /// A message's table: a grid with a bold header row and lines between rows, scrolling
 /// sideways when wider than the message.
 fn table(ui: &mut egui::Ui, t: &crate::html::Table, n: usize) {
-    egui::ScrollArea::horizontal().id_salt(("table", n, ui.next_auto_id())).show(ui, |ui| {
-        Frame::new().stroke(Stroke::new(1.0_f32, stroke_2())).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| {
-            egui::Grid::new(("message-table", n, ui.next_auto_id())).striped(true).spacing(Vec2::new(18.0, 6.0)).show(ui, |ui| {
-                for (r, row) in t.rows.iter().enumerate() {
-                    for cell in row {
-                        let text = RichText::new(cell).font(if r == 0 && t.header { theme::strong(13.5) } else { theme::body() }).color(fg_1());
-                        ui.add(egui::Label::new(text).selectable(true).extend());
-                    }
-                    ui.end_row();
-                }
-            });
+    egui::ScrollArea::horizontal()
+        .id_salt(("table", n, ui.next_auto_id()))
+        .show(ui, |ui| {
+            Frame::new()
+                .stroke(Stroke::new(1.0_f32, stroke_2()))
+                .corner_radius(CornerRadius::same(RADIUS))
+                .inner_margin(Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    egui::Grid::new(("message-table", n, ui.next_auto_id()))
+                        .striped(true)
+                        .spacing(Vec2::new(18.0, 6.0))
+                        .show(ui, |ui| {
+                            for (r, row) in t.rows.iter().enumerate() {
+                                for cell in row {
+                                    let text = RichText::new(cell)
+                                        .font(if r == 0 && t.header {
+                                            theme::strong(13.5)
+                                        } else {
+                                            theme::body()
+                                        })
+                                        .color(fg_1());
+                                    ui.add(egui::Label::new(text).selectable(true).extend());
+                                }
+                                ui.end_row();
+                            }
+                        });
+                });
         });
-    });
 }
 
 fn bubble_frame(fill: Color32) -> Frame {
@@ -4078,7 +5415,12 @@ fn bubble_frame(fill: Color32) -> Frame {
         .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(Margin::symmetric(16, 8))
         .shadow(if fill == bg_1() {
-            egui::Shadow { offset: [0, 1], blur: 2, spread: 0, color: Color32::from_black_alpha(20) }
+            egui::Shadow {
+                offset: [0, 1],
+                blur: 2,
+                spread: 0,
+                color: Color32::from_black_alpha(20),
+            }
         } else {
             egui::Shadow::NONE
         })
@@ -4102,7 +5444,12 @@ fn bubble(ui: &mut egui::Ui, text: &str, fill: Color32, max_w: f32) {
         .show(ui, |ui| {
             ui.set_max_width(max_w - 32.0);
             // My messages sit on the right, but their lines start on the left.
-            ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(fg_1())).wrap().halign(Align::LEFT).selectable(true));
+            ui.add(
+                egui::Label::new(RichText::new(text).font(theme::body()).color(fg_1()))
+                    .wrap()
+                    .halign(Align::LEFT)
+                    .selectable(true),
+            );
         });
 }
 
@@ -4113,17 +5460,38 @@ fn call_row(ui: &mut egui::Ui, m: &Message) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         let missed = call.duration_secs.is_none();
-        crate::icons::show(ui, if missed { Icon::CallEnd } else { Icon::Call }, 18.0, if missed { fg_error() } else { fg_2() });
+        crate::icons::show(
+            ui,
+            if missed { Icon::CallEnd } else { Icon::Call },
+            18.0,
+            if missed { fg_error() } else { fg_2() },
+        );
         ui.add_space(10.0);
-        ui.label(RichText::new(message_time(m.time_ms)).font(theme::caption()).color(fg_3()));
+        ui.label(
+            RichText::new(message_time(m.time_ms))
+                .font(theme::caption())
+                .color(fg_3()),
+        );
         ui.add_space(8.0);
         match call.duration_secs {
             Some(d) => {
-                ui.label(RichText::new("Call ended").font(theme::body()).color(fg_1()));
-                ui.label(RichText::new(crate::api::call_length(d)).font(theme::strong(14.0)).color(fg_1()));
+                ui.label(
+                    RichText::new("Call ended")
+                        .font(theme::body())
+                        .color(fg_1()),
+                );
+                ui.label(
+                    RichText::new(crate::api::call_length(d))
+                        .font(theme::strong(14.0))
+                        .color(fg_1()),
+                );
             }
             None => {
-                ui.label(RichText::new("Missed call").font(theme::body()).color(fg_error()));
+                ui.label(
+                    RichText::new("Missed call")
+                        .font(theme::body())
+                        .color(fg_error()),
+                );
             }
         }
     });
@@ -4157,7 +5525,11 @@ fn outgoing_row(ui: &mut egui::Ui, o: &Outgoing, content_w: f32) {
             }
         }
         ui.add_space(2.0);
-        let fill = if matches!(o.state, SendState::Failed(_)) { bg_error() } else { brand_tint() };
+        let fill = if matches!(o.state, SendState::Failed(_)) {
+            bg_error()
+        } else {
+            brand_tint()
+        };
         let mut text = o.text.clone();
         for name in &o.attachments {
             if !text.is_empty() {
@@ -4172,7 +5544,9 @@ fn outgoing_row(ui: &mut egui::Ui, o: &Outgoing, content_w: f32) {
 /// Frames to draw before the `--screenshot` picture; `NOTTEAMS_SHOT_FRAMES` lets a manual check
 /// wait for the network (the default suits Craft Anything's start-up check).
 fn shot_secs() -> f32 {
-    crate::brand::env("SHOT_SECS").and_then(|v| v.parse().ok()).unwrap_or(0.0)
+    crate::brand::env("SHOT_SECS")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0)
 }
 
 fn shot_frames() -> u32 {
@@ -4212,7 +5586,12 @@ fn running_for(since: chrono::DateTime<chrono::Local>) -> String {
     }
 }
 
-fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::MeetingInfo>, presence: StripPresence) -> Option<StripAction> {
+fn meeting_strip(
+    ui: &mut egui::Ui,
+    chat: &Chat,
+    info: Option<&crate::api::MeetingInfo>,
+    presence: StripPresence,
+) -> Option<StripAction> {
     let mut action = None;
     Frame::new()
         .fill(brand_tint())
@@ -4226,14 +5605,41 @@ fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::Meeti
                 let join_w = 104.0;
                 let text = ui.vertical(|ui| {
                     ui.set_max_width((ui.available_width() - join_w).max(80.0));
-                    let started = info.and_then(|i| i.started).map(|t| format!("In progress · {}", running_for(t))).unwrap_or_else(|| "Meeting in progress".into());
-                    ui.add(egui::Label::new(RichText::new(started).font(theme::caption()).color(brand())).truncate());
-                    ui.add(egui::Label::new(RichText::new(&chat.title).font(theme::strong(13.0)).color(fg_1())).truncate());
-                    if let Some(who) = info.and_then(|i| i.started_by.clone().or_else(|| i.organizer.clone())) {
-                        ui.add(egui::Label::new(RichText::new(format!("Started by {who}")).font(theme::caption()).color(fg_2())).truncate());
+                    let started = info
+                        .and_then(|i| i.started)
+                        .map(|t| format!("In progress · {}", running_for(t)))
+                        .unwrap_or_else(|| "Meeting in progress".into());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(started).font(theme::caption()).color(brand()),
+                        )
+                        .truncate(),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&chat.title)
+                                .font(theme::strong(13.0))
+                                .color(fg_1()),
+                        )
+                        .truncate(),
+                    );
+                    if let Some(who) =
+                        info.and_then(|i| i.started_by.clone().or_else(|| i.organizer.clone()))
+                    {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("Started by {who}"))
+                                    .font(theme::caption())
+                                    .color(fg_2()),
+                            )
+                            .truncate(),
+                        );
                     }
                 });
-                let resp = text.response.interact(Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let resp = text
+                    .response
+                    .interact(Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let resp = match info {
                     Some(i) => resp.on_hover_ui(|ui| meeting_details(ui, chat, i)),
                     None => resp,
@@ -4261,7 +5667,11 @@ fn meeting_strip(ui: &mut egui::Ui, chat: &Chat, info: Option<&crate::api::Meeti
 /// Everything known about a meeting going on, in the strip's hover card.
 fn meeting_details(ui: &mut egui::Ui, chat: &Chat, info: &crate::api::MeetingInfo) {
     ui.set_max_width(320.0);
-    ui.label(RichText::new(&chat.title).font(theme::strong(14.0)).color(fg_1()));
+    ui.label(
+        RichText::new(&chat.title)
+            .font(theme::strong(14.0))
+            .color(fg_1()),
+    );
     ui.add_space(4.0);
     let row = |ui: &mut egui::Ui, label: &str, value: String| {
         ui.horizontal(|ui| {
@@ -4285,10 +5695,18 @@ fn meeting_details(ui: &mut egui::Ui, chat: &Chat, info: &crate::api::MeetingInf
         row(ui, "Started by", s.clone());
     }
     if let Some(t) = info.started {
-        row(ui, "Started", format!("{} (running {})", t.format("%H:%M"), running_for(t)));
+        row(
+            ui,
+            "Started",
+            format!("{} (running {})", t.format("%H:%M"), running_for(t)),
+        );
     }
     ui.add_space(4.0);
-    ui.label(RichText::new("Who's in shows once you join. Click to open its chat.").font(theme::caption()).color(fg_3()));
+    ui.label(
+        RichText::new("Who's in shows once you join. Click to open its chat.")
+            .font(theme::caption())
+            .color(fg_3()),
+    );
 }
 
 #[cfg(test)]
@@ -4337,7 +5755,11 @@ mod tests {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(300.0, 200.0));
         let mut frame = |events: Vec<egui::Event>| {
             let mut result = (false, false);
-            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
             let _ = ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let row = chat_row(ui, &mut media, &chat, false);
@@ -4352,7 +5774,12 @@ mod tests {
         for _ in 0..3 {
             frame(vec![egui::Event::PointerMoved(x)]);
         }
-        let press = |pressed| egui::Event::PointerButton { pos: x, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let press = |pressed| egui::Event::PointerButton {
+            pos: x,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
         frame(vec![press(true)]);
         let (hidden, opened) = frame(vec![press(false)]);
         assert!(hidden, "the X was clicked");

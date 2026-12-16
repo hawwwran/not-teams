@@ -76,7 +76,9 @@ fn img_tags(html: &str) -> Vec<(usize, usize, &str)> {
     let mut from = 0;
     while let Some(off) = html[from..].find("<img") {
         let start = from + off;
-        let Some(len) = html[start..].find('>') else { break };
+        let Some(len) = html[start..].find('>') else {
+            break;
+        };
         let end = start + len + 1;
         out.push((start, end, &html[start..end]));
         from = end;
@@ -91,8 +93,13 @@ fn is_ams_image(tag: &str) -> bool {
 /// A GIF picked in Teams' GIF search: a plain `<img>` linking to Giphy (or Tenor).
 fn is_web_gif(tag: &str) -> bool {
     attr(tag, "src").is_some_and(|src| {
-        let host = src.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or_default();
-        host.ends_with("giphy.com") || host.ends_with("tenor.com") || (host.contains('.') && src.split('?').next().is_some_and(|p| p.ends_with(".gif")))
+        let host = src
+            .strip_prefix("https://")
+            .and_then(|r| r.split('/').next())
+            .unwrap_or_default();
+        host.ends_with("giphy.com")
+            || host.ends_with("tenor.com")
+            || (host.contains('.') && src.split('?').next().is_some_and(|p| p.ends_with(".gif")))
     })
 }
 
@@ -103,8 +110,13 @@ fn is_picture_tag(tag: &str) -> bool {
 /// Whether a picture's address is Teams' own media store, which needs the Teams token; any
 /// other site (Giphy) gets no credentials.
 pub fn is_teams_media(url: &str) -> bool {
-    let host = url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or_default();
-    host.ends_with(".teams.microsoft.com") || host.ends_with(".skype.com") || host.ends_with(".teams.cloud.microsoft")
+    let host = url
+        .strip_prefix("https://")
+        .and_then(|r| r.split('/').next())
+        .unwrap_or_default();
+    host.ends_with(".teams.microsoft.com")
+        || host.ends_with(".skype.com")
+        || host.ends_with(".teams.cloud.microsoft")
 }
 
 /// The full-size picture behind a chat picture: the chat shows the media store's reduced
@@ -133,7 +145,11 @@ pub fn images_in(html: &str) -> Vec<ImageRef> {
                         .map(str::to_string)
                 })
                 .unwrap_or_else(|| url.clone());
-            let num = |k| attr(tag, k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+            let num = |k| {
+                attr(tag, k)
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(0.0)
+            };
             Some(ImageRef {
                 id,
                 url,
@@ -161,13 +177,20 @@ pub fn strip_ams_images(html: &str) -> String {
 impl FileRef {
     /// A picture sent as a file (a screenshot dropped into the chat), which gets a preview.
     pub fn is_picture(&self) -> bool {
-        !self.open_url.is_empty() && (is_picture(Path::new(&self.name)) || is_picture(Path::new(&format!("x.{}", self.kind))))
+        !self.open_url.is_empty()
+            && (is_picture(Path::new(&self.name))
+                || is_picture(Path::new(&format!("x.{}", self.kind))))
     }
 
     /// The preview's key in the picture cache: the same for the same file in every run.
     pub fn preview_id(&self) -> String {
         // FNV-1a: a fixed hash, so the cached preview is found again after a restart.
-        let hash = self.open_url.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+        let hash = self
+            .open_url
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+                (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
+            });
         format!("file-preview-{hash:016x}")
     }
 }
@@ -221,7 +244,10 @@ pub fn is_picture(path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp")
+    matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"
+    )
 }
 
 fn file_name(path: &Path) -> String {
@@ -271,7 +297,9 @@ pub fn fetch_image_with(
     if is_teams_media(url) {
         req = req.header("Authorization", format!("skype_token {skype_token}"));
     }
-    let resp = req.send().map_err(crate::api::unreachable("the picture's site"))?;
+    let resp = req
+        .send()
+        .map_err(crate::api::unreachable("the picture's site"))?;
     if !resp.status().is_success() {
         return Err(fail("Loading the picture", resp));
     }
@@ -285,13 +313,28 @@ const PREVIEW_FILE_MAX: u64 = 10 * 1024 * 1024;
 /// A picture sent as a file, for its preview: OneDrive's large thumbnail (at most 800 pixels a
 /// side), or the file itself when there's no thumbnail and it's no bigger than
 /// `PREVIEW_FILE_MAX`.
-pub fn fetch_file_preview(http: &reqwest::blocking::Client, graph_token: &str, file_url: &str) -> Result<Vec<u8>, String> {
+pub fn fetch_file_preview(
+    http: &reqwest::blocking::Client,
+    graph_token: &str,
+    file_url: &str,
+) -> Result<Vec<u8>, String> {
     let item = format!("{GRAPH}/shares/{}/driveItem", share_key(file_url));
-    let thumbnail = http.get(format!("{item}/thumbnails/0/large/content")).bearer_auth(graph_token).send().map_err(crate::api::unreachable("OneDrive"))?;
+    let thumbnail = http
+        .get(format!("{item}/thumbnails/0/large/content"))
+        .bearer_auth(graph_token)
+        .send()
+        .map_err(crate::api::unreachable("OneDrive"))?;
     if thumbnail.status().is_success() {
-        return thumbnail.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string());
+        return thumbnail
+            .bytes()
+            .map(|b| b.to_vec())
+            .map_err(|e| e.to_string());
     }
-    let resp = http.get(format!("{item}/content")).bearer_auth(graph_token).send().map_err(crate::api::unreachable("OneDrive"))?;
+    let resp = http
+        .get(format!("{item}/content"))
+        .bearer_auth(graph_token)
+        .send()
+        .map_err(crate::api::unreachable("OneDrive"))?;
     if !resp.status().is_success() {
         return Err(fail("Loading the preview", resp));
     }
@@ -309,7 +352,10 @@ pub fn download_with(
     folder: &Path,
     overwrite: bool,
 ) -> Result<PathBuf, String> {
-    let url = format!("{GRAPH}/shares/{}/driveItem/content", share_key(&file.open_url));
+    let url = format!(
+        "{GRAPH}/shares/{}/driveItem/content",
+        share_key(&file.open_url)
+    );
     let resp = http
         .get(url)
         .bearer_auth(graph_token)
@@ -321,7 +367,11 @@ pub fn download_with(
     }
     let bytes = resp.bytes().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    let path = if overwrite { folder.join(&file.name) } else { free_path(folder, &file.name) };
+    let path = if overwrite {
+        folder.join(&file.name)
+    } else {
+        free_path(folder, &file.name)
+    };
     std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't save the file: {e}"))?;
     Ok(path)
 }
@@ -341,7 +391,8 @@ impl Teams {
 
     /// Puts a picture into the media store, readable by the chat's members.
     pub fn upload_image(&mut self, chat_id: &str, path: &Path) -> Result<SentImage, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
         let (w, h) = image::load_from_memory(&bytes)
             .map(|i| (i.width() as f32, i.height() as f32))
             .unwrap_or((400.0, 300.0));
@@ -365,10 +416,17 @@ impl Teams {
             return Err(fail("Uploading the picture", create));
         }
         let v: Value = create.json().map_err(|e| e.to_string())?;
-        let id = v["id"].as_str().ok_or("Teams didn't name the uploaded picture")?.to_string();
+        let id = v["id"]
+            .as_str()
+            .ok_or("Teams didn't name the uploaded picture")?
+            .to_string();
         let put = self
             .http
-            .put(format!("{}/v1/objects/{}/content/imgpsh", self.ams, urlencode(&id)))
+            .put(format!(
+                "{}/v1/objects/{}/content/imgpsh",
+                self.ams,
+                urlencode(&id)
+            ))
             .header("Authorization", format!("skype_token {token}"))
             .header("x-ms-client-version", AMS_CLIENT_VERSION)
             .header("Content-Type", "application/octet-stream")
@@ -395,7 +453,8 @@ impl Teams {
     /// Uploads a file to the person's "Microsoft Teams Chat Files" folder, shares it with
     /// their organisation, and returns its description for `properties.files`.
     pub fn upload_file(&mut self, path: &Path) -> Result<Value, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
         let name = file_name(path);
         let token = self.auth.token(SCOPE_GRAPH)?;
         let session = self
@@ -413,7 +472,10 @@ impl Teams {
             return Err(fail("Uploading the file", session));
         }
         let v: Value = session.json().map_err(|e| e.to_string())?;
-        let upload_url = v["uploadUrl"].as_str().ok_or("OneDrive gave no upload address")?.to_string();
+        let upload_url = v["uploadUrl"]
+            .as_str()
+            .ok_or("OneDrive gave no upload address")?
+            .to_string();
 
         let total = bytes.len();
         let mut item = Value::Null;
@@ -424,7 +486,10 @@ impl Teams {
             let resp = self
                 .http
                 .put(&upload_url)
-                .header("Content-Range", format!("bytes {start}-{}/{total}", end.max(1) - 1))
+                .header(
+                    "Content-Range",
+                    format!("bytes {start}-{}/{total}", end.max(1) - 1),
+                )
                 .header("Content-Length", (end - start).to_string())
                 .timeout(std::time::Duration::from_secs(600))
                 .body(bytes[start..end].to_vec())
@@ -443,7 +508,10 @@ impl Teams {
                 break;
             }
         }
-        let item_id = item["id"].as_str().ok_or("OneDrive didn't return the uploaded file")?.to_string();
+        let item_id = item["id"]
+            .as_str()
+            .ok_or("OneDrive didn't return the uploaded file")?
+            .to_string();
         let stored_name = item["name"].as_str().unwrap_or(&name).to_string();
 
         let details: Value = self
@@ -472,7 +540,11 @@ impl Teams {
             .unwrap_or(Value::Null);
 
         let sp = &details["sharepointIds"];
-        let site_url = sp["siteUrl"].as_str().unwrap_or("").trim_end_matches('/').to_string();
+        let site_url = sp["siteUrl"]
+            .as_str()
+            .unwrap_or("")
+            .trim_end_matches('/')
+            .to_string();
         let file_url = format!(
             "{}/{}/{}",
             root["webUrl"].as_str().unwrap_or("").trim_end_matches('/'),
@@ -480,7 +552,10 @@ impl Teams {
             urlencode_path(&stored_name)
         );
         let share_url = share["link"]["webUrl"].as_str().unwrap_or("").to_string();
-        let unique_id = sp["listItemUniqueId"].as_str().unwrap_or(&item_id).to_string();
+        let unique_id = sp["listItemUniqueId"]
+            .as_str()
+            .unwrap_or(&item_id)
+            .to_string();
         let kind = ext_of(&stored_name);
         Ok(json!({
             "@type": "http://schema.skype.com/File",
@@ -552,7 +627,9 @@ fn urlencode_path(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -587,17 +664,34 @@ mod tests {
     use super::*;
 
     fn file(name: &str, kind: &str, url: &str) -> FileRef {
-        FileRef { name: name.into(), kind: kind.into(), size: None, open_url: url.into() }
+        FileRef {
+            name: name.into(),
+            kind: kind.into(),
+            size: None,
+            open_url: url.into(),
+        }
     }
 
     #[test]
     fn pictures_sent_as_files_get_a_preview() {
         assert!(file("2026-12-01_16h09_09.png", "png", "https://x/a").is_picture());
-        assert!(file("photo", "JPG", "https://x/a").is_picture(), "the kind says so");
+        assert!(
+            file("photo", "JPG", "https://x/a").is_picture(),
+            "the kind says so"
+        );
         assert!(!file("report.pdf", "pdf", "https://x/a").is_picture());
-        assert!(!file("a.png", "png", "").is_picture(), "nothing to fetch it from");
-        let (a, b) = (file("a.png", "png", "https://x/a"), file("a.png", "png", "https://x/b"));
-        assert_eq!(a.preview_id(), file("a.png", "png", "https://x/a").preview_id());
+        assert!(
+            !file("a.png", "png", "").is_picture(),
+            "nothing to fetch it from"
+        );
+        let (a, b) = (
+            file("a.png", "png", "https://x/a"),
+            file("a.png", "png", "https://x/b"),
+        );
+        assert_eq!(
+            a.preview_id(),
+            file("a.png", "png", "https://x/a").preview_id()
+        );
         assert_ne!(a.preview_id(), b.preview_id());
     }
 
@@ -615,14 +709,25 @@ mod tests {
         let found = images_in(gif);
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].width, found[0].height), (250.0, 250.0));
-        assert!(!is_teams_media(&found[0].url), "no Teams token goes to Giphy");
-        assert!(!strip_ams_images(gif).contains("Letters GIF"));
-        assert!(is_teams_media("https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/x/views/imgo"));
-        assert_eq!(
-            full_size_url("https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/x/views/imgo").as_deref(),
-            Some("https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/x/views/imgpsh_fullsize_anim")
+        assert!(
+            !is_teams_media(&found[0].url),
+            "no Teams token goes to Giphy"
         );
-        assert_eq!(full_size_url("https://media1.giphy.com/media/a/giphy.gif"), None);
+        assert!(!strip_ams_images(gif).contains("Letters GIF"));
+        assert!(is_teams_media(
+            "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/x/views/imgo"
+        ));
+        assert_eq!(
+            full_size_url("https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/x/views/imgo")
+                .as_deref(),
+            Some(
+                "https://eu-prod.asyncgw.teams.microsoft.com/v1/objects/x/views/imgpsh_fullsize_anim"
+            )
+        );
+        assert_eq!(
+            full_size_url("https://media1.giphy.com/media/a/giphy.gif"),
+            None
+        );
         assert!(stripped.contains("Emoji"));
     }
 

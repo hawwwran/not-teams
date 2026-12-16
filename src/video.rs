@@ -44,7 +44,11 @@ impl SendLimit {
                 "KeyFrame" => limit.keyframe = value.trim() == "1",
                 "max-br" => limit.max_br_kbps = number.map(|n| n as u32),
                 "max-fs" => limit.max_fs = number.map(|n| n as u32),
-                "max-fps" => limit.max_fps = number.map(|n| (n / 100.0).round() as u32).filter(|f| *f > 0),
+                "max-fps" => {
+                    limit.max_fps = number
+                        .map(|n| (n / 100.0).round() as u32)
+                        .filter(|f| *f > 0)
+                }
                 _ => {}
             }
         }
@@ -54,13 +58,18 @@ impl SendLimit {
     /// The size to send a `w`×`h` picture at: the same shape, in whole macroblocks, no more
     /// of them than asked for, and never larger than the picture.
     pub fn size_for(&self, w: usize, h: usize) -> (usize, usize) {
-        let Some(max) = self.max_fs.filter(|m| *m > 0) else { return (w, h) };
+        let Some(max) = self.max_fs.filter(|m| *m > 0) else {
+            return (w, h);
+        };
         let blocks = |w: usize, h: usize| w.div_ceil(16) * h.div_ceil(16);
         if blocks(w, h) <= max as usize {
             return (w, h);
         }
         let scale = ((max as f64 * 256.0) / (w * h) as f64).sqrt();
-        let (mut sw, mut sh) = (((w as f64 * scale) as usize / 16) * 16, ((h as f64 * scale) as usize / 16) * 16);
+        let (mut sw, mut sh) = (
+            ((w as f64 * scale) as usize / 16) * 16,
+            ((h as f64 * scale) as usize / 16) * 16,
+        );
         while blocks(sw, sh) > max as usize && sw > 16 && sh > 16 {
             sw -= 16;
             sh = (sh as f64 - 16.0 * h as f64 / w as f64).max(16.0) as usize / 2 * 2;
@@ -72,14 +81,40 @@ impl SendLimit {
 /// Encodes the newest camera frame up to FPS times a second while `on`, handing each encoded
 /// frame (Annex B) to `out`, within what the media processor asks of `stream` in `limits`.
 /// Stops when `out` closes.
-pub fn encode_loop(latest: Latest, on: Arc<AtomicBool>, out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>, limits: Option<(SendLimits, u64)>) {
-    encode_with(latest, on, out, FPS, BITRATE, UsageType::CameraVideoRealTime, limits);
+pub fn encode_loop(
+    latest: Latest,
+    on: Arc<AtomicBool>,
+    out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    limits: Option<(SendLimits, u64)>,
+) {
+    encode_with(
+        latest,
+        on,
+        out,
+        FPS,
+        BITRATE,
+        UsageType::CameraVideoRealTime,
+        limits,
+    );
 }
 
 /// The shared screen: fewer frames, more bits for sharp text, and the encoder's screen mode,
 /// within what the media processor asks of `stream` in `limits`.
-pub fn encode_screen_loop(latest: Latest, on: Arc<AtomicBool>, out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>, limits: Option<(SendLimits, u64)>) {
-    encode_with(latest, on, out, crate::screen::FPS, SCREEN_BITRATE, UsageType::ScreenContentRealTime, limits);
+pub fn encode_screen_loop(
+    latest: Latest,
+    on: Arc<AtomicBool>,
+    out: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    limits: Option<(SendLimits, u64)>,
+) {
+    encode_with(
+        latest,
+        on,
+        out,
+        crate::screen::FPS,
+        SCREEN_BITRATE,
+        UsageType::ScreenContentRealTime,
+        limits,
+    );
 }
 
 /// The shared screen's bitrate when Teams doesn't say otherwise; it allowed about 3 Mbit/s for
@@ -128,7 +163,9 @@ fn encode_with(
                 });
                 let limit = limit.unwrap_or_default();
                 let fps = limit.max_fps.map_or(base_fps, |f| f.clamp(1, base_fps));
-                let bitrate = limit.max_br_kbps.map_or(base_bitrate, |k| (k * 1000).clamp(MIN_BITRATE, base_bitrate));
+                let bitrate = limit.max_br_kbps.map_or(base_bitrate, |k| {
+                    (k * 1000).clamp(MIN_BITRATE, base_bitrate)
+                });
                 std::thread::sleep(Duration::from_millis(1000 / fps as u64));
                 if out.is_closed() {
                     return;
@@ -138,7 +175,9 @@ fn encode_with(
                     was_on = false;
                     continue;
                 }
-                let Some(frame) = latest.lock().ok().and_then(|f| f.clone()) else { continue };
+                let Some(frame) = latest.lock().ok().and_then(|f| f.clone()) else {
+                    continue;
+                };
                 if frame.seq == last_seq {
                     continue;
                 }
@@ -154,13 +193,18 @@ fn encode_with(
                         continue;
                     };
                     if made.2 != 0 {
-                        crate::call::call_log(&format!("sending video at {w}x{h}, {fps} fps, {} kbit/s", bitrate / 1000));
+                        crate::call::call_log(&format!(
+                            "sending video at {w}x{h}, {fps} fps, {} kbit/s",
+                            bitrate / 1000
+                        ));
                     }
                     encoder = Some(e);
                     made = (bitrate, fps, w, h);
                     was_on = false;
                 }
-                let Some(encoder) = encoder.as_mut() else { continue };
+                let Some(encoder) = encoder.as_mut() else {
+                    continue;
+                };
                 // A fresh start (camera just turned on), a receiver asking, or the regular
                 // interval: keyframe.
                 if !was_on || limit.keyframe || last_key.elapsed() >= KEYFRAME_EVERY {
@@ -175,7 +219,10 @@ fn encode_with(
                     scaled = scale(&frame, w, h);
                     &scaled
                 };
-                let yuv = YUVBuffer::from_rgba8_source(RgbaSliceU8::new(&frame.rgba, (frame.width, frame.height)));
+                let yuv = YUVBuffer::from_rgba8_source(RgbaSliceU8::new(
+                    &frame.rgba,
+                    (frame.width, frame.height),
+                ));
                 if let Ok(bits) = encoder.encode(&yuv) {
                     let data = bits.to_vec();
                     if !data.is_empty() {
@@ -191,9 +238,19 @@ fn encode_with(
 fn scale(frame: &Frame, w: usize, h: usize) -> Frame {
     let mut rgba = vec![0u8; w * h * 4];
     for y in 0..h {
-        let (y0, y1) = (y * frame.height / h, ((y + 1) * frame.height / h).max(y * frame.height / h + 1).min(frame.height));
+        let (y0, y1) = (
+            y * frame.height / h,
+            ((y + 1) * frame.height / h)
+                .max(y * frame.height / h + 1)
+                .min(frame.height),
+        );
         for x in 0..w {
-            let (x0, x1) = (x * frame.width / w, ((x + 1) * frame.width / w).max(x * frame.width / w + 1).min(frame.width));
+            let (x0, x1) = (
+                x * frame.width / w,
+                ((x + 1) * frame.width / w)
+                    .max(x * frame.width / w + 1)
+                    .min(frame.width),
+            );
             let mut acc = [0u32; 4];
             for sy in y0..y1 {
                 for sx in x0..x1 {
@@ -210,7 +267,13 @@ fn scale(frame: &Frame, w: usize, h: usize) -> Frame {
             }
         }
     }
-    Frame { width: w, height: h, rgba, seq: frame.seq, source: frame.source }
+    Frame {
+        width: w,
+        height: h,
+        rgba,
+        seq: frame.seq,
+        source: frame.source,
+    }
 }
 
 /// Decodes access units, each with its sender's source id when known, into `latest`, for
@@ -219,7 +282,8 @@ pub fn decode_loop(units: mpsc::Receiver<(Vec<u8>, Option<u64>)>, latest: Latest
     std::thread::Builder::new()
         .name("video-decode".into())
         .spawn(move || {
-            let new_decoder = || Decoder::with_api_config(crate::codec::api()?, DecoderConfig::new()).ok();
+            let new_decoder =
+                || Decoder::with_api_config(crate::codec::api()?, DecoderConfig::new()).ok();
             // As for encoding: a codec that arrives during the call is picked up then.
             let mut decoder = None;
             let mut tried = Instant::now() - Duration::from_secs(1);
@@ -241,14 +305,24 @@ pub fn decode_loop(units: mpsc::Receiver<(Vec<u8>, Option<u64>)>, latest: Latest
                         tried = Instant::now();
                     }
                 }
-                let Some(dec) = decoder.as_mut() else { continue };
-                let Ok(Some(yuv)) = dec.decode(&unit) else { continue };
+                let Some(dec) = decoder.as_mut() else {
+                    continue;
+                };
+                let Ok(Some(yuv)) = dec.decode(&unit) else {
+                    continue;
+                };
                 let (width, height) = yuv.dimensions();
                 let mut rgba = vec![0u8; width * height * 4];
                 yuv.write_rgba8(&mut rgba);
                 seq += 1;
                 if let Ok(mut slot) = latest.lock() {
-                    *slot = Some(Arc::new(Frame { width, height, rgba, seq, source }));
+                    *slot = Some(Arc::new(Frame {
+                        width,
+                        height,
+                        rgba,
+                        seq,
+                        source,
+                    }));
                 }
             }
         })
@@ -267,7 +341,9 @@ const START: [u8; 4] = [0, 0, 0, 1];
 
 impl Depacketizer {
     pub fn push(&mut self, payload: &[u8], marker: bool) -> Option<Vec<u8>> {
-        let Some(&first) = payload.first() else { return None };
+        let Some(&first) = payload.first() else {
+            return None;
+        };
         match first & 0x1F {
             1..=23 => {
                 self.unit.extend_from_slice(&START);
@@ -319,21 +395,50 @@ mod tests {
         assert!(d.push(&[24, 0, 2, 0x67, 1, 0, 2, 0x68, 2], false).is_none());
         assert!(d.push(&[28, 0x85, 0xAA], false).is_none());
         let unit = d.push(&[28, 0x45, 0xBB], true).unwrap();
-        assert_eq!(unit, vec![0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x05, 0xAA, 0xBB]);
+        assert_eq!(
+            unit,
+            vec![
+                0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x05, 0xAA, 0xBB
+            ]
+        );
     }
 
     #[test]
     fn follows_what_the_media_processor_asks() {
-        let l = SendLimit::parse("KeyFrame=1;max-br=208;max-fps=1500.000000;max-fs=405;max-mbps=6075;sequence-number=1;ssrc=4256372932");
-        assert_eq!((l.max_fs, l.max_br_kbps, l.max_fps, l.keyframe), (Some(405), Some(208), Some(15), true));
+        let l = SendLimit::parse(
+            "KeyFrame=1;max-br=208;max-fps=1500.000000;max-fs=405;max-mbps=6075;sequence-number=1;ssrc=4256372932",
+        );
+        assert_eq!(
+            (l.max_fs, l.max_br_kbps, l.max_fps, l.keyframe),
+            (Some(405), Some(208), Some(15), true)
+        );
         let (w, h) = l.size_for(640, 480);
-        assert!(w.div_ceil(16) * h.div_ceil(16) <= 405 && w % 16 == 0, "{w}x{h}");
-        assert!((w as f64 / h as f64 - 4.0 / 3.0).abs() < 0.1, "keeps the shape: {w}x{h}");
+        assert!(
+            w.div_ceil(16) * h.div_ceil(16) <= 405 && w % 16 == 0,
+            "{w}x{h}"
+        );
+        assert!(
+            (w as f64 / h as f64 - 4.0 / 3.0).abs() < 0.1,
+            "keeps the shape: {w}x{h}"
+        );
         let (w, h) = SendLimit::parse("max-fs=240").size_for(640, 480);
         assert!(w.div_ceil(16) * h.div_ceil(16) <= 240, "{w}x{h}");
         assert_eq!(SendLimit::default().size_for(640, 480), (640, 480));
-        assert_eq!(SendLimit::parse("max-fs=8160").size_for(640, 480), (640, 480));
-        let f = scale(&Frame { width: 640, height: 480, rgba: vec![200; 640 * 480 * 4], seq: 1, source: None }, w, h);
+        assert_eq!(
+            SendLimit::parse("max-fs=8160").size_for(640, 480),
+            (640, 480)
+        );
+        let f = scale(
+            &Frame {
+                width: 640,
+                height: 480,
+                rgba: vec![200; 640 * 480 * 4],
+                seq: 1,
+                source: None,
+            },
+            w,
+            h,
+        );
         assert_eq!(f.rgba.len(), w * h * 4);
         assert!(f.rgba.iter().all(|v| *v == 200));
     }
@@ -341,12 +446,17 @@ mod tests {
     #[test]
     #[ignore = "needs Cisco's codec, which NotTeams downloads on its first start"]
     fn encodes_and_decodes_a_frame() {
-        let config = EncoderConfig::new().bitrate(BitRate::from_bps(BITRATE)).profile(Profile::Baseline);
-        let mut enc = Encoder::with_api_config(crate::codec::api().expect("the downloaded codec"), config).unwrap();
+        let config = EncoderConfig::new()
+            .bitrate(BitRate::from_bps(BITRATE))
+            .profile(Profile::Baseline);
+        let mut enc =
+            Encoder::with_api_config(crate::codec::api().expect("the downloaded codec"), config)
+                .unwrap();
         let rgba = vec![120u8; 64 * 48 * 4];
         let yuv = YUVBuffer::from_rgba8_source(RgbaSliceU8::new(&rgba, (64, 48)));
         let bits = enc.encode(&yuv).unwrap().to_vec();
-        let mut dec = Decoder::with_api_config(crate::codec::api().unwrap(), DecoderConfig::new()).unwrap();
+        let mut dec =
+            Decoder::with_api_config(crate::codec::api().unwrap(), DecoderConfig::new()).unwrap();
         let out = dec.decode(&bits).unwrap().expect("a picture");
         assert_eq!(out.dimensions(), (64, 48));
     }

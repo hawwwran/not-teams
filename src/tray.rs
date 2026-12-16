@@ -79,7 +79,10 @@ impl ksni::Tray for Tray {
             0 => crate::brand::NAME.to_string(),
             n => format!("{} — {n} unread", crate::brand::NAME),
         };
-        ksni::ToolTip { title, ..Default::default() }
+        ksni::ToolTip {
+            title,
+            ..Default::default()
+        }
     }
     fn activate(&mut self, _x: i32, _y: i32) {
         show_window(&self.ctx);
@@ -126,14 +129,19 @@ fn with_dot(icon: &ksni::Icon) -> ksni::Icon {
                 continue;
             }
             let i = ((y * icon.width + x) * 4) as usize;
-            let blend = |dst: u8, src: u8| (src as f32 * cover + dst as f32 * (1.0 - cover)).round() as u8;
+            let blend =
+                |dst: u8, src: u8| (src as f32 * cover + dst as f32 * (1.0 - cover)).round() as u8;
             data[i] = data[i].max((255.0 * cover) as u8);
             data[i + 1] = blend(data[i + 1], colour[0]);
             data[i + 2] = blend(data[i + 2], colour[1]);
             data[i + 3] = blend(data[i + 3], colour[2]);
         }
     }
-    ksni::Icon { width: icon.width, height: icon.height, data }
+    ksni::Icon {
+        width: icon.width,
+        height: icon.height,
+        data,
+    }
 }
 
 /// The logo for the tray, as ARGB32 in network byte order.
@@ -143,8 +151,15 @@ fn tray_icon() -> Vec<ksni::Icon> {
         .into_iter()
         .filter_map(|size| {
             let rgba = crate::brand::logo_rgba(size)?;
-            let data = rgba.chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
-            Some(ksni::Icon { width: size as i32, height: size as i32, data })
+            let data = rgba
+                .chunks_exact(4)
+                .flat_map(|p| [p[3], p[0], p[1], p[2]])
+                .collect();
+            Some(ksni::Icon {
+                width: size as i32,
+                height: size as i32,
+                data,
+            })
         })
         .collect()
 }
@@ -153,12 +168,17 @@ fn tray_icon() -> Vec<ksni::Icon> {
 #[cfg(target_os = "linux")]
 pub fn start(ctx: egui::Context, quit: Arc<QuitFlag>) -> Option<TrayHandle> {
     // A sandbox may only own names under the app's id, not the spec's StatusNotifierItem-PID-N.
-    Tray { ctx, quit, icon: tray_icon(), unread: 0 }
-        .disable_dbus_name(crate::desktop::in_flatpak())
-        .spawn()
-        .map(TrayHandle)
-        .map_err(|e| eprintln!("No tray: {e}"))
-        .ok()
+    Tray {
+        ctx,
+        quit,
+        icon: tray_icon(),
+        unread: 0,
+    }
+    .disable_dbus_name(crate::desktop::in_flatpak())
+    .spawn()
+    .map(TrayHandle)
+    .map_err(|e| eprintln!("No tray: {e}"))
+    .ok()
 }
 
 /// No tray outside Linux yet: closing the window quits.

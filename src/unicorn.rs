@@ -195,7 +195,12 @@ fn sparkle(painter: &Painter, at: Pos2, size: f32, colour: Color32) {
     let long = size;
     let thin = size * 0.28;
     for (w, h) in [(thin, long), (long, thin)] {
-        let points = vec![at + Vec2::new(0.0, -h), at + Vec2::new(w, 0.0), at + Vec2::new(0.0, h), at + Vec2::new(-w, 0.0)];
+        let points = vec![
+            at + Vec2::new(0.0, -h),
+            at + Vec2::new(w, 0.0),
+            at + Vec2::new(0.0, h),
+            at + Vec2::new(-w, 0.0),
+        ];
         painter.add(egui::Shape::convex_polygon(points, colour, Stroke::NONE));
     }
 }
@@ -229,11 +234,20 @@ impl Sparkle {
         let left = 1.0 - age / SPARKLE_LIFE as f32;
         let at = self.position(age);
         match self.mote {
-            Mote::Sparkle => sparkle(painter, at, self.size * (0.5 + 0.5 * left), rgb(self.colour).gamma_multiply(left)),
+            Mote::Sparkle => sparkle(
+                painter,
+                at,
+                self.size * (0.5 + 0.5 * left),
+                rgb(self.colour).gamma_multiply(left),
+            ),
             Mote::Ember => {
                 let hot = Color32::from_rgb(255, 120 + (self.colour as u8 % 4) * 25, 30);
                 let colour = Color32::from_gray(90).lerp_to_gamma(hot, left * left);
-                painter.circle_filled(at, self.size * 0.35 * (0.4 + 0.6 * left), colour.gamma_multiply(left.sqrt()));
+                painter.circle_filled(
+                    at,
+                    self.size * 0.35 * (0.4 + 0.6 * left),
+                    colour.gamma_multiply(left.sqrt()),
+                );
             }
             Mote::Blood => {
                 painter.circle_filled(at, self.size * 0.45, BLOOD.gamma_multiply(0.4 + 0.6 * left));
@@ -282,7 +296,14 @@ impl Unicorn {
         let velocity = Vec2::angled(angle) * speed * (0.4 + self.random()) + drift;
         let size = 4.0 + self.random() * 5.0;
         self.colour = (self.colour + 1) % RAINBOW.len();
-        self.sparkles.push(Sparkle { at, velocity, born: now, size, colour: self.colour, mote });
+        self.sparkles.push(Sparkle {
+            at,
+            velocity,
+            born: now,
+            size,
+            colour: self.colour,
+            mote,
+        });
         if self.sparkles.len() > MAX_SPARKLES {
             self.sparkles.remove(0);
         }
@@ -314,20 +335,43 @@ impl Unicorn {
         let crossing = if night { NIGHTMARE_SECS } else { GALLOP_SECS };
         wash(ctx);
 
-        let (pointer, clicked, moving) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.any_click(), i.pointer.is_moving()));
+        let (pointer, clicked, moving) = ctx.input(|i| {
+            (
+                i.pointer.hover_pos(),
+                i.pointer.any_click(),
+                i.pointer.is_moving(),
+            )
+        });
         if let Some(at) = pointer {
             if clicked {
                 for _ in 0..BURST {
-                    self.spawn(at, now, if night { 90.0 } else { 120.0 }, if night { Mote::Blood } else { Mote::Sparkle });
+                    self.spawn(
+                        at,
+                        now,
+                        if night { 90.0 } else { 120.0 },
+                        if night { Mote::Blood } else { Mote::Sparkle },
+                    );
                 }
-            } else if moving && self.last_spawn.is_none_or(|last| last.distance(at) >= TRAIL_STEP) {
-                self.spawn(at, now, 25.0, if night { Mote::Ember } else { Mote::Sparkle });
+            } else if moving
+                && self
+                    .last_spawn
+                    .is_none_or(|last| last.distance(at) >= TRAIL_STEP)
+            {
+                self.spawn(
+                    at,
+                    now,
+                    25.0,
+                    if night { Mote::Ember } else { Mote::Sparkle },
+                );
                 self.last_spawn = Some(at);
             }
         }
         self.sparkles.retain(|s| now - s.born < SPARKLE_LIFE);
 
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("unicorn-sparkles")));
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            egui::Id::new("unicorn-sparkles"),
+        ));
         for s in &self.sparkles {
             s.paint(&painter, now);
         }
@@ -390,12 +434,20 @@ fn gallop(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, t: f32) {
         let (p0, p1) = (at(t0) + behind, at(t1) + behind);
         for band in 0..6 {
             let dy = Vec2::new(0.0, (band as f32 - 2.5) * stripe);
-            painter.line_segment([p0 + dy, p1 + dy], Stroke::new(stripe + 0.5, rgb(band).gamma_multiply(fade * 0.9)));
+            painter.line_segment(
+                [p0 + dy, p1 + dy],
+                Stroke::new(stripe + 0.5, rgb(band).gamma_multiply(fade * 0.9)),
+            );
         }
     }
     if let Some(texture) = icons.named(ctx, "unicorn") {
         let rect = Rect::from_center_size(at(t), Vec2::splat(GALLOP_SIZE));
-        painter.image(texture.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        painter.image(
+            texture.id(),
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
     }
 }
 
@@ -413,7 +465,13 @@ fn nightmare(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, t: f32) 
     let stripe = 5.0;
     let steps = 40;
     let behind = Vec2::new(GALLOP_SIZE * 0.3, 10.0);
-    let smoke = [Color32::from_gray(18), BLOOD, Color32::from_gray(40), Color32::from_rgb(70, 0, 12), Color32::from_gray(12)];
+    let smoke = [
+        Color32::from_gray(18),
+        BLOOD,
+        Color32::from_gray(40),
+        Color32::from_rgb(70, 0, 12),
+        Color32::from_gray(12),
+    ];
     for k in 0..steps {
         let t0 = t - 0.6 * k as f32 / steps as f32 / NIGHTMARE_SECS as f32;
         let t1 = t - 0.6 * (k + 1) as f32 / steps as f32 / NIGHTMARE_SECS as f32;
@@ -427,12 +485,20 @@ fn nightmare(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, t: f32) 
         let (p0, p1) = (at(t0) + behind + waver, at(t1) + behind + waver);
         for (band, colour) in smoke.iter().enumerate() {
             let dy = Vec2::new(0.0, (band as f32 - 2.0) * stripe * spread);
-            painter.line_segment([p0 + dy, p1 + dy], Stroke::new(stripe * spread, colour.gamma_multiply(fade * 0.8)));
+            painter.line_segment(
+                [p0 + dy, p1 + dy],
+                Stroke::new(stripe * spread, colour.gamma_multiply(fade * 0.8)),
+            );
         }
     }
     if let Some(texture) = icons.named(ctx, "nightmare") {
         let rect = Rect::from_center_size(at(t), Vec2::splat(GALLOP_SIZE * 1.15));
-        painter.image(texture.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        painter.image(
+            texture.id(),
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
     }
 }
 
@@ -447,7 +513,9 @@ pub fn on(ctx: &egui::Context) -> bool {
 
 /// FNV-1a: the same text always picks the same colour or spot.
 fn hash(text: &str) -> u32 {
-    text.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+    text.bytes().fold(0x811c_9dc5u32, |h, b| {
+        (h ^ b as u32).wrapping_mul(0x0100_0193)
+    })
 }
 
 /// A tint for a surface from the palette: by day a pastel, `amount` (0..1) of the way to
@@ -529,13 +597,22 @@ pub fn ink(ctx: &egui::Context, key: &str) -> Option<Color32> {
 /// A ring round a chat's round picture in the list, its colour picked by the chat's id.
 pub fn avatar_ring(painter: &Painter, ctx: &egui::Context, avatar: Rect, chat_id: &str) {
     if let Some(colour) = ink(ctx, chat_id) {
-        painter.circle_stroke(avatar.center(), avatar.width() / 2.0 + 2.0, Stroke::new(2.0_f32, colour));
+        painter.circle_stroke(
+            avatar.center(),
+            avatar.width() / 2.0 + 2.0,
+            Stroke::new(2.0_f32, colour),
+        );
     }
 }
 
 /// A heading in rainbow letters while unicorn mode is on, in `colour` otherwise. By night the
 /// letters are cut out of different notes: each its own colour and size, in no order.
-pub fn heading(ui: &mut egui::Ui, text: &str, font: egui::FontId, colour: Color32) -> egui::Response {
+pub fn heading(
+    ui: &mut egui::Ui,
+    text: &str,
+    font: egui::FontId,
+    colour: Color32,
+) -> egui::Response {
     if !on(ui.ctx()) {
         return ui.label(egui::RichText::new(text).font(font).color(colour));
     }
@@ -544,11 +621,15 @@ pub fn heading(ui: &mut egui::Ui, text: &str, font: egui::FontId, colour: Color3
     for (i, c) in text.chars().enumerate() {
         let (colour, size) = if night {
             let h = hash(&format!("{text}{i}"));
-            (NIGHT_INK[h as usize % NIGHT_INK.len()], font.size * (0.85 + ((h >> 8) % 30) as f32 / 100.0))
+            (
+                NIGHT_INK[h as usize % NIGHT_INK.len()],
+                font.size * (0.85 + ((h >> 8) % 30) as f32 / 100.0),
+            )
         } else {
             (INK[i % INK.len()], font.size)
         };
-        let mut format = egui::TextFormat::simple(egui::FontId::new(size, font.family.clone()), colour);
+        let mut format =
+            egui::TextFormat::simple(egui::FontId::new(size, font.family.clone()), colour);
         if night {
             format.valign = egui::Align::Center;
         }
@@ -560,20 +641,33 @@ pub fn heading(ui: &mut egui::Ui, text: &str, font: egui::FontId, colour: Color3
 /// A rainbow running round `rect`'s rounded border, drawn over a frame's own stroke.
 pub fn outline(painter: &Painter, rect: Rect, radius: f32) {
     let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
-    let corner = |c: Pos2, from: f32| (0..=6).map(move |k| c + Vec2::angled(from + k as f32 / 6.0 * std::f32::consts::FRAC_PI_2) * r);
+    let corner = |c: Pos2, from: f32| {
+        (0..=6)
+            .map(move |k| c + Vec2::angled(from + k as f32 / 6.0 * std::f32::consts::FRAC_PI_2) * r)
+    };
     let pi = std::f32::consts::PI;
     let points: Vec<Pos2> = corner(Pos2::new(rect.right() - r, rect.top() + r), -pi / 2.0)
         .chain(corner(Pos2::new(rect.right() - r, rect.bottom() - r), 0.0))
-        .chain(corner(Pos2::new(rect.left() + r, rect.bottom() - r), pi / 2.0))
+        .chain(corner(
+            Pos2::new(rect.left() + r, rect.bottom() - r),
+            pi / 2.0,
+        ))
         .chain(corner(Pos2::new(rect.left() + r, rect.top() + r), pi))
         .collect();
     let n = points.len();
     for i in 0..n {
         // Colours run left to right along the top and back along the bottom.
-        let along = (points[i].x - rect.left()) / rect.width().max(1.0) * (RAINBOW.len() - 1) as f32;
-        let (lo, hi) = (along.floor() as usize, (along.ceil() as usize).min(RAINBOW.len() - 1));
+        let along =
+            (points[i].x - rect.left()) / rect.width().max(1.0) * (RAINBOW.len() - 1) as f32;
+        let (lo, hi) = (
+            along.floor() as usize,
+            (along.ceil() as usize).min(RAINBOW.len() - 1),
+        );
         let colour = rgb(lo).lerp_to_gamma(rgb(hi), along.fract());
-        painter.line_segment([points[i], points[(i + 1) % n]], Stroke::new(2.0_f32, colour));
+        painter.line_segment(
+            [points[i], points[(i + 1) % n]],
+            Stroke::new(2.0_f32, colour),
+        );
     }
 }
 
@@ -597,66 +691,149 @@ pub fn wallpaper(ui: &egui::Ui, icons: &mut Icons) {
     }
     const CELL: f32 = 150.0;
     const NAMES: [&str; 6] = ["unicorn", "rainbow", "sparkles", "cat", "rocket", "trex"];
-    const NIGHT_NAMES: [&str; 9] = ["skull", "bat", "spider", "spider_web", "coffin", "eye", "broken_heart", "wilted_flower", "black_cat"];
+    const NIGHT_NAMES: [&str; 9] = [
+        "skull",
+        "bat",
+        "spider",
+        "spider_web",
+        "coffin",
+        "eye",
+        "broken_heart",
+        "wilted_flower",
+        "black_cat",
+    ];
     let night = night();
     let area = ui.max_rect();
     let painter = ui.painter_at(area);
-    let (cols, rows) = ((area.width() / CELL).ceil() as i32, (area.height() / CELL).ceil() as i32);
+    let (cols, rows) = (
+        (area.width() / CELL).ceil() as i32,
+        (area.height() / CELL).ceil() as i32,
+    );
     for row in 0..rows {
         for col in 0..cols {
             let h = hash(&format!("{col},{row}"));
             let jitter = Vec2::new((h % 90) as f32, ((h >> 8) % 90) as f32);
-            let at = area.min + Vec2::new(col as f32 * CELL + 30.0, row as f32 * CELL + 30.0) + jitter;
+            let at =
+                area.min + Vec2::new(col as f32 * CELL + 30.0, row as f32 * CELL + 30.0) + jitter;
             if (h >> 16) % 3 == 0 {
                 let size = 6.0 + ((h >> 20) % 6) as f32;
                 if night {
-                    claw_marks(&painter, at, size * 2.0, Color32::from_rgb(150, 20, 30).gamma_multiply(0.35));
+                    claw_marks(
+                        &painter,
+                        at,
+                        size * 2.0,
+                        Color32::from_rgb(150, 20, 30).gamma_multiply(0.35),
+                    );
                 } else {
-                    sparkle(&painter, at, size, tint((h >> 4) as usize, 0.35, Color32::BLACK).gamma_multiply(0.6));
+                    sparkle(
+                        &painter,
+                        at,
+                        size,
+                        tint((h >> 4) as usize, 0.35, Color32::BLACK).gamma_multiply(0.6),
+                    );
                 }
             } else {
-                let name = if night { NIGHT_NAMES[(h >> 12) as usize % NIGHT_NAMES.len()] } else { NAMES[(h >> 12) as usize % NAMES.len()] };
+                let name = if night {
+                    NIGHT_NAMES[(h >> 12) as usize % NIGHT_NAMES.len()]
+                } else {
+                    NAMES[(h >> 12) as usize % NAMES.len()]
+                };
                 if let Some(texture) = icons.named(ui.ctx(), name) {
                     let size = 24.0 + ((h >> 24) % 12) as f32;
                     let rect = Rect::from_center_size(at, Vec2::splat(size));
-                    painter.image(texture.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE.gamma_multiply(if night { 0.2 } else { 0.16 }));
+                    painter.image(
+                        texture.id(),
+                        rect,
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE.gamma_multiply(if night { 0.2 } else { 0.16 }),
+                    );
                 }
             }
         }
     }
 }
 
-fn friend(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, name: &'static str, center: Pos2) {
+fn friend(
+    painter: &Painter,
+    ctx: &egui::Context,
+    icons: &mut Icons,
+    name: &'static str,
+    center: Pos2,
+) {
     if let Some(texture) = icons.named(ctx, name) {
         let rect = Rect::from_center_size(center, Vec2::splat(FRIEND_SIZE));
-        painter.image(texture.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        painter.image(
+            texture.id(),
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
     }
 }
 
 /// A unicorn with sparkles in the top bar's free space right of the search box, and a
 /// rainbow in the one left of it (by night a skull with a bat, and the moon); a friend is
 /// left out where there's no room for it.
-pub fn top_bar_friends(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, left_free: egui::Rangef, right_free: egui::Rangef, y: f32) {
-    let (left, pair, single) = if night() { ("crescent_moon", "bat", "skull") } else { ("rainbow", "sparkles", "unicorn") };
+pub fn top_bar_friends(
+    painter: &Painter,
+    ctx: &egui::Context,
+    icons: &mut Icons,
+    left_free: egui::Rangef,
+    right_free: egui::Rangef,
+    y: f32,
+) {
+    let (left, pair, single) = if night() {
+        ("crescent_moon", "bat", "skull")
+    } else {
+        ("rainbow", "sparkles", "unicorn")
+    };
     let room = FRIEND_SIZE + 12.0;
     if left_free.span() >= room {
         friend(painter, ctx, icons, left, Pos2::new(left_free.center(), y));
     }
     if right_free.span() >= 2.0 * room {
-        friend(painter, ctx, icons, pair, Pos2::new(right_free.center() - room / 2.0, y));
-        friend(painter, ctx, icons, single, Pos2::new(right_free.center() + room / 2.0, y));
+        friend(
+            painter,
+            ctx,
+            icons,
+            pair,
+            Pos2::new(right_free.center() - room / 2.0, y),
+        );
+        friend(
+            painter,
+            ctx,
+            icons,
+            single,
+            Pos2::new(right_free.center() + room / 2.0, y),
+        );
     } else if right_free.span() >= room {
-        friend(painter, ctx, icons, single, Pos2::new(right_free.center(), y));
+        friend(
+            painter,
+            ctx,
+            icons,
+            single,
+            Pos2::new(right_free.center(), y),
+        );
     }
 }
 
 /// A rocket, a dino and a cat at the bottom of the side rail, below its last button
 /// (`used_bottom`), as many as fit. By night: eyes watching from the dark, a ghost and a candle.
-pub fn rail_friends(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, rail: Rect, used_bottom: f32) {
+pub fn rail_friends(
+    painter: &Painter,
+    ctx: &egui::Context,
+    icons: &mut Icons,
+    rail: Rect,
+    used_bottom: f32,
+) {
     let night = night();
     let step = FRIEND_SIZE + 14.0;
     let mut y = rail.bottom() - step / 2.0 - 6.0;
-    let names = if night { ["eyes", "ghost", "candle"] } else { ["cat", "trex", "rocket"] };
+    let names = if night {
+        ["eyes", "ghost", "candle"]
+    } else {
+        ["cat", "trex", "rocket"]
+    };
     for name in names {
         if y - step / 2.0 < used_bottom + 8.0 {
             break;
@@ -674,7 +851,11 @@ pub fn rail_friends(painter: &Painter, ctx: &egui::Context, icons: &mut Icons, r
 /// How open the eyes are (0..1) `now` seconds in: shut for a moment every `BLINK_EVERY`.
 fn eyes_open(now: f64) -> f32 {
     let phase = now % BLINK_EVERY;
-    if phase < BLINK { (phase / BLINK * 2.0 - 1.0).abs() as f32 } else { 1.0 }
+    if phase < BLINK {
+        (phase / BLINK * 2.0 - 1.0).abs() as f32
+    } else {
+        1.0
+    }
 }
 
 /// A pair of yellowed eyes whose red irises follow the pointer.
@@ -691,12 +872,23 @@ fn watching_eyes(painter: &Painter, ctx: &egui::Context, center: Pos2) {
         let c = center + Vec2::new(dx, 0.0);
         let radius = Vec2::new(9.0, 5.5 * open);
         if radius.y < 0.8 {
-            painter.line_segment([c - Vec2::new(9.0, 0.0), c + Vec2::new(9.0, 0.0)], Stroke::new(1.2_f32, Color32::from_gray(70)));
+            painter.line_segment(
+                [c - Vec2::new(9.0, 0.0), c + Vec2::new(9.0, 0.0)],
+                Stroke::new(1.2_f32, Color32::from_gray(70)),
+            );
             continue;
         }
         // A red glow round each, as if lit from inside.
-        painter.add(egui::Shape::ellipse_filled(c, radius + Vec2::splat(3.0), Color32::from_rgba_unmultiplied(170, 0, 20, 45)));
-        painter.add(egui::Shape::ellipse_filled(c, radius, Color32::from_rgb(222, 210, 150)));
+        painter.add(egui::Shape::ellipse_filled(
+            c,
+            radius + Vec2::splat(3.0),
+            Color32::from_rgba_unmultiplied(170, 0, 20, 45),
+        ));
+        painter.add(egui::Shape::ellipse_filled(
+            c,
+            radius,
+            Color32::from_rgb(222, 210, 150),
+        ));
         let look = pointer.map_or(Vec2::ZERO, |p| {
             let towards = p - c;
             towards.normalized() * (towards.length() / 80.0).min(1.0) * 4.5
@@ -722,7 +914,12 @@ mod tests {
     }
 
     fn click(at: Pos2) -> Vec<egui::Event> {
-        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
         vec![egui::Event::PointerMoved(at), button(true), button(false)]
     }
 
@@ -733,10 +930,15 @@ mod tests {
         let mut unicorn = Unicorn::default();
         let original = ctx.style().visuals.selection.bg_fill;
         let mut run = |unicorn: &mut Unicorn, time, events, on| {
-            let _ = ctx.run(input(time, events), |ctx| unicorn.frame(ctx, on, &mut icons));
+            let _ = ctx.run(input(time, events), |ctx| {
+                unicorn.frame(ctx, on, &mut icons)
+            });
         };
         run(&mut unicorn, 0.0, Vec::new(), true);
-        assert!(unicorn.gallop_from.is_some(), "turning it on sends the unicorn galloping");
+        assert!(
+            unicorn.gallop_from.is_some(),
+            "turning it on sends the unicorn galloping"
+        );
         run(&mut unicorn, 0.1, click(Pos2::new(200.0, 200.0)), true);
         assert!(unicorn.sparkles.len() >= BURST);
         run(&mut unicorn, 0.1 + SPARKLE_LIFE + 0.1, Vec::new(), true);
@@ -752,23 +954,41 @@ mod tests {
         let ctx = egui::Context::default();
         let mut icons = Icons::default();
         let mut unicorn = Unicorn::default();
-        let _ = ctx.run(input(0.0, Vec::new()), |ctx| unicorn.frame(ctx, false, &mut icons));
+        let _ = ctx.run(input(0.0, Vec::new()), |ctx| {
+            unicorn.frame(ctx, false, &mut icons)
+        });
         assert_eq!(my_bubble(&ctx, "m1"), None);
-        let _ = ctx.run(input(0.1, Vec::new()), |ctx| unicorn.frame(ctx, true, &mut icons));
+        let _ = ctx.run(input(0.1, Vec::new()), |ctx| {
+            unicorn.frame(ctx, true, &mut icons)
+        });
         let first = my_bubble(&ctx, "m1");
         assert!(first.is_some());
-        assert_eq!(my_bubble(&ctx, "m1"), first, "the same message keeps its colour");
+        assert_eq!(
+            my_bubble(&ctx, "m1"),
+            first,
+            "the same message keeps its colour"
+        );
     }
 
     #[test]
     fn random_numbers_stay_in_range() {
-        let mut unicorn = Unicorn { seed: 42, ..Default::default() };
-        assert!((0..1000).map(|_| unicorn.random()).all(|x| (0.0..1.0).contains(&x)));
+        let mut unicorn = Unicorn {
+            seed: 42,
+            ..Default::default()
+        };
+        assert!(
+            (0..1000)
+                .map(|_| unicorn.random())
+                .all(|x| (0.0..1.0).contains(&x))
+        );
     }
 
     #[test]
     fn embers_rise_and_blood_falls() {
-        let mut unicorn = Unicorn { seed: 7, ..Default::default() };
+        let mut unicorn = Unicorn {
+            seed: 7,
+            ..Default::default()
+        };
         let at = Pos2::new(100.0, 100.0);
         unicorn.spawn(at, 0.0, 0.0, Mote::Ember);
         unicorn.spawn(at, 0.0, 0.0, Mote::Blood);

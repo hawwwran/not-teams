@@ -130,11 +130,15 @@ impl NewEvent {
 }
 
 fn utc(t: &DateTime<Local>) -> String {
-    t.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%S.000Z").to_string()
+    t.with_timezone(&chrono::Utc)
+        .format("%Y-%m-%dT%H:%M:%S.000Z")
+        .to_string()
 }
 
 fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// The middle tier's answer → events, earliest first. Entries that can't be read are skipped.
@@ -150,7 +154,11 @@ fn text(v: &Value, key: &str) -> String {
 }
 
 fn event_from(v: &Value) -> Option<CalendarEvent> {
-    let time = |key: &str| DateTime::parse_from_rfc3339(v[key].as_str()?).ok().map(|t| t.with_timezone(&Local));
+    let time = |key: &str| {
+        DateTime::parse_from_rfc3339(v[key].as_str()?)
+            .ok()
+            .map(|t| t.with_timezone(&Local))
+    };
     let (start, end) = (time("startTime")?, time("endTime")?);
     // No flag for it in this answer: an all-day event runs from one local midnight to another.
     let midnight = |t: &DateTime<Local>| t.format("%H:%M:%S").to_string() == "00:00:00";
@@ -165,7 +173,11 @@ fn event_from(v: &Value) -> Option<CalendarEvent> {
     let subject = text(v, "subject");
     Some(CalendarEvent {
         id: text(v, "objectId"),
-        subject: if subject.is_empty() { "(No title)".into() } else { subject },
+        subject: if subject.is_empty() {
+            "(No title)".into()
+        } else {
+            subject
+        },
         start,
         end,
         all_day,
@@ -176,7 +188,9 @@ fn event_from(v: &Value) -> Option<CalendarEvent> {
         response: text(v, "myResponseType"),
         series: !text(v, "seriesMasterId").is_empty() || v["eventType"] == "Occurrence",
         cancelled: v["isCancelled"].as_bool() == Some(true),
-        meeting: (v["isOnlineMeeting"].as_bool() == Some(true)).then(|| meeting_of(v)).flatten(),
+        meeting: (v["isOnlineMeeting"].as_bool() == Some(true))
+            .then(|| meeting_of(v))
+            .flatten(),
     })
 }
 
@@ -188,14 +202,31 @@ fn meeting_of(v: &Value) -> Option<crate::api::Meetup> {
         other => other.clone(),
     };
     let data = if data.is_null() {
-        v["skypeTeamsData"].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()).unwrap_or(Value::Null)
+        v["skypeTeamsData"]
+            .as_str()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .unwrap_or(Value::Null)
     } else {
         data
     };
     let thread = data["cid"].as_str()?.to_string();
-    let link = v["skypeTeamsMeetingUrl"].as_str().or_else(|| v["joinOnlineMeetingUrl"].as_str()).unwrap_or_default();
-    let context = link.split("context=").nth(1).map(percent_decode).and_then(|c| serde_json::from_str::<Value>(&c).ok()).unwrap_or(Value::Null);
-    let pick = |a: &str, b: &str| context[a].as_str().or_else(|| context[b].as_str()).unwrap_or_default().to_string();
+    let link = v["skypeTeamsMeetingUrl"]
+        .as_str()
+        .or_else(|| v["joinOnlineMeetingUrl"].as_str())
+        .unwrap_or_default();
+    let context = link
+        .split("context=")
+        .nth(1)
+        .map(percent_decode)
+        .and_then(|c| serde_json::from_str::<Value>(&c).ok())
+        .unwrap_or(Value::Null);
+    let pick = |a: &str, b: &str| {
+        context[a]
+            .as_str()
+            .or_else(|| context[b].as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
     Some(crate::api::Meetup {
         thread_id: thread,
         message_id: "0".into(),
@@ -229,7 +260,11 @@ pub fn range(from: NaiveDate, days: i64) -> (String, String) {
         Local
             .from_local_datetime(&d.and_hms_opt(0, 0, 0).unwrap_or_default())
             .earliest()
-            .map(|t| t.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%S.000Z").to_string())
+            .map(|t| {
+                t.with_timezone(&chrono::Utc)
+                    .format("%Y-%m-%dT%H:%M:%S.000Z")
+                    .to_string()
+            })
             .unwrap_or_default()
     };
     (at(from), at(from + chrono::Duration::days(days)))
@@ -239,7 +274,14 @@ pub fn range(from: NaiveDate, days: i64) -> (String, String) {
 /// showing anyone's real meetings.
 pub fn sample_week(monday: NaiveDate) -> Vec<CalendarEvent> {
     let at = |day: i64, h: u32, m: u32| {
-        Local.from_local_datetime(&(monday + chrono::Duration::days(day)).and_hms_opt(h, m, 0).unwrap_or_default()).earliest().unwrap_or_else(Local::now)
+        Local
+            .from_local_datetime(
+                &(monday + chrono::Duration::days(day))
+                    .and_hms_opt(h, m, 0)
+                    .unwrap_or_default(),
+            )
+            .earliest()
+            .unwrap_or_else(Local::now)
     };
     let meetup = |n: &str| crate::api::Meetup {
         thread_id: format!("19:meeting_sample{n}@thread.v2"),
@@ -265,17 +307,73 @@ pub fn sample_week(monday: NaiveDate) -> Vec<CalendarEvent> {
     };
     let mut out = Vec::new();
     for d in 0..5 {
-        out.push(e(&format!("standup{d}"), "Team stand-up", at(d, 9, 0), at(d, 9, 15), ShowAs::Busy, true));
+        out.push(e(
+            &format!("standup{d}"),
+            "Team stand-up",
+            at(d, 9, 0),
+            at(d, 9, 15),
+            ShowAs::Busy,
+            true,
+        ));
     }
-    out.push(e("plan", "Sprint planning", at(0, 10, 0), at(0, 11, 30), ShowAs::Busy, true));
-    out.push(e("review", "Design review", at(0, 10, 30), at(0, 11, 0), ShowAs::Tentative, true));
-    out.push(e("lunch", "Lunch", at(1, 12, 0), at(1, 13, 0), ShowAs::Free, false));
-    out.push(e("one", "1:1", at(2, 14, 0), at(2, 14, 30), ShowAs::Busy, true));
-    out.push(e("focus", "Focus time", at(3, 13, 0), at(3, 16, 0), ShowAs::Busy, false));
-    let mut cancelled = e("retro", "Retrospective", at(4, 15, 0), at(4, 16, 0), ShowAs::Busy, true);
+    out.push(e(
+        "plan",
+        "Sprint planning",
+        at(0, 10, 0),
+        at(0, 11, 30),
+        ShowAs::Busy,
+        true,
+    ));
+    out.push(e(
+        "review",
+        "Design review",
+        at(0, 10, 30),
+        at(0, 11, 0),
+        ShowAs::Tentative,
+        true,
+    ));
+    out.push(e(
+        "lunch",
+        "Lunch",
+        at(1, 12, 0),
+        at(1, 13, 0),
+        ShowAs::Free,
+        false,
+    ));
+    out.push(e(
+        "one",
+        "1:1",
+        at(2, 14, 0),
+        at(2, 14, 30),
+        ShowAs::Busy,
+        true,
+    ));
+    out.push(e(
+        "focus",
+        "Focus time",
+        at(3, 13, 0),
+        at(3, 16, 0),
+        ShowAs::Busy,
+        false,
+    ));
+    let mut cancelled = e(
+        "retro",
+        "Retrospective",
+        at(4, 15, 0),
+        at(4, 16, 0),
+        ShowAs::Busy,
+        true,
+    );
     cancelled.cancelled = true;
     out.push(cancelled);
-    let mut away = e("off", "Day off", at(4, 0, 0), at(5, 0, 0), ShowAs::OutOfOffice, false);
+    let mut away = e(
+        "off",
+        "Day off",
+        at(4, 0, 0),
+        at(5, 0, 0),
+        ShowAs::OutOfOffice,
+        false,
+    );
     away.all_day = true;
     out.push(away);
     out.sort_by_key(|e| (e.start, e.end));
@@ -304,7 +402,14 @@ mod tests {
         assert_eq!(events[0].subject, "(No title)");
         assert!(!events[0].is_online());
         let m = events[1].meeting.as_ref().expect("a Teams meeting");
-        assert_eq!((m.thread_id.as_str(), m.tenant_id.as_str(), m.organizer_id.as_str()), ("19:meeting_X@thread.v2", "tenant", "organizer"));
+        assert_eq!(
+            (
+                m.thread_id.as_str(),
+                m.tenant_id.as_str(),
+                m.organizer_id.as_str()
+            ),
+            ("19:meeting_X@thread.v2", "tenant", "organizer")
+        );
         assert_eq!(events[1].show_as, ShowAs::Tentative);
     }
 }

@@ -31,7 +31,9 @@ impl Segmenter {
         // to one picture contradicts; drop those declarations so tract works the shapes out
         // from the input.
         let onnx = tract_onnx::onnx();
-        let mut proto = onnx.proto_model_for_read(&mut std::io::Cursor::new(MODEL)).map_err(err)?;
+        let mut proto = onnx
+            .proto_model_for_read(&mut std::io::Cursor::new(MODEL))
+            .map_err(err)?;
         if let Some(graph) = proto.graph.as_mut() {
             graph.value_info.clear();
             for output in graph.output.iter_mut() {
@@ -42,27 +44,58 @@ impl Segmenter {
         let input = model.input_fact(0).map_err(err)?.clone();
         // Check the layout rather than assume it (this conversion is channels first).
         let dims = format!("{:?}", input.shape);
-        let last = dims.rsplit(',').next().unwrap_or("").trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        let last = dims
+            .rsplit(',')
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c: char| !c.is_ascii_alphanumeric());
         let channels_last = last == "3";
-        let shape: [usize; 4] = if channels_last { [1, IN_H, IN_W, 3] } else { [1, 3, IN_H, IN_W] };
-        let model = model.with_input_fact(0, f32::fact(shape).into()).map_err(err)?;
-        let plan = model.into_optimized().map_err(err)?.into_runnable().map_err(err)?;
-        Ok(Segmenter { plan, channels_last })
+        let shape: [usize; 4] = if channels_last {
+            [1, IN_H, IN_W, 3]
+        } else {
+            [1, 3, IN_H, IN_W]
+        };
+        let model = model
+            .with_input_fact(0, f32::fact(shape).into())
+            .map_err(err)?;
+        let plan = model
+            .into_optimized()
+            .map_err(err)?
+            .into_runnable()
+            .map_err(err)?;
+        Ok(Segmenter {
+            plan,
+            channels_last,
+        })
     }
 
     /// How much each pixel of a `IN_W`×`IN_H` copy of the frame is the person, 0.0..=1.0.
     pub fn mask(&self, frame: &Frame) -> Result<Vec<f32>, String> {
         let small = resize_rgb(frame, IN_W, IN_H);
         let input: Tensor = if self.channels_last {
-            tract_ndarray::Array4::from_shape_fn((1, IN_H, IN_W, 3), |(_, y, x, c)| small[(y * IN_W + x) * 3 + c]).into()
+            tract_ndarray::Array4::from_shape_fn((1, IN_H, IN_W, 3), |(_, y, x, c)| {
+                small[(y * IN_W + x) * 3 + c]
+            })
+            .into()
         } else {
-            tract_ndarray::Array4::from_shape_fn((1, 3, IN_H, IN_W), |(_, c, y, x)| small[(y * IN_W + x) * 3 + c]).into()
+            tract_ndarray::Array4::from_shape_fn((1, 3, IN_H, IN_W), |(_, c, y, x)| {
+                small[(y * IN_W + x) * 3 + c]
+            })
+            .into()
         };
-        let out = self.plan.run(tvec!(input.into())).map_err(|e| format!("Background blur: {e}"))?;
-        let mask = out[0].to_array_view::<f32>().map_err(|e| format!("Background blur: {e}"))?;
+        let out = self
+            .plan
+            .run(tvec!(input.into()))
+            .map_err(|e| format!("Background blur: {e}"))?;
+        let mask = out[0]
+            .to_array_view::<f32>()
+            .map_err(|e| format!("Background blur: {e}"))?;
         let values: Vec<f32> = mask.iter().copied().collect();
         if values.len() != IN_W * IN_H {
-            return Err(format!("Background blur: unexpected mask of {} values", values.len()));
+            return Err(format!(
+                "Background blur: unexpected mask of {} values",
+                values.len()
+            ));
         }
         Ok(values)
     }
@@ -124,7 +157,10 @@ pub fn apply(frame: &Frame, mask: &[f32]) -> Frame {
         let x0 = (fx.floor().max(0.0) as usize).min(IN_W - 1);
         let y0 = (fy.floor().max(0.0) as usize).min(IN_H - 1);
         let (x1, y1) = ((x0 + 1).min(IN_W - 1), (y0 + 1).min(IN_H - 1));
-        let (tx, ty) = ((fx - x0 as f32).clamp(0.0, 1.0), (fy - y0 as f32).clamp(0.0, 1.0));
+        let (tx, ty) = (
+            (fx - x0 as f32).clamp(0.0, 1.0),
+            (fy - y0 as f32).clamp(0.0, 1.0),
+        );
         let m = |x: usize, y: usize| mask[y * IN_W + x];
         let top = m(x0, y0) + (m(x1, y0) - m(x0, y0)) * tx;
         let bottom = m(x0, y1) + (m(x1, y1) - m(x0, y1)) * tx;
@@ -143,11 +179,19 @@ pub fn apply(frame: &Frame, mask: &[f32]) -> Frame {
             let i = (y * w + x) * 4;
             for c in 0..3 {
                 let bg = sample(&small, bw, bh, fx, fy, c);
-                rgba[i + c] = (frame.rgba[i + c] as f32 * person + bg * (1.0 - person)).round().clamp(0.0, 255.0) as u8;
+                rgba[i + c] = (frame.rgba[i + c] as f32 * person + bg * (1.0 - person))
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
             }
         }
     }
-    Frame { width: w, height: h, rgba, seq: frame.seq, source: frame.source }
+    Frame {
+        width: w,
+        height: h,
+        rgba,
+        seq: frame.seq,
+        source: frame.source,
+    }
 }
 
 fn box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
@@ -176,7 +220,12 @@ fn box_blur(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
 
 /// Blurs the camera's frames in the background while `on` is set: reads `raw`, writes `out`.
 /// The mask is worked out on every frame the model has time for and reused in between.
-pub fn run(raw: crate::camera::Latest, out: crate::camera::Latest, on: Arc<std::sync::atomic::AtomicBool>, stop: Arc<std::sync::atomic::AtomicBool>) {
+pub fn run(
+    raw: crate::camera::Latest,
+    out: crate::camera::Latest,
+    on: Arc<std::sync::atomic::AtomicBool>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) {
     use std::sync::atomic::Ordering;
     std::thread::Builder::new()
         .name("blur".into())
@@ -229,10 +278,20 @@ mod tests {
     #[test]
     fn model_loads_and_masks() {
         let s = Segmenter::new().expect("model loads");
-        let frame = Frame { width: 640, height: 480, rgba: vec![128; 640 * 480 * 4], seq: 1, source: None };
+        let frame = Frame {
+            width: 640,
+            height: 480,
+            rgba: vec![128; 640 * 480 * 4],
+            seq: 1,
+            source: None,
+        };
         let started = std::time::Instant::now();
         let mask = s.mask(&frame).expect("mask");
-        eprintln!("mask in {:?}, channels last {}", started.elapsed(), s.channels_last);
+        eprintln!(
+            "mask in {:?}, channels last {}",
+            started.elapsed(),
+            s.channels_last
+        );
         assert_eq!(mask.len(), IN_W * IN_H);
         assert!(mask.iter().all(|v| (0.0..=1.0).contains(v)));
         let out = apply(&frame, &mask);

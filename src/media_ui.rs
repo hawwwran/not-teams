@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Frame, Margin, RichText, Sense, Stroke, TextureHandle, Vec2,
+    self, Align2, Color32, CornerRadius, Frame, Margin, RichText, Sense, Stroke, TextureHandle,
+    Vec2,
 };
 
 use crate::attachments::{FileRef, ImageRef};
@@ -14,7 +15,10 @@ use crate::theme::{self, *};
 pub enum ImgState {
     Loading,
     /// `frames` holds an animated GIF's frames and how long each shows (empty when still).
-    Ready { tex: TextureHandle, frames: Vec<(TextureHandle, std::time::Duration)> },
+    Ready {
+        tex: TextureHandle,
+        frames: Vec<(TextureHandle, std::time::Duration)>,
+    },
     Failed(String),
 }
 
@@ -24,12 +28,20 @@ pub enum MediaAction {
     /// Open a file on this computer (a picture waiting to be sent) with the system's app.
     OpenLocal(PathBuf),
     /// Add or remove my reaction on a message of the open chat.
-    React { message_id: String, key: String, add: bool },
+    React {
+        message_id: String,
+        key: String,
+        add: bool,
+    },
     /// Scroll the open chat to this message and mark it (a quoted message was clicked).
     ShowMessage(String),
     /// Start editing / ask to delete one of my messages in the open chat.
-    EditMessage { message_id: String },
-    DeleteMessage { message_id: String },
+    EditMessage {
+        message_id: String,
+    },
+    DeleteMessage {
+        message_id: String,
+    },
     Open(FileRef),
     Download(FileRef),
     /// Save a chat picture at full size to Downloads: (id, the chat copy's address).
@@ -37,7 +49,11 @@ pub enum MediaAction {
     /// Open the folder holding this file.
     ShowFolder(PathBuf),
     /// Open a person's card, its top left corner at `at` (their picture was clicked).
-    ShowProfile { mri: String, name: String, at: egui::Pos2 },
+    ShowProfile {
+        mri: String,
+        name: String,
+        at: egui::Pos2,
+    },
 }
 
 /// A chat picture saved on this computer (to Downloads, or kept when it was opened).
@@ -85,11 +101,16 @@ pub fn picture(ui: &mut egui::Ui, media: &mut Media, img: &ImageRef, max_w: f32)
     match cached_picture(ui, media, &img.id, (img.width, img.height), max_w) {
         Shown::Picture(resp) => {
             if resp.clicked() {
-                media.actions.push(MediaAction::View(img.id.clone(), img.url.clone()));
+                media
+                    .actions
+                    .push(MediaAction::View(img.id.clone(), img.url.clone()));
             }
             let rect = resp.rect;
-            resp.on_hover_text("Open the full-size picture in your picture viewer").on_hover_cursor(egui::CursorIcon::PointingHand);
-            save_button(ui, media, &img.id, rect, || MediaAction::SavePicture(img.id.clone(), img.url.clone()));
+            resp.on_hover_text("Open the full-size picture in your picture viewer")
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            save_button(ui, media, &img.id, rect, || {
+                MediaAction::SavePicture(img.id.clone(), img.url.clone())
+            });
         }
         Shown::Unknown => media.wanted.push(img.clone()),
         Shown::Waiting => {}
@@ -99,30 +120,56 @@ pub fn picture(ui: &mut egui::Ui, media: &mut Media, img: &ImageRef, max_w: f32)
 /// The button on a picture's corner while the pointer is over it: download it (`download`),
 /// or, once it's on this computer, open the folder it's in. `key` is the picture's entry in
 /// `Media::saved`.
-fn save_button(ui: &mut egui::Ui, media: &mut Media, key: &str, picture: egui::Rect, download: impl FnOnce() -> MediaAction) {
+fn save_button(
+    ui: &mut egui::Ui,
+    media: &mut Media,
+    key: &str,
+    picture: egui::Rect,
+    download: impl FnOnce() -> MediaAction,
+) {
     const SIZE: f32 = 28.0;
     let saving = matches!(media.saved.get(key), Some(Saved::Saving));
     if !saving && !ui.rect_contains_pointer(picture) {
         return;
     }
-    let rect = egui::Rect::from_min_size(picture.right_top() + egui::vec2(-SIZE - 6.0, 6.0), Vec2::splat(SIZE));
+    let rect = egui::Rect::from_min_size(
+        picture.right_top() + egui::vec2(-SIZE - 6.0, 6.0),
+        Vec2::splat(SIZE),
+    );
     let resp = ui.interact(rect, ui.id().with(("save-picture", key)), Sense::click());
     let shade = if resp.hovered() { 200 } else { 140 };
-    ui.painter().circle_filled(rect.center(), SIZE / 2.0, Color32::from_black_alpha(shade));
+    ui.painter()
+        .circle_filled(rect.center(), SIZE / 2.0, Color32::from_black_alpha(shade));
     let icon_rect = egui::Rect::from_center_size(rect.center(), Vec2::splat(18.0));
     match media.saved.get(key) {
         Some(Saved::Saving) => {
-            egui::Spinner::new().size(14.0).color(Color32::WHITE).paint_at(ui, icon_rect);
+            egui::Spinner::new()
+                .size(14.0)
+                .color(Color32::WHITE)
+                .paint_at(ui, icon_rect);
         }
         Some(Saved::At(path)) => {
-            crate::icons::paint(ui, icon_rect, crate::icons::Icon::FolderOpen, Color32::WHITE);
-            if resp.on_hover_text("Open the folder it's saved in").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            crate::icons::paint(
+                ui,
+                icon_rect,
+                crate::icons::Icon::FolderOpen,
+                Color32::WHITE,
+            );
+            if resp
+                .on_hover_text("Open the folder it's saved in")
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 media.actions.push(MediaAction::ShowFolder(path.clone()));
             }
         }
         None => {
             crate::icons::paint(ui, icon_rect, crate::icons::Icon::Download, Color32::WHITE);
-            if resp.on_hover_text("Save to your Downloads folder").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if resp
+                .on_hover_text("Save to your Downloads folder")
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 media.actions.push(download());
             }
         }
@@ -138,7 +185,8 @@ fn file_picture(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f32
                 media.actions.push(MediaAction::Open(file.clone()));
             }
             let rect = resp.rect;
-            resp.on_hover_text(format!("{}\nOpen it in your picture viewer", file.name)).on_hover_cursor(egui::CursorIcon::PointingHand);
+            resp.on_hover_text(format!("{}\nOpen it in your picture viewer", file.name))
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
             save_button(ui, media, &id, rect, || MediaAction::Download(file.clone()));
         }
         Shown::Unknown => media.wanted_previews.push((id, file.open_url.clone())),
@@ -158,7 +206,13 @@ enum Shown {
 
 /// Draws the picture `id` from the downloaded ones, at most `max_w` wide; `size` is its size
 /// when known before it's loaded (zero otherwise).
-fn cached_picture(ui: &mut egui::Ui, media: &Media, id: &str, size: (f32, f32), max_w: f32) -> Shown {
+fn cached_picture(
+    ui: &mut egui::Ui,
+    media: &Media,
+    id: &str,
+    size: (f32, f32),
+    max_w: f32,
+) -> Shown {
     let state = media.images.get(id);
     let (w, h) = match state {
         Some(ImgState::Ready { tex, .. }) if size.0 <= 0.0 => {
@@ -173,18 +227,29 @@ fn cached_picture(ui: &mut egui::Ui, media: &Media, id: &str, size: (f32, f32), 
     match state {
         Some(ImgState::Ready { tex, frames, .. }) => {
             let tex = animation_frame(ui, frames).unwrap_or(tex);
-            egui::Image::new((tex.id(), size)).corner_radius(radius).paint_at(ui, rect);
+            egui::Image::new((tex.id(), size))
+                .corner_radius(radius)
+                .paint_at(ui, rect);
             Shown::Picture(resp)
         }
         Some(ImgState::Failed(e)) => {
             ui.painter().rect_filled(rect, radius, bg_4());
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Picture unavailable", theme::caption(), fg_3());
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "Picture unavailable",
+                theme::caption(),
+                fg_3(),
+            );
             resp.on_hover_text(e.as_str());
             Shown::Waiting
         }
         Some(ImgState::Loading) => {
             ui.painter().rect_filled(rect, radius, bg_4());
-            egui::Spinner::new().size(20.0).color(fg_4()).paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)));
+            egui::Spinner::new().size(20.0).color(fg_4()).paint_at(
+                ui,
+                egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
+            );
             Shown::Waiting
         }
         None => {
@@ -195,7 +260,10 @@ fn cached_picture(ui: &mut egui::Ui, media: &Media, id: &str, size: (f32, f32), 
 }
 
 /// The frame of an animation to show now, asking for a repaint when the next one is due.
-fn animation_frame<'a>(ui: &egui::Ui, frames: &'a [(TextureHandle, std::time::Duration)]) -> Option<&'a TextureHandle> {
+fn animation_frame<'a>(
+    ui: &egui::Ui,
+    frames: &'a [(TextureHandle, std::time::Duration)],
+) -> Option<&'a TextureHandle> {
     let total: f64 = frames.iter().map(|(_, d)| d.as_secs_f64()).sum();
     if frames.len() < 2 || total <= 0.0 {
         return None;
@@ -204,7 +272,8 @@ fn animation_frame<'a>(ui: &egui::Ui, frames: &'a [(TextureHandle, std::time::Du
     for (tex, d) in frames {
         let d = d.as_secs_f64();
         if t < d {
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((d - t).max(0.01)));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f64((d - t).max(0.01)));
             return Some(tex);
         }
         t -= d;
@@ -226,8 +295,13 @@ fn file_icon(ui: &mut egui::Ui, kind: &str, size: f32) {
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => Color32::from_rgb(0x00, 0x78, 0xA8),
         _ => fg_3(),
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), colour);
-    let label: String = if kind.is_empty() { "FILE".into() } else { kind.to_uppercase().chars().take(4).collect() };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(RADIUS), colour);
+    let label: String = if kind.is_empty() {
+        "FILE".into()
+    } else {
+        kind.to_uppercase().chars().take(4).collect()
+    };
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
@@ -238,13 +312,18 @@ fn file_icon(ui: &mut egui::Ui, kind: &str, size: f32) {
 }
 
 fn link_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(label).font(theme::caption()).color(brand())).frame(false))
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    ui.add(
+        egui::Button::new(RichText::new(label).font(theme::caption()).color(brand())).frame(false),
+    )
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn file_card(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f32) {
     // A picture looks like the pictures pasted into messages, unless its preview can't be had.
-    let no_preview = matches!(media.images.get(&file.preview_id()), Some(ImgState::Failed(_)));
+    let no_preview = matches!(
+        media.images.get(&file.preview_id()),
+        Some(ImgState::Failed(_))
+    );
     if file.is_picture() && !file.open_url.is_empty() && !no_preview {
         file_picture(ui, media, file, max_w);
         return;
@@ -262,16 +341,33 @@ pub fn file_card(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f3
                 file_icon(ui, &file.kind, 32.0);
                 ui.add_space(4.0);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.add(egui::Label::new(RichText::new(&file.name).font(theme::strong(14.0)).color(fg_1())).truncate());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&file.name)
+                                .font(theme::strong(14.0))
+                                .color(fg_1()),
+                        )
+                        .truncate(),
+                    );
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         if let Some(n) = file.size {
-                            ui.label(RichText::new(human_size(n)).font(theme::caption()).color(fg_3()));
+                            ui.label(
+                                RichText::new(human_size(n))
+                                    .font(theme::caption())
+                                    .color(fg_3()),
+                            );
                         }
                         if !file.open_url.is_empty() {
-                            if link_button(ui, "Open").on_hover_text("Open with the app for this file type").clicked() {
+                            if link_button(ui, "Open")
+                                .on_hover_text("Open with the app for this file type")
+                                .clicked()
+                            {
                                 media.actions.push(MediaAction::Open(file.clone()));
                             }
-                            if link_button(ui, "Download").on_hover_text("Save to your Downloads folder").clicked() {
+                            if link_button(ui, "Download")
+                                .on_hover_text("Save to your Downloads folder")
+                                .clicked()
+                            {
                                 media.actions.push(MediaAction::Download(file.clone()));
                             }
                         }
@@ -281,7 +377,13 @@ pub fn file_card(ui: &mut egui::Ui, media: &mut Media, file: &FileRef, max_w: f3
         });
 }
 
-pub fn attachments(ui: &mut egui::Ui, media: &mut Media, images: &[ImageRef], files: &[FileRef], max_w: f32) {
+pub fn attachments(
+    ui: &mut egui::Ui,
+    media: &mut Media,
+    images: &[ImageRef],
+    files: &[FileRef],
+    max_w: f32,
+) {
     for img in images {
         ui.add_space(4.0);
         picture(ui, media, img, max_w);
@@ -309,7 +411,9 @@ pub const PREVIEW_ROW_H: f32 = PREVIEW_H + 12.0;
 /// one to open it full size), other files as name chips. Returns the index removed, if any.
 pub fn pending_chips(ui: &mut egui::Ui, media: &mut Media, paths: &[PathBuf]) -> Option<usize> {
     let mut removed = None;
-    let pictures: Vec<usize> = (0..paths.len()).filter(|&i| crate::attachments::is_picture(&paths[i])).collect();
+    let pictures: Vec<usize> = (0..paths.len())
+        .filter(|&i| crate::attachments::is_picture(&paths[i]))
+        .collect();
     if !pictures.is_empty() {
         ui.horizontal_wrapped(|ui| {
             for &i in &pictures {
@@ -331,19 +435,32 @@ pub fn pending_chips(ui: &mut egui::Ui, media: &mut Media, paths: &[PathBuf]) ->
                 let radius = CornerRadius::same(RADIUS);
                 match (&tex, media.thumbs.get(p)) {
                     (Some(t), _) => {
-                        egui::Image::new((t.id(), size)).corner_radius(radius).paint_at(ui, rect);
-                        ui.painter().rect_stroke(rect, radius, Stroke::new(1.0_f32, stroke_2()), egui::StrokeKind::Inside);
+                        egui::Image::new((t.id(), size))
+                            .corner_radius(radius)
+                            .paint_at(ui, rect);
+                        ui.painter().rect_stroke(
+                            rect,
+                            radius,
+                            Stroke::new(1.0_f32, stroke_2()),
+                            egui::StrokeKind::Inside,
+                        );
                     }
                     (None, Some(Thumb::Failed)) => {
                         ui.painter().rect_filled(rect, radius, bg_4());
-                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "No preview", theme::caption(), fg_3());
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            "No preview",
+                            theme::caption(),
+                            fg_3(),
+                        );
                     }
                     _ => {
                         ui.painter().rect_filled(rect, radius, bg_4());
-                        egui::Spinner::new()
-                            .size(18.0)
-                            .color(fg_4())
-                            .paint_at(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(18.0)));
+                        egui::Spinner::new().size(18.0).color(fg_4()).paint_at(
+                            ui,
+                            egui::Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
+                        );
                     }
                 }
                 let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("picture");
@@ -355,10 +472,16 @@ pub fn pending_chips(ui: &mut egui::Ui, media: &mut Media, paths: &[PathBuf]) ->
                     media.actions.push(MediaAction::OpenLocal(p.clone()));
                 }
                 // The remove button sits on the preview's corner.
-                let x_rect = egui::Rect::from_min_size(rect.right_top() + egui::vec2(-26.0, 4.0), Vec2::splat(22.0));
-                ui.painter().circle_filled(x_rect.center(), 11.0, Color32::from_black_alpha(140));
+                let x_rect = egui::Rect::from_min_size(
+                    rect.right_top() + egui::vec2(-26.0, 4.0),
+                    Vec2::splat(22.0),
+                );
+                ui.painter()
+                    .circle_filled(x_rect.center(), 11.0, Color32::from_black_alpha(140));
                 if ui
-                    .put(x_rect, |ui: &mut egui::Ui| theme::close_button(ui, 22.0, Color32::WHITE))
+                    .put(x_rect, |ui: &mut egui::Ui| {
+                        theme::close_button(ui, 22.0, Color32::WHITE)
+                    })
                     .on_hover_text("Remove")
                     .clicked()
                 {
@@ -400,8 +523,13 @@ pub fn pending_chips(ui: &mut egui::Ui, media: &mut Media, paths: &[PathBuf]) ->
 /// Decodes a local picture into a preview-sized image (runs on a background thread).
 pub fn load_thumb(path: &std::path::Path) -> Option<egui::ColorImage> {
     let img = image::open(path).ok()?;
-    let img = img.thumbnail((PREVIEW_W * 2.0) as u32, (PREVIEW_H * 2.0) as u32).to_rgba8();
-    Some(egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()))
+    let img = img
+        .thumbnail((PREVIEW_W * 2.0) as u32, (PREVIEW_H * 2.0) as u32)
+        .to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [img.width() as usize, img.height() as usize],
+        img.as_raw(),
+    ))
 }
 
 /// The paperclip "Attach files" button, drawn as shapes (no font has a reliable glyph).
@@ -409,10 +537,16 @@ pub fn attach_button(ui: &mut egui::Ui) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     let resp = resp.on_hover_text("Attach files (or drop them here)");
     if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), bg_4());
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(RADIUS), bg_4());
     }
     let colour = if resp.hovered() { brand() } else { fg_3() };
-    crate::icons::paint(ui, egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)), crate::icons::Icon::Attach, colour);
+    crate::icons::paint(
+        ui,
+        egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
+        crate::icons::Icon::Attach,
+        colour,
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

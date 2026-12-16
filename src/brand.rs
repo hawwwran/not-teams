@@ -19,22 +19,31 @@ pub const BUILT_WITH: &str = "Built using CraftAnything by ArtCraft";
 pub const DISCLAIMER: &str = "NotTeams is an unofficial client for Microsoft Teams. It is not made, endorsed or supported by Microsoft. Microsoft Teams is a trademark of Microsoft Corporation.";
 
 pub fn config_dir() -> PathBuf {
-    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join(DATA_DIR)
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(DATA_DIR)
 }
 
 /// Downloaded program parts (the H.264 codec): not settings, and kept out of the cache,
 /// which is pruned.
 pub fn data_dir() -> PathBuf {
-    dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(DATA_DIR)
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(DATA_DIR)
 }
 
 pub fn cache_dir() -> PathBuf {
-    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join(DATA_DIR)
+    dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(DATA_DIR)
 }
 
 /// Moves the old "teams-rs" folders to the new name, unless the new one already exists.
 pub fn migrate() {
-    for base in [dirs::config_dir(), dirs::cache_dir()].into_iter().flatten() {
+    for base in [dirs::config_dir(), dirs::cache_dir()]
+        .into_iter()
+        .flatten()
+    {
         let old = base.join(LEGACY_DATA_DIR);
         let new = base.join(DATA_DIR);
         if old.is_dir() && !new.exists() {
@@ -58,7 +67,11 @@ pub fn logo_rgba(size: u32) -> Option<Vec<u8>> {
     let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default()).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
     let scale = size as f32 / tree.size().width();
-    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
     Some(
         pixmap
             .pixels()
