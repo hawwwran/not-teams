@@ -67,6 +67,14 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.4" date="2026-12-16T21:48:39Z">
+      <description>
+        <ul>
+          <li>Emoji typed as Unicode characters now appear in colour, using the same Fluent Emoji pictures as Teams' own emoji. This applies in messages, channel subjects, and the chat and Activity previews. While Teams' own emoji are still loading, these pictures are shown in their place.</li>
+          <li>In Activity, the entry you clicked is now highlighted with an outline. Other entries from the same chat or channel get a dimmer highlight, so it no longer looks as if clicking one entry selects several.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.3" date="2026-12-15T14:36:25Z">
       <description>
         <ul>
