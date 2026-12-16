@@ -348,7 +348,7 @@ impl SettingsUi {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(brand::NAME).font(theme::strong(22.0)));
                         ui.label(
-                            RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                            RichText::new(format!("Version {}", brand::VERSION))
                                 .font(theme::caption())
                                 .color(fg_3()),
                         );

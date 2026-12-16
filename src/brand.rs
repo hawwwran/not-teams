@@ -7,6 +7,13 @@
 use std::path::PathBuf;
 
 pub const NAME: &str = "NotTeams";
+/// The version the About card shows, with "dev" after it in a build that holds Tasket's
+/// picker (`cargo dev`, or the dev release on hwnhub-dev), which tells the two installs apart.
+pub const VERSION: &str = if cfg!(feature = "tasket") {
+    concat!(env!("CARGO_PKG_VERSION"), " dev")
+} else {
+    env!("CARGO_PKG_VERSION")
+};
 /// Window app id; matches the .desktop file in packaging/ so the desktop shows our icon.
 pub const APP_ID: &str = "com.hawwwran.notteams";
 const DATA_DIR: &str = "notteams";
