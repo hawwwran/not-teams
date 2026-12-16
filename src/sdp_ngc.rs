@@ -1369,9 +1369,11 @@ pub fn share_slot(ngc: &str) -> Option<Slot> {
 /// Every accepted video section, with whether it's the screen-share one.
 fn video_sections(ngc: &str) -> Vec<(Slot, bool)> {
     let mut sections: Vec<(Slot, bool)> = Vec::new();
-    let mut cur: Option<(bool, Option<String>, Option<u32>, Option<u32>, bool)> = None;
-    let flush = |cur: &mut Option<(bool, Option<String>, Option<u32>, Option<u32>, bool)>,
-                 out: &mut Vec<(Slot, bool)>| {
+    // The section being read: whether it's an accepted video one, its mid, stream id and
+    // first SSRC, and whether it's the screen share.
+    type Reading = (bool, Option<String>, Option<u32>, Option<u32>, bool);
+    let mut cur: Option<Reading> = None;
+    let flush = |cur: &mut Option<Reading>, out: &mut Vec<(Slot, bool)>| {
         if let Some((true, Some(mid), Some(stream), ssrc, share)) = cur.take() {
             out.push((Slot { mid, stream, ssrc }, share));
         }

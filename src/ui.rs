@@ -36,6 +36,8 @@ struct Outgoing {
     state: SendState,
 }
 
+type ClipboardRead = std::sync::mpsc::Receiver<Result<Vec<std::path::PathBuf>, String>>;
+
 pub struct TeamsApp {
     worker: Worker,
     screen: Screen,
@@ -176,10 +178,7 @@ pub struct TeamsApp {
     thumb_tx: std::sync::mpsc::Sender<(std::path::PathBuf, Option<egui::ColorImage>)>,
     thumb_rx: std::sync::mpsc::Receiver<(std::path::PathBuf, Option<egui::ColorImage>)>,
     /// A clipboard read in progress, for the chat that was open when Ctrl+V was pressed.
-    pasting: Option<(
-        String,
-        std::sync::mpsc::Receiver<Result<Vec<std::path::PathBuf>, String>>,
-    )>,
+    pasting: Option<(String, ClipboardRead)>,
     splash: crate::splash::Splash,
     screenshot: Option<Screenshot>,
 }

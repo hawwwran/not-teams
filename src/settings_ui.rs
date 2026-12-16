@@ -480,7 +480,8 @@ impl SettingsUi {
 
     fn notifications_section(&mut self, ui: &mut egui::Ui) {
         title(ui, "Alerts");
-        let rows: [(&str, fn(&mut Settings) -> &mut bool); 4] = [
+        type Row = (&'static str, fn(&mut Settings) -> &mut bool);
+        let rows: [Row; 4] = [
             (
                 "Show desktop notifications for new messages and calls",
                 |s| &mut s.desktop_notifications,

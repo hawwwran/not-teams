@@ -1188,6 +1188,8 @@ fn call(
     }
 }
 
+// A call makes one Signal, so the size of Answered costs nothing worth a Box.
+#[allow(clippy::large_enum_variant)]
 enum Signal {
     /// The media processor's answer (sdp-ngc) when we offered; `None` when we answered its
     /// offer. And the conversation's links.
@@ -3123,7 +3125,6 @@ fn relay_credentials(setup: &CallSetup) -> Result<RTCIceServer, String> {
         ],
         username: v["username"].as_str().unwrap_or_default().to_string(),
         credential: v["password"].as_str().unwrap_or_default().to_string(),
-        ..Default::default()
     })
 }
 
@@ -3196,7 +3197,6 @@ fn h264_codec() -> RTCRtpCodecParameters {
             rtcp_feedback: vec![fb("nack", ""), fb("nack", "pli"), fb("ccm", "fir")],
         },
         payload_type: H264_PT,
-        ..Default::default()
     }
 }
 
@@ -3221,7 +3221,6 @@ impl Codec {
                 rtcp_feedback: vec![],
             },
             payload_type: pt,
-            ..Default::default()
         }
     }
 }
@@ -3415,6 +3414,7 @@ fn keep_offer(name: &str, ngc: &str, std: &str) {
     let _ = std::fs::write(dir.join(format!("{name}.std.sdp")), std);
 }
 
+#[allow(clippy::too_many_arguments)] // each is a separate piece of the call's setup
 async fn build_media(
     relay: RTCIceServer,
     states: mpsc::Sender<RTCPeerConnectionState>,
@@ -3593,8 +3593,9 @@ async fn build_media(
                 .add_transceiver_from_track(t.clone() as Arc<dyn TrackLocal>, None)
                 .await
                 .map_err(err)?;
+            let sender = transceiver.sender().await.ok().flatten();
             if let Ok(mut slot) = share_sender.lock() {
-                *slot = transceiver.sender().await.ok().flatten();
+                *slot = sender;
             }
             share_transceiver = Some(transceiver);
         }
