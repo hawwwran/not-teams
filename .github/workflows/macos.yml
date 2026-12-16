@@ -36,16 +36,16 @@ jobs:
       - name: Get the source at the tag
         run: git clone --depth 1 --branch "$TAG" "https://github.com/$GITHUB_REPOSITORY" src
 
-      - name: Rust 1.91 for both kinds of Mac
-        run: rustup toolchain install 1.91.0 --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Rust 1.100.1 for both kinds of Mac
+        run: rustup toolchain install 1.100.1 --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
 
       - name: Build for Apple silicon
         working-directory: src
-        run: cargo +1.91.0 build --release --locked --target aarch64-apple-darwin
+        run: cargo +1.100.1 build --release --locked --target aarch64-apple-darwin
 
       - name: Build for Intel
         working-directory: src
-        run: cargo +1.91.0 build --release --locked --target x86_64-apple-darwin
+        run: cargo +1.100.1 build --release --locked --target x86_64-apple-darwin
 
       - name: Make NotTeams.app
         working-directory: src
