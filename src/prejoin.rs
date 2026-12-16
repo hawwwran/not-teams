@@ -299,24 +299,24 @@ impl PreJoin {
             .camera
             .as_ref()
             .and_then(|c| c.shown.lock().ok().and_then(|f| f.clone()));
-        if let Some(f) = frame {
-            if self.preview.as_ref().is_none_or(|(_, seq)| *seq != f.seq) {
-                let image = egui::ColorImage::from_rgba_unmultiplied([f.width, f.height], &f.rgba);
-                match &mut self.preview {
-                    Some((tex, seq)) => {
-                        tex.set(image, egui::TextureOptions::LINEAR);
-                        *seq = f.seq;
-                    }
-                    None => {
-                        self.preview = Some((
-                            ui.ctx().load_texture(
-                                "prejoin-camera",
-                                image,
-                                egui::TextureOptions::LINEAR,
-                            ),
-                            f.seq,
-                        ))
-                    }
+        if let Some(f) = frame
+            && self.preview.as_ref().is_none_or(|(_, seq)| *seq != f.seq)
+        {
+            let image = egui::ColorImage::from_rgba_unmultiplied([f.width, f.height], &f.rgba);
+            match &mut self.preview {
+                Some((tex, seq)) => {
+                    tex.set(image, egui::TextureOptions::LINEAR);
+                    *seq = f.seq;
+                }
+                None => {
+                    self.preview = Some((
+                        ui.ctx().load_texture(
+                            "prejoin-camera",
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        ),
+                        f.seq,
+                    ))
                 }
             }
         }

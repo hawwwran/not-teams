@@ -9,6 +9,7 @@
 //!   audience `ic3.teams.office.com`;
 //! - display names: middle tier `mt/part/{partition}/beta/users/fetchShortProfile`,
 //!   audience `api.spaces.skype.com`.
+//!
 //! The region and partition come from the auth service (`authsvc/v1.0/authz`), which also
 //! hands out the older Skype token; that token and the regional chat-service host are the
 //! fallback when the gateway refuses a Bearer token.
@@ -315,10 +316,10 @@ impl Teams {
         };
         // Only region discovery and the fallback need this; the gateway calls carry their
         // own Bearer tokens, so a refusal here isn't fatal.
-        if let Err(e) = t.refresh_skype_token() {
-            if e.contains("Sign-in") || e.contains("sign in") {
-                return Err(e);
-            }
+        if let Err(e) = t.refresh_skype_token()
+            && (e.contains("Sign-in") || e.contains("sign in"))
+        {
+            return Err(e);
         }
         Ok(t)
     }
@@ -588,7 +589,7 @@ impl Teams {
             (Err(a), Err(b)) if a == b => return Err(a),
             (Err(a), Err(b)) => return Err(format!("{a} / {b}")),
         };
-        chats.sort_by(|a, b| b.last_time_ms.cmp(&a.last_time_ms));
+        chats.sort_by_key(|c| std::cmp::Reverse(c.last_time_ms));
         // Teams keeps the person's own notes chat at the top under Favorites.
         let own = chats.iter().position(|c| c.id == SELF_CHAT_ID);
         let mut own = match own {
@@ -1945,12 +1946,13 @@ pub(crate) fn urldecode(s: &str) -> String {
         // Hex digits read from the bytes: slicing the str would panic when a `%` is
         // followed by a multi-byte character.
         let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let (Some(hi), Some(lo)) = (hex(b[i + 1]), hex(b[i + 2])) {
-                out.push(hi * 16 + lo);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(hi), Some(lo)) = (hex(b[i + 1]), hex(b[i + 2]))
+        {
+            out.push(hi * 16 + lo);
+            i += 3;
+            continue;
         }
         out.push(b[i]);
         i += 1;

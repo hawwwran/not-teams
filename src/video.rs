@@ -341,9 +341,7 @@ const START: [u8; 4] = [0, 0, 0, 1];
 
 impl Depacketizer {
     pub fn push(&mut self, payload: &[u8], marker: bool) -> Option<Vec<u8>> {
-        let Some(&first) = payload.first() else {
-            return None;
-        };
+        let &first = payload.first()?;
         match first & 0x1F {
             1..=23 => {
                 self.unit.extend_from_slice(&START);

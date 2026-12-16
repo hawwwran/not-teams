@@ -198,7 +198,7 @@ fn test_pattern(latest: Latest) -> Camera {
 #[cfg(target_os = "linux")]
 fn yuyv_to_rgba(buf: &[u8], width: usize, height: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(width * height * 4);
-    for px in buf.chunks_exact(4).take(width * height / 2) {
+    for px in buf.as_chunks::<4>().0.iter().take(width * height / 2) {
         let (y0, u, y1, v) = (
             px[0] as f32,
             px[1] as f32 - 128.0,

@@ -152,7 +152,9 @@ fn tray_icon() -> Vec<ksni::Icon> {
         .filter_map(|size| {
             let rgba = crate::brand::logo_rgba(size)?;
             let data = rgba
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .flat_map(|p| [p[3], p[0], p[1], p[2]])
                 .collect();
             Some(ksni::Icon {

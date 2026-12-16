@@ -280,7 +280,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            ctx.run(input, |ctx| resize_edges(ctx)).viewport_output
+            ctx.run(input, resize_edges).viewport_output
         };
         let edge = Pos2::new(798.0, 300.0);
         let press = egui::Event::PointerButton {

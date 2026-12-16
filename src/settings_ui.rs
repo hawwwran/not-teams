@@ -131,11 +131,11 @@ impl SettingsUi {
     }
 
     pub fn window(&mut self, ctx: &egui::Context) {
-        if let Some(rx) = &self.usage_rx {
-            if let Ok(u) = rx.try_recv() {
-                self.usage = Some(u);
-                self.usage_rx = None;
-            }
+        if let Some(rx) = &self.usage_rx
+            && let Ok(u) = rx.try_recv()
+        {
+            self.usage = Some(u);
+            self.usage_rx = None;
         }
         self.about(ctx);
         if !self.open {
@@ -712,18 +712,16 @@ impl SettingsUi {
                                 );
                             }
                         });
-                    if self.settings.cache_max_age_days != current {
-                        if self.save() {
-                            let removed = settings::prune(self.settings.cache_max_age_days);
-                            if removed.files > 0 {
-                                self.note = Some(format!(
-                                    "Removed {} ({} files) older than that.",
-                                    human_size(removed.bytes),
-                                    removed.files
-                                ));
-                            }
-                            self.refresh_usage(ui.ctx());
+                    if self.settings.cache_max_age_days != current && self.save() {
+                        let removed = settings::prune(self.settings.cache_max_age_days);
+                        if removed.files > 0 {
+                            self.note = Some(format!(
+                                "Removed {} ({} files) older than that.",
+                                human_size(removed.bytes),
+                                removed.files
+                            ));
                         }
+                        self.refresh_usage(ui.ctx());
                     }
                 });
             });

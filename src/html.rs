@@ -406,14 +406,14 @@ fn convert(html: &str, rich: bool) -> String {
                     .take(10)
                     .find(|&(_, ch)| ch == ';')
                     .map(|(k, _)| k);
-                if let Some(semi) = semi {
-                    if let Some(decoded) = decode_entity(&rest[1..semi]) {
-                        out.push(decoded);
-                        while chars.peek().is_some_and(|&(j, _)| j <= i + semi) {
-                            chars.next();
-                        }
-                        continue;
+                if let Some(semi) = semi
+                    && let Some(decoded) = decode_entity(&rest[1..semi])
+                {
+                    out.push(decoded);
+                    while chars.peek().is_some_and(|&(j, _)| j <= i + semi) {
+                        chars.next();
                     }
+                    continue;
                 }
                 out.push('&');
             }

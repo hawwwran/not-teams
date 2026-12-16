@@ -69,10 +69,10 @@ pub fn listen(
     std::thread::Builder::new()
         .name("incoming-calls".into())
         .spawn(move || {
-            if let Err(e) = run(&creds, &endpoint_id, &on) {
-                if crate::brand::env("CALL_DEBUG").is_some() {
-                    eprintln!("incoming calls: {e}");
-                }
+            if let Err(e) = run(&creds, &endpoint_id, &on)
+                && crate::brand::env("CALL_DEBUG").is_some()
+            {
+                eprintln!("incoming calls: {e}");
             }
             flag.store(false, Ordering::Relaxed);
         })

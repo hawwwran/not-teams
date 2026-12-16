@@ -172,96 +172,95 @@ fn diagnose(send: bool, all: bool) {
             .skip_while(|a| a != "rawmsg")
             .nth(2)
             .unwrap_or_default();
-        if let Ok(v) = t.raw_messages(&chat) {
-            if let Some(m) = v["messages"]
+        if let Ok(v) = t.raw_messages(&chat)
+            && let Some(m) = v["messages"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .find(|m| m["content"].as_str().is_some_and(|c| c.contains(&needle)))
-            {
-                println!("{}", m["content"].as_str().unwrap_or_default());
-            }
+        {
+            println!("{}", m["content"].as_str().unwrap_or_default());
         }
     }
     // `activityraw <text>`: the activity description and content of Activity feed entries
     // whose activity JSON contains <text> (to see how a kind of entry comes).
-    if let Some(needle) = arg_after("activityraw") {
-        if let Ok(v) = t.raw_messages(crate::feed::FEED_ID) {
-            for m in v["messages"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|m| m.to_string().contains(&needle))
-                .take(2)
-            {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&m["properties"]["activity"]).unwrap_or_default()
-                );
-                println!("content: {}", m["content"].as_str().unwrap_or_default());
-                println!("messagetype: {}", m["messagetype"]);
-            }
+    if let Some(needle) = arg_after("activityraw")
+        && let Ok(v) = t.raw_messages(crate::feed::FEED_ID)
+    {
+        for m in v["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m.to_string().contains(&needle))
+            .take(2)
+        {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&m["properties"]["activity"]).unwrap_or_default()
+            );
+            println!("content: {}", m["content"].as_str().unwrap_or_default());
+            println!("messagetype: {}", m["messagetype"]);
         }
     }
     // `cardmsgs <chat> [every]`: messages of a chat that carry cards (polls, app messages), or
     // all of them with `every`, as they come, to see how they're built.
-    if let Some(chat) = arg_after("cardmsgs") {
-        if let Ok(v) = t.raw_messages(&chat) {
-            for m in v["messages"].as_array().into_iter().flatten() {
-                let cards = m["properties"]["cards"].to_string();
-                let content = m["content"].as_str().unwrap_or_default();
-                let every = std::env::args().any(|a| a == "every");
-                if every
-                    || cards.len() > 8
-                    || content.contains("<attachment")
-                    || content.contains("<Swift")
-                    || content.is_empty()
-                {
-                    let keys: Vec<&String> = m["properties"]
-                        .as_object()
-                        .map(|o| o.keys().collect())
-                        .unwrap_or_default();
-                    println!("{} {} keys {keys:?}", m["messagetype"], m["composetime"]);
-                    let cut = if content.contains("<Swift") {
-                        usize::MAX
-                    } else {
-                        600
-                    };
-                    println!(
-                        "  content: {}",
-                        content.chars().take(cut).collect::<String>()
-                    );
-                    println!("  cards: {}", cards.chars().take(3000).collect::<String>());
-                }
+    if let Some(chat) = arg_after("cardmsgs")
+        && let Ok(v) = t.raw_messages(&chat)
+    {
+        for m in v["messages"].as_array().into_iter().flatten() {
+            let cards = m["properties"]["cards"].to_string();
+            let content = m["content"].as_str().unwrap_or_default();
+            let every = std::env::args().any(|a| a == "every");
+            if every
+                || cards.len() > 8
+                || content.contains("<attachment")
+                || content.contains("<Swift")
+                || content.is_empty()
+            {
+                let keys: Vec<&String> = m["properties"]
+                    .as_object()
+                    .map(|o| o.keys().collect())
+                    .unwrap_or_default();
+                println!("{} {} keys {keys:?}", m["messagetype"], m["composetime"]);
+                let cut = if content.contains("<Swift") {
+                    usize::MAX
+                } else {
+                    600
+                };
+                println!(
+                    "  content: {}",
+                    content.chars().take(cut).collect::<String>()
+                );
+                println!("  cards: {}", cards.chars().take(3000).collect::<String>());
             }
         }
     }
     // `callmsgs <chat>`: the call event messages of a chat, as they come (meeting chats).
-    if let Some(chat) = arg_after("callmsgs") {
-        if let Ok(v) = t.raw_messages(&chat) {
-            for m in v["messages"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|m| {
-                    m["messagetype"].as_str().is_some_and(|k| {
-                        k.starts_with("Event/Call") || k.starts_with("ThreadActivity")
-                    })
-                })
-                .take(4)
-            {
-                println!(
-                    "{} {} {}",
-                    m["messagetype"],
-                    m["composetime"],
-                    m["content"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .chars()
-                        .take(700)
-                        .collect::<String>()
-                );
-            }
+    if let Some(chat) = arg_after("callmsgs")
+        && let Ok(v) = t.raw_messages(&chat)
+    {
+        for m in v["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| {
+                m["messagetype"]
+                    .as_str()
+                    .is_some_and(|k| k.starts_with("Event/Call") || k.starts_with("ThreadActivity"))
+            })
+            .take(4)
+        {
+            println!(
+                "{} {} {}",
+                m["messagetype"],
+                m["composetime"],
+                m["content"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(700)
+                    .collect::<String>()
+            );
         }
     }
     // `imgtags <chat>`: the <img> tags (and video/card markup names) in that chat's latest
@@ -308,7 +307,10 @@ fn diagnose(send: bool, all: bool) {
     }
     if std::env::args().any(|a| a == "people") {
         let me = t.my_mri.clone();
-        println!("presence(me): {:?}", t.presence_of(&[me.clone()]));
+        println!(
+            "presence(me): {:?}",
+            t.presence_of(std::slice::from_ref(&me))
+        );
         match t.profile_picture(&me) {
             Ok(Some(b)) => println!(
                 "picture(me): {} bytes, format {:?}",
@@ -574,15 +576,15 @@ fn diagnose(send: bool, all: bool) {
                             started.elapsed().as_millis()
                         );
                     }
-                    if let Some(h) = &call_handle {
-                        if started.elapsed().as_millis() % 2000 < 200 {
-                            println!(
-                                "{:>5} ms  levels mic {:.3} speaker {:.3}",
-                                started.elapsed().as_millis(),
-                                h.levels.mic(),
-                                h.levels.speaker()
-                            );
-                        }
+                    if let Some(h) = &call_handle
+                        && started.elapsed().as_millis() % 2000 < 200
+                    {
+                        println!(
+                            "{:>5} ms  levels mic {:.3} speaker {:.3}",
+                            started.elapsed().as_millis(),
+                            h.levels.mic(),
+                            h.levels.speaker()
+                        );
                     }
                 }
                 if let Some(h) = call_handle {

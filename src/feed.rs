@@ -241,7 +241,7 @@ impl Teams {
                 meeting: meeting_ref(&a),
             });
         }
-        out.sort_by(|a, b| b.time_ms.cmp(&a.time_ms));
+        out.sort_by_key(|e| std::cmp::Reverse(e.time_ms));
         Ok(out)
     }
 

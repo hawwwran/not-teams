@@ -141,7 +141,7 @@ fn drips(painter: &Painter, bar: Rect) {
     let mut k = 0u32;
     while x < bar.right() - 10.0 {
         let h = hash(&format!("drip{k}"));
-        if h % 3 != 0 {
+        if !h.is_multiple_of(3) {
             let at = x + (h >> 4) as f32 % STEP * 0.8;
             let width = 2.5 + ((h >> 10) % 4) as f32 * 0.7;
             let length = 5.0 + ((h >> 14) % 11) as f32;
@@ -545,9 +545,8 @@ pub fn side_panel(painter: &Painter, rect: Rect, alpha: u8) {
     let colours = palette();
     let mut mesh = Mesh::default();
     let rows = colours.len() - 1;
-    for i in 0..=rows {
+    for (i, &(r, g, b)) in colours.iter().enumerate() {
         let y = rect.top() + rect.height() * i as f32 / rows as f32;
-        let (r, g, b) = colours[i];
         let colour = Color32::from_rgba_unmultiplied(r, g, b, alpha);
         mesh.colored_vertex(Pos2::new(rect.left(), y), colour);
         mesh.colored_vertex(Pos2::new(rect.right(), y), colour);
@@ -715,7 +714,7 @@ pub fn wallpaper(ui: &egui::Ui, icons: &mut Icons) {
             let jitter = Vec2::new((h % 90) as f32, ((h >> 8) % 90) as f32);
             let at =
                 area.min + Vec2::new(col as f32 * CELL + 30.0, row as f32 * CELL + 30.0) + jitter;
-            if (h >> 16) % 3 == 0 {
+            if (h >> 16).is_multiple_of(3) {
                 let size = 6.0 + ((h >> 20) % 6) as f32;
                 if night {
                     claw_marks(

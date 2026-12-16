@@ -26,10 +26,10 @@ pub enum Outcome {
 fn teams(chats: &[Chat]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for c in chats {
-        if let (Some(id), Some(name)) = (&c.team_id, &c.team) {
-            if !out.iter().any(|(i, _)| i == id) {
-                out.push((id.clone(), name.clone()));
-            }
+        if let (Some(id), Some(name)) = (&c.team_id, &c.team)
+            && !out.iter().any(|(i, _)| i == id)
+        {
+            out.push((id.clone(), name.clone()));
         }
     }
     out

@@ -236,14 +236,14 @@ pub fn initials(name: &str) -> String {
                 .map(|c| c.to_uppercase().next().unwrap_or(c)),
         );
     }
-    if words.len() > 1 {
-        if let Some(last) = words.last() {
-            s.extend(
-                last.chars()
-                    .next()
-                    .map(|c| c.to_uppercase().next().unwrap_or(c)),
-            );
-        }
+    if words.len() > 1
+        && let Some(last) = words.last()
+    {
+        s.extend(
+            last.chars()
+                .next()
+                .map(|c| c.to_uppercase().next().unwrap_or(c)),
+        );
     }
     if s.is_empty() { "?".into() } else { s }
 }

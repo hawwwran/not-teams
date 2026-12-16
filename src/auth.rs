@@ -123,10 +123,10 @@ pub fn poll_device_code(
     let status = resp.status();
     let body = resp.text().map_err(|e| e.to_string())?;
     if !status.is_success() {
-        if let Ok(err) = serde_json::from_str::<TokenError>(&body) {
-            if err.error == "authorization_pending" || err.error == "slow_down" {
-                return Ok(PollOutcome::Pending);
-            }
+        if let Ok(err) = serde_json::from_str::<TokenError>(&body)
+            && (err.error == "authorization_pending" || err.error == "slow_down")
+        {
+            return Ok(PollOutcome::Pending);
         }
         return Err(describe_error(&body));
     }
@@ -234,10 +234,10 @@ impl Auth {
 
     /// An access token for one Teams service, e.g. `https://api.spaces.skype.com/.default`.
     pub fn token(&mut self, scope: &str) -> Result<String, String> {
-        if let Some(t) = self.tokens.get(scope) {
-            if t.valid_until > Instant::now() {
-                return Ok(t.token.clone());
-            }
+        if let Some(t) = self.tokens.get(scope)
+            && t.valid_until > Instant::now()
+        {
+            return Ok(t.token.clone());
         }
         match self.renew(scope) {
             // A copy of this session on another thread may have been given a new refresh token
@@ -284,11 +284,11 @@ impl Auth {
         }
         let tok: TokenResponse =
             serde_json::from_str(&body).map_err(|e| format!("Unexpected sign-in answer: {e}"))?;
-        if let Some(rt) = tok.refresh_token.filter(|r| !r.is_empty()) {
-            if rt != self.session.refresh_token {
-                self.session.refresh_token = rt;
-                self.save();
-            }
+        if let Some(rt) = tok.refresh_token.filter(|r| !r.is_empty())
+            && rt != self.session.refresh_token
+        {
+            self.session.refresh_token = rt;
+            self.save();
         }
         self.remember(scope, &tok.access_token, tok.expires_in);
         Ok(tok.access_token)

@@ -316,7 +316,7 @@ fn gif_frames(bytes: &[u8]) -> Vec<(eframe::egui::ColorImage, Duration)> {
         let Ok(frame) = frame else { break };
         let (n, d) = frame.delay().numer_denom_ms();
         // Browsers show a 0 or 10 ms delay as 100 ms.
-        let ms = if d == 0 { 100 } else { n / d };
+        let ms = n.checked_div(d).unwrap_or(100);
         let ms = if ms <= 10 { 100 } else { ms };
         let buf = frame.into_buffer();
         total += buf.len();
@@ -520,10 +520,10 @@ fn cached_image(
         let _ = std::fs::remove_file(&path);
     }
     let bytes = fetch()?;
-    if let Some(dir) = path.parent() {
-        if std::fs::create_dir_all(dir).is_ok() {
-            let _ = std::fs::write(&path, &bytes);
-        }
+    if let Some(dir) = path.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+    {
+        let _ = std::fs::write(&path, &bytes);
     }
     decode(bytes)
 }
@@ -610,14 +610,12 @@ fn cached_picture(
     let fresh = std::fs::metadata(&path)
         .and_then(|m| m.modified())
         .is_ok_and(|t| t.elapsed().unwrap_or(Duration::MAX) < PICTURE_FRESH);
-    if fresh {
-        if let Ok(bytes) = std::fs::read(&path) {
-            return Ok(if bytes.is_empty() {
-                None
-            } else {
-                decode_picture(&bytes)
-            });
-        }
+    if fresh && let Ok(bytes) = std::fs::read(&path) {
+        return Ok(if bytes.is_empty() {
+            None
+        } else {
+            decode_picture(&bytes)
+        });
     }
     match crate::people::fetch_picture(http, token, url) {
         Ok(found) => {
@@ -809,11 +807,11 @@ impl Watch {
         if n > 0 && self.sink.is_some() && self.shown == Some(n) {
             crate::notify::launcher_count(n);
         }
-        if self.shown != Some(n) {
-            if let Some(sink) = &self.sink {
-                sink(n);
-                self.shown = Some(n);
-            }
+        if self.shown != Some(n)
+            && let Some(sink) = &self.sink
+        {
+            sink(n);
+            self.shown = Some(n);
         }
     }
 }
@@ -1261,10 +1259,10 @@ fn run(
                 }
             }
             Ok(Command::MeetingInfo { thread_id }) => {
-                if let Some(t) = teams.as_mut() {
-                    if let Ok(info) = guarded(|| t.meeting_info(&thread_id)) {
-                        emit(Event::MeetingInfo { thread_id, info });
-                    }
+                if let Some(t) = teams.as_mut()
+                    && let Ok(info) = guarded(|| t.meeting_info(&thread_id))
+                {
+                    emit(Event::MeetingInfo { thread_id, info });
                 }
             }
             Ok(Command::SearchMessages { query, from }) => {
@@ -1283,10 +1281,10 @@ fn run(
                 }
             }
             Ok(Command::SendTyping { chat_id }) => {
-                if let Some(t) = teams.as_mut() {
-                    if let Err(e) = guarded(|| t.send_typing(&chat_id)) {
-                        crate::call::call_log(&format!("typing: {e}"));
-                    }
+                if let Some(t) = teams.as_mut()
+                    && let Err(e) = guarded(|| t.send_typing(&chat_id))
+                {
+                    crate::call::call_log(&format!("typing: {e}"));
                 }
             }
             Ok(Command::DeleteMessage {
@@ -1476,10 +1474,10 @@ fn run(
                 }
             }
             Ok(Command::DeclineCall(ring)) => {
-                if let Some(t) = teams.as_mut() {
-                    if let Ok(setup) = t.answer_setup(&PresenceEndpoint::id(), &ring.notice) {
-                        let _ = crate::call::decline(&setup, &ring.notice);
-                    }
+                if let Some(t) = teams.as_mut()
+                    && let Ok(setup) = t.answer_setup(&PresenceEndpoint::id(), &ring.notice)
+                {
+                    let _ = crate::call::decline(&setup, &ring.notice);
                 }
             }
             Ok(Command::HangUp) => {

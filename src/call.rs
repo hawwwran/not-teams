@@ -721,10 +721,8 @@ fn call(
     let mut screen_watch = ScreenWatch::default();
     // The data channels of a one-to-one call: ours, and theirs once they open one.
     let mut p2p: Vec<crate::p2plink::P2pLink> = Vec::new();
-    if one_to_one {
-        if let Some(dc) = media.data.clone() {
-            p2p.push(crate::p2plink::start(&live.rt, dc));
-        }
+    if one_to_one && let Some(dc) = media.data.clone() {
+        p2p.push(crate::p2plink::start(&live.rt, dc));
     }
     // The share of theirs we last subscribed to.
     let mut subscribed_tag: Option<String> = None;
@@ -936,10 +934,10 @@ fn call(
                     .change(theirs)
                     .or_else(|| screen_watch.retry(picture))
                 {
-                    if source < 0 || !picture {
-                        if let Ok(mut f) = video.screen_remote.lock() {
-                            *f = None;
-                        }
+                    if (source < 0 || !picture)
+                        && let Ok(mut f) = video.screen_remote.lock()
+                    {
+                        *f = None;
                     }
                     call_log(&format!("shared screen: asking for source {source}"));
                     if let Err(e) = request_video(setup, control, slot, source, true, &chain_id) {
@@ -1018,12 +1016,10 @@ fn call(
                 *f = None;
             }
         }
-        if connected {
-            if let Some(url) = add_url.as_deref() {
-                for mri in controls.invites.drain(..) {
-                    if let Err(e) = add_participant(setup, url, &mri, &link, &chain_id) {
-                        eprintln!("call: invite failed: {e}");
-                    }
+        if connected && let Some(url) = add_url.as_deref() {
+            for mri in controls.invites.drain(..) {
+                if let Err(e) = add_participant(setup, url, &mri, &link, &chain_id) {
+                    eprintln!("call: invite failed: {e}");
                 }
             }
         }
@@ -1134,17 +1130,17 @@ fn call(
                     .as_str()
                     .unwrap_or_default()
                     .to_string();
-                if from != setup.my_mri {
-                    if let Ok(mut r) = video.reactions.lock() {
-                        r.retain(|(_, _, at)| at.elapsed() < Duration::from_secs(10));
-                        for v in pushed.body["payload"]["values"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                        {
-                            if let Some(name) = v["name"].as_str() {
-                                r.push((from.clone(), name.to_string(), Instant::now()));
-                            }
+                if from != setup.my_mri
+                    && let Ok(mut r) = video.reactions.lock()
+                {
+                    r.retain(|(_, _, at)| at.elapsed() < Duration::from_secs(10));
+                    for v in pushed.body["payload"]["values"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(name) = v["name"].as_str() {
+                            r.push((from.clone(), name.to_string(), Instant::now()));
                         }
                     }
                 }
@@ -2022,11 +2018,9 @@ impl RemoteVideos {
                     None => self.sending.remove(endpoint),
                 };
             }
-            if !active {
-                if let Some(eps) = p["endpoints"].as_object() {
-                    for endpoint in eps.keys() {
-                        self.sending.remove(endpoint);
-                    }
+            if !active && let Some(eps) = p["endpoints"].as_object() {
+                for endpoint in eps.keys() {
+                    self.sending.remove(endpoint);
                 }
             }
         }
@@ -2564,10 +2558,10 @@ async fn share_offer(
 
 /// Takes back an offer of ours that wasn't answered, so the call can renegotiate again.
 async fn rollback_offer(pc: &Arc<dyn PeerConnection>) {
-    if let Ok(rollback) = RTCSessionDescription::rollback(None) {
-        if let Err(e) = pc.set_local_description(rollback).await {
-            call_log(&format!("screen share: taking back the offer failed: {e}"));
-        }
+    if let Ok(rollback) = RTCSessionDescription::rollback(None)
+        && let Err(e) = pc.set_local_description(rollback).await
+    {
+        call_log(&format!("screen share: taking back the offer failed: {e}"));
     }
 }
 
@@ -2971,10 +2965,10 @@ fn client_location() -> String {
 fn epconv_body(setup: &CallSetup, ngc_offer: &str, link: &dyn Fn(&str, &str) -> String) -> Value {
     let mut body = epconv_template(setup, ngc_offer, link);
     // The web client's direct call has no media descriptions at all, not even a null one.
-    if setup.direct() {
-        if let Some(mc) = body["callInvitation"]["mediaContent"].as_object_mut() {
-            mc.remove("mediaDescriptions");
-        }
+    if setup.direct()
+        && let Some(mc) = body["callInvitation"]["mediaContent"].as_object_mut()
+    {
+        mc.remove("mediaDescriptions");
     }
     if setup.test {
         body["conversationRequest"]["scenario"] = json!("UserInitiatedTestCall");
@@ -3667,10 +3661,10 @@ async fn send_microphone(
             ..Sample::new(Instant::now())
         };
         // Writes fail until DTLS is up; keep going, the next frame will try again.
-        if let Err(e) = track.sample_writer(ssrc, pt).write_sample(&sample).await {
-            if crate::brand::env("CALL_DEBUG").is_some() {
-                eprintln!("call: mic write: {e}");
-            }
+        if let Err(e) = track.sample_writer(ssrc, pt).write_sample(&sample).await
+            && crate::brand::env("CALL_DEBUG").is_some()
+        {
+            eprintln!("call: mic write: {e}");
         }
     }
 }
@@ -3695,16 +3689,15 @@ async fn send_video(
             (Some(c), Some(l)) => !Arc::ptr_eq(c, l),
             (c, _) => c.is_some(),
         };
-        if frames_sent % 30 == 0 || new_sender {
-            if let Some(s) = &current {
-                if let Some(p) = s
+        if frames_sent.is_multiple_of(30) || new_sender {
+            if let Some(s) = &current
+                && let Some(p) = s
                     .get_parameters()
                     .await
                     .ok()
                     .and_then(|p| p.rtp_parameters.codecs.first().map(|c| c.payload_type))
-                {
-                    pt = p;
-                }
+            {
+                pt = p;
             }
             looked_up = current;
         }
@@ -3770,14 +3763,14 @@ async fn play_video(track: Arc<dyn TrackRemote>, latest: crate::camera::Latest) 
         let TrackRemoteEvent::OnRtpPacket(packet) = event else {
             continue;
         };
-        if let Some(c) = packet.header.csrc.first().map(|c| *c as u64) {
-            if source != Some(c) {
-                call_log(&format!(
-                    "video on ssrc {} now from source {c}",
-                    packet.header.ssrc
-                ));
-                source = Some(c);
-            }
+        if let Some(c) = packet.header.csrc.first().map(|c| *c as u64)
+            && source != Some(c)
+        {
+            call_log(&format!(
+                "video on ssrc {} now from source {c}",
+                packet.header.ssrc
+            ));
+            source = Some(c);
         }
         let picture = latest.lock().ok().and_then(|f| f.as_ref().map(|f| f.seq));
         if keyframes.due(picture) {
@@ -3804,7 +3797,7 @@ async fn play_video(track: Arc<dyn TrackRemote>, latest: crate::camera::Latest) 
         }
         if let Some(unit) = depacketizer.push(&packet.payload, packet.header.marker) {
             units += 1;
-            if units == 1 || units % 300 == 0 {
+            if units == 1 || units.is_multiple_of(300) {
                 call_log(&format!(
                     "video received: unit #{units}, {} bytes",
                     unit.len()
@@ -3836,7 +3829,7 @@ async fn play_remote(
             continue;
         };
         seen += 1;
-        if debug && (seen < 4 || seen % 250 == 0) {
+        if debug && (seen < 4 || seen.is_multiple_of(250)) {
             eprintln!(
                 "call: rtp #{seen} pt {} {} bytes",
                 packet.header.payload_type,
@@ -3934,12 +3927,12 @@ fn inbound_summary(report: &webrtc::peer_connection::RTCStatsReport) -> String {
 pub fn call_log(line: &str) {
     use std::io::Write;
     let path = crate::brand::cache_dir().join("call.log");
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 400_000) {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            let keep = text.len().saturating_sub(200_000);
-            let start = text[keep..].find('\n').map_or(keep, |i| keep + i + 1);
-            let _ = std::fs::write(&path, &text[start..]);
-        }
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 400_000)
+        && let Ok(text) = std::fs::read_to_string(&path)
+    {
+        let keep = text.len().saturating_sub(200_000);
+        let start = text[keep..].find('\n').map_or(keep, |i| keep + i + 1);
+        let _ = std::fs::write(&path, &text[start..]);
     }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)

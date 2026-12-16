@@ -221,13 +221,14 @@ pub fn prepare(choice: &DeviceChoice) -> (DeviceChoice, Option<ProfileGuard>) {
     let mut guard = None;
     if let Some(dev) = device_of(&choice.microphone) {
         let id = dev["id"].as_u64().unwrap_or_default();
-        if let (Some((now, name)), Some(headset)) = (current_profile(&dev), headset_profile(&dev)) {
-            if !name.starts_with("headset-head-unit") && set_profile(id, headset) {
-                guard = Some(ProfileGuard {
-                    device: id,
-                    restore: now,
-                });
-            }
+        if let (Some((now, name)), Some(headset)) = (current_profile(&dev), headset_profile(&dev))
+            && !name.starts_with("headset-head-unit")
+            && set_profile(id, headset)
+        {
+            guard = Some(ProfileGuard {
+                device: id,
+                restore: now,
+            });
         }
     }
     // Resolve each Bluetooth choice to that device's node now (after any profile switch).
@@ -419,11 +420,11 @@ impl Catalog {
     }
 
     pub fn poll(&mut self) {
-        if let Some(rx) = &self.pending {
-            if let Ok(lists) = rx.try_recv() {
-                self.lists = Some(lists);
-                self.pending = None;
-            }
+        if let Some(rx) = &self.pending
+            && let Ok(lists) = rx.try_recv()
+        {
+            self.lists = Some(lists);
+            self.pending = None;
         }
     }
 }

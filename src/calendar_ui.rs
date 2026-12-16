@@ -389,17 +389,16 @@ impl CalendarUi {
                     );
                     self.hour_grid(ui, grid, &dates, col_w);
                     // A click on an empty slot starts a new event there, on the half hour.
-                    if grid_resp.clicked() {
-                        if let Some(pos) = grid_resp.interact_pointer_pos() {
-                            let col = ((pos.x - grid.left() - GUTTER) / col_w).floor();
-                            if col >= 0.0 && (col as usize) < dates.len() {
-                                let minutes =
-                                    (((pos.y - grid.top()) / HOUR_H * 60.0) as u32 / 30) * 30;
-                                self.form = Some(EventForm::at(
-                                    dates[col as usize],
-                                    minutes.min(23 * 60 + 30),
-                                ));
-                            }
+                    if grid_resp.clicked()
+                        && let Some(pos) = grid_resp.interact_pointer_pos()
+                    {
+                        let col = ((pos.x - grid.left() - GUTTER) / col_w).floor();
+                        if col >= 0.0 && (col as usize) < dates.len() {
+                            let minutes = (((pos.y - grid.top()) / HOUR_H * 60.0) as u32 / 30) * 30;
+                            self.form = Some(EventForm::at(
+                                dates[col as usize],
+                                minutes.min(23 * 60 + 30),
+                            ));
                         }
                     }
                     for (i, date) in dates.iter().enumerate() {
@@ -885,19 +884,17 @@ impl CalendarUi {
                                         close = true;
                                     }
                                 }
-                                if let Some(meetup) = &e.meeting {
-                                    if ui
+                                if let Some(meetup) = &e.meeting
+                                    && ui
                                         .add(
                                             egui::Button::new("Open chat")
                                                 .corner_radius(CornerRadius::same(RADIUS))
                                                 .min_size(Vec2::new(0.0, 30.0)),
                                         )
                                         .clicked()
-                                    {
-                                        action =
-                                            Some(CalAction::OpenChat(meetup.thread_id.clone()));
-                                        close = true;
-                                    }
+                                {
+                                    action = Some(CalAction::OpenChat(meetup.thread_id.clone()));
+                                    close = true;
                                 }
                                 // Only your own events can be removed; a meeting you organised is
                                 // cancelled for everyone.

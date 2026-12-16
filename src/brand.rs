@@ -46,10 +46,11 @@ pub fn migrate() {
     {
         let old = base.join(LEGACY_DATA_DIR);
         let new = base.join(DATA_DIR);
-        if old.is_dir() && !new.exists() {
-            if let Err(e) = std::fs::rename(&old, &new) {
-                eprintln!("Couldn't move {} to {}: {e}", old.display(), new.display());
-            }
+        if old.is_dir()
+            && !new.exists()
+            && let Err(e) = std::fs::rename(&old, &new)
+        {
+            eprintln!("Couldn't move {} to {}: {e}", old.display(), new.display());
         }
     }
 }

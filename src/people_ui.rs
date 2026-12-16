@@ -171,15 +171,14 @@ pub fn paint_avatar(
             );
         }
     }
-    if presence {
-        if let Some(a) = mri
+    if presence
+        && let Some(a) = mri
             .and_then(|m| media.presence.get(m))
             .map(|p| p.availability)
-        {
-            let r = (size * 0.16).max(5.0);
-            let c = rect.right_bottom() - egui::vec2(r * 0.8, r * 0.8);
-            paint_presence(ui.painter(), c, r, a, ring);
-        }
+    {
+        let r = (size * 0.16).max(5.0);
+        let c = rect.right_bottom() - egui::vec2(r * 0.8, r * 0.8);
+        paint_presence(ui.painter(), c, r, a, ring);
     }
 }
 

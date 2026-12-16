@@ -279,7 +279,7 @@ fn capture(
         if seq == 1 {
             set(state, ShareState::Sharing);
         }
-        if seq == 1 || seq % (FPS as u64 * 10) == 0 {
+        if seq == 1 || seq.is_multiple_of(FPS as u64 * 10) {
             crate::call::call_log(&format!("screen share: frame {seq} captured"));
         }
         if let Ok(mut slot) = latest.lock() {

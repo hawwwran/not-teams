@@ -101,10 +101,11 @@ impl NewChat {
                             if edit.changed() {
                                 self.edited = Some(Instant::now());
                             }
-                            if edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                                if let Some(first) = self.results.first() {
-                                    outcome = Outcome::Open(first.clone());
-                                }
+                            if edit.has_focus()
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                && let Some(first) = self.results.first()
+                            {
+                                outcome = Outcome::Open(first.clone());
                             }
                         });
                     });

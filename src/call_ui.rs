@@ -192,11 +192,11 @@ impl CallUi {
         let Some(state) = self.state.clone() else {
             return;
         };
-        if let Some(t) = self.ended_at {
-            if t.elapsed() > ENDED_NOTE {
-                self.state = None;
-                return;
-            }
+        if let Some(t) = self.ended_at
+            && t.elapsed() > ENDED_NOTE
+        {
+            self.state = None;
+            return;
         }
         // The timer and the meter move on their own.
         ctx.request_repaint_after(Duration::from_millis(100));
@@ -299,10 +299,10 @@ impl CallUi {
                                 .clicked()
                             {
                                 self.camera_on = !self.camera_on;
-                                if let Some(v) = &self.video {
-                                    if let Ok(mut e) = v.camera_error.lock() {
-                                        *e = None;
-                                    }
+                                if let Some(v) = &self.video
+                                    && let Ok(mut e) = v.camera_error.lock()
+                                {
+                                    *e = None;
                                 }
                                 self.control(crate::call::CallCmd::Camera(self.camera_on));
                             }
@@ -481,25 +481,25 @@ impl CallUi {
                 .clicked()
             {
                 self.control(crate::call::CallCmd::Share(!on));
-                if let Some(v) = &self.video {
-                    if let Ok(mut st) = v.share_state.lock() {
-                        *st = if on {
-                            crate::screen::ShareState::Off
-                        } else {
-                            crate::screen::ShareState::Choosing
-                        };
-                    }
+                if let Some(v) = &self.video
+                    && let Ok(mut st) = v.share_state.lock()
+                {
+                    *st = if on {
+                        crate::screen::ShareState::Off
+                    } else {
+                        crate::screen::ShareState::Choosing
+                    };
                 }
             }
             // Why the last share didn't start or stopped (nothing when the dialog was cancelled).
-            if let crate::screen::ShareState::Failed(why) = &state {
-                if !why.is_empty() {
-                    ui.label(
-                        RichText::new(why)
-                            .font(crate::theme::caption())
-                            .color(crate::theme::fg_error()),
-                    );
-                }
+            if let crate::screen::ShareState::Failed(why) = &state
+                && !why.is_empty()
+            {
+                ui.label(
+                    RichText::new(why)
+                        .font(crate::theme::caption())
+                        .color(crate::theme::fg_error()),
+                );
             }
         }
     }
@@ -762,10 +762,10 @@ impl CallUi {
             });
         // AUTO_ANSWER accepts after two seconds, for testing answering end to end; nobody
         // sets it in normal use.
-        if let Some((id, yes)) = self.answer_from_note.take() {
-            if id == ring.call_id {
-                answer = Some(yes);
-            }
+        if let Some((id, yes)) = self.answer_from_note.take()
+            && id == ring.call_id
+        {
+            answer = Some(yes);
         }
         if answer.is_none()
             && crate::brand::env("AUTO_ANSWER").is_some()
@@ -1245,10 +1245,10 @@ impl CallUi {
             })
             .map(str::to_string)
             .collect();
-        if let Ok(mut h) = feeds.hidden.lock() {
-            if *h != off {
-                *h = off.clone();
-            }
+        if let Ok(mut h) = feeds.hidden.lock()
+            && *h != off
+        {
+            *h = off.clone();
         }
         off
     }
@@ -1281,10 +1281,10 @@ impl CallUi {
             }
             StageAction::Hide(mri) => {
                 self.shown_anyway.remove(&mri);
-                if let Ok(mut p) = feeds.pinned.lock() {
-                    if p.as_deref() == Some(mri.as_str()) {
-                        *p = None;
-                    }
+                if let Ok(mut p) = feeds.pinned.lock()
+                    && p.as_deref() == Some(mri.as_str())
+                {
+                    *p = None;
                 }
                 self.hidden.insert(mri);
             }
@@ -1714,10 +1714,10 @@ impl CallUi {
             if let Some(a) = self.floating_tiles(ctx, media, tiles, me, area) {
                 action = Some(a);
             }
-        } else if let Some(area) = own_float {
-            if let Some(a) = self.floating_tiles(ctx, media, Vec::new(), me, area) {
-                action = Some(a);
-            }
+        } else if let Some(area) = own_float
+            && let Some(a) = self.floating_tiles(ctx, media, Vec::new(), me, area)
+        {
+            action = Some(a);
         }
         if let Some(a) = action {
             self.apply(&feeds, a);
@@ -2136,10 +2136,9 @@ fn person_row(
                     }
                 }
                 Some(false) => {
-                    if icons::button(ui, Icon::Dismiss, 18.0, fg_3())
-                        .on_hover_text("Hide from the stage")
-                        .clicked()
-                    {
+                    let hide = icons::button(ui, Icon::Dismiss, 18.0, fg_3())
+                        .on_hover_text("Hide from the stage");
+                    if hide.clicked() {
                         change = Some(StageAction::Hide(p.mri.clone()));
                     }
                 }
@@ -2586,7 +2585,7 @@ fn paint_tile(
     let galley = if galley.size().x > rect.width() - 40.0 {
         crate::ui::fit_pub(
             ui,
-            &galley.text().to_string(),
+            galley.text(),
             galley
                 .job
                 .sections
@@ -2642,9 +2641,7 @@ fn tile_buttons(
     rect: egui::Rect,
     hovered: bool,
 ) -> Option<StageAction> {
-    let Some(mri) = tile.mri.as_ref() else {
-        return None;
-    };
+    let mri = tile.mri.as_ref()?;
     let mut right = rect.right() - 10.0;
     let mut action = None;
     // The × keeps the corner even while it isn't shown, so the pin doesn't move under the
@@ -2664,23 +2661,22 @@ fn tile_buttons(
         }
         right -= 38.0;
     }
-    if let Some(is_pinned) = tile.pinned {
-        if (hovered || is_pinned)
-            && round_tile_button(
-                ui,
-                rect,
-                right,
-                ("pin", mri),
-                if is_pinned { Icon::PinOff } else { Icon::Pin },
-                if is_pinned {
-                    "Unpin"
-                } else {
-                    "Pin to the big tile"
-                },
-            )
-        {
-            action = Some(StageAction::Pin((!is_pinned).then(|| mri.clone())));
-        }
+    if let Some(is_pinned) = tile.pinned
+        && (hovered || is_pinned)
+        && round_tile_button(
+            ui,
+            rect,
+            right,
+            ("pin", mri),
+            if is_pinned { Icon::PinOff } else { Icon::Pin },
+            if is_pinned {
+                "Unpin"
+            } else {
+                "Pin to the big tile"
+            },
+        )
+    {
+        action = Some(StageAction::Pin((!is_pinned).then(|| mri.clone())));
     }
     action
 }

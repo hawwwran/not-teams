@@ -161,12 +161,12 @@ pub fn to_ngc(sdp: &str) -> String {
             out.extend(fingerprint.iter().cloned());
             continue;
         }
-        if line.starts_with("c=IN IP4") {
-            if let Some((ip, port)) = &host {
-                out.push(format!("c=IN IP4 {ip}"));
-                out.push(format!("a=rtcp:{port}"));
-                continue;
-            }
+        if line.starts_with("c=IN IP4")
+            && let Some((ip, port)) = &host
+        {
+            out.push(format!("c=IN IP4 {ip}"));
+            out.push(format!("a=rtcp:{port}"));
+            continue;
         }
         if let Some(rest) = line.strip_prefix("a=extmap:") {
             out.push(format!("a=extmap:{}", rest.replace('/', "\\")));
@@ -381,10 +381,8 @@ pub fn data_stream_id(ngc: &str) -> Option<u32> {
     for line in ngc.lines().map(|l| l.trim_end_matches('\r')) {
         if line.starts_with("m=") {
             in_data = line.starts_with("m=x-data");
-        } else if in_data {
-            if let Some(v) = line.strip_prefix("a=x-source-streamid:") {
-                return v.trim().parse().ok();
-            }
+        } else if in_data && let Some(v) = line.strip_prefix("a=x-source-streamid:") {
+            return v.trim().parse().ok();
         }
     }
     None
@@ -1440,10 +1438,8 @@ pub fn video_stream_id(ngc: &str) -> Option<u32> {
     for line in ngc.lines().map(|l| l.trim_end_matches('\r')) {
         if line.starts_with("m=") {
             in_video = line.starts_with("m=video");
-        } else if in_video {
-            if let Some(id) = line.strip_prefix("a=x-source-streamid:") {
-                return id.trim().parse().ok();
-            }
+        } else if in_video && let Some(id) = line.strip_prefix("a=x-source-streamid:") {
+            return id.trim().parse().ok();
         }
     }
     None

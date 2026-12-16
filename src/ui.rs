@@ -847,12 +847,13 @@ impl TeamsApp {
             mris.dedup();
             self.send(Command::LoadPresence { mris });
         }
-        if let Some(id) = self.selected.clone() {
-            if self.messages_in_flight.is_none() && due(self.last_messages_poll, OPEN_CHAT_POLL) {
-                self.messages_in_flight = Some(id.clone());
-                self.last_messages_poll = Some(Instant::now());
-                self.send(Command::LoadMessages { chat_id: id });
-            }
+        if let Some(id) = self.selected.clone()
+            && self.messages_in_flight.is_none()
+            && due(self.last_messages_poll, OPEN_CHAT_POLL)
+        {
+            self.messages_in_flight = Some(id.clone());
+            self.last_messages_poll = Some(Instant::now());
+            self.send(Command::LoadMessages { chat_id: id });
         }
         ctx.request_repaint_after(Duration::from_millis(500));
     }
@@ -922,10 +923,8 @@ impl TeamsApp {
             .call_note
             .as_ref()
             .is_some_and(|(id, _)| self.call.ringing_id() == Some(id.as_str()));
-        if !still_ringing {
-            if let Some((_, note)) = self.call_note.take() {
-                note.close();
-            }
+        if !still_ringing && let Some((_, note)) = self.call_note.take() {
+            note.close();
         }
     }
 
@@ -1144,17 +1143,17 @@ impl eframe::App for TeamsApp {
             ));
         }
         // OPEN_PROFILE=<mri>: start with that person's card open, for checking it.
-        if ctx.cumulative_frame_nr() == 0 {
-            if let Some(mri) = crate::brand::env("OPEN_PROFILE") {
-                self.profiles.open(&mri, "", egui::pos2(360.0, 120.0));
-            }
+        if ctx.cumulative_frame_nr() == 0
+            && let Some(mri) = crate::brand::env("OPEN_PROFILE")
+        {
+            self.profiles.open(&mri, "", egui::pos2(360.0, 120.0));
         }
         // OPEN_SEARCH=<words>: start with those words searched, for checking the results.
-        if ctx.cumulative_frame_nr() == 0 {
-            if let Some(q) = crate::brand::env("OPEN_SEARCH") {
-                self.filter = q.clone();
-                self.search_messages(q);
-            }
+        if ctx.cumulative_frame_nr() == 0
+            && let Some(q) = crate::brand::env("OPEN_SEARCH")
+        {
+            self.filter = q.clone();
+            self.search_messages(q);
         }
         // Closing the window during a call keeps the call (and a screen share) going: the
         // window goes to the tray, or is minimised where there's no tray.
@@ -1222,21 +1221,19 @@ impl eframe::App for TeamsApp {
             // checking the call screen with a test meeting.
             if let Some(title) = crate::brand::env("JOIN_MEETING")
                 .filter(|_| !self.call.active() && !self.call.joining)
-            {
-                if let Some(chat) = self
+                && let Some(chat) = self
                     .chats
                     .iter()
                     .find(|c| c.meetup.is_some() && c.title.starts_with(&title))
-                {
-                    self.call.joining = true;
-                    self.call.wants_camera = false;
-                    self.call.chat_id = Some(chat.id.clone());
-                    let _ = self.worker.tx.send(Command::JoinMeeting {
-                        meetup: chat.meetup.clone().unwrap(),
-                        title: chat.title.clone(),
-                        video: false,
-                    });
-                }
+            {
+                self.call.joining = true;
+                self.call.wants_camera = false;
+                self.call.chat_id = Some(chat.id.clone());
+                let _ = self.worker.tx.send(Command::JoinMeeting {
+                    meetup: chat.meetup.clone().unwrap(),
+                    title: chat.title.clone(),
+                    video: false,
+                });
             }
             if std::mem::take(&mut self.settings.test_call_requested) && !self.call.active() {
                 // TEST_CALL_VIDEO starts it with the camera on, for checking the video panel.
@@ -1416,16 +1413,17 @@ impl TeamsApp {
             }
         }
         let held = ctx.input(|i| i.modifiers.command);
-        if self.paste_key.pressed(held) && self.pasting.is_none() {
-            if let Some(chat_id) = self.selected.clone() {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let ctx = ctx.clone();
-                std::thread::spawn(move || {
-                    let _ = tx.send(crate::clipboard::read_attachments());
-                    ctx.request_repaint();
-                });
-                self.pasting = Some((chat_id, rx));
-            }
+        if self.paste_key.pressed(held)
+            && self.pasting.is_none()
+            && let Some(chat_id) = self.selected.clone()
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::clipboard::read_attachments());
+                ctx.request_repaint();
+            });
+            self.pasting = Some((chat_id, rx));
         }
         // While Ctrl is held, look again soon: the V press itself may not wake the window.
         if held {
@@ -1710,10 +1708,10 @@ impl TeamsApp {
         if let Some(image) = image {
             let [w, h] = image.size;
             let bytes: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
-            if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
-                if let Err(e) = buf.save(&shot.path) {
-                    eprintln!("Couldn't save {}: {e}", shot.path.display());
-                }
+            if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, bytes)
+                && let Err(e) = buf.save(&shot.path)
+            {
+                eprintln!("Couldn't save {}: {e}", shot.path.display());
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -1981,10 +1979,8 @@ impl TeamsApp {
             *waiting = true;
             self.send(Command::StartSignIn);
         }
-        if open_page {
-            if let Some(c) = &code {
-                ui_open_and_copy(ctx, c);
-            }
+        if open_page && let Some(c) = &code {
+            ui_open_and_copy(ctx, c);
         }
         if cancel {
             self.send(Command::SignOut);
@@ -2127,10 +2123,10 @@ impl TeamsApp {
     /// Opens the check before joining the meeting going on in this chat.
     fn join_live(&mut self, chat_id: &str) {
         self.meeting_alert = None;
-        if let Some(chat) = self.chats.iter().find(|c| c.id == chat_id).cloned() {
-            if let Some(meetup) = chat.meetup {
-                self.ask_to_join(meetup, chat.title, Some(chat.id));
-            }
+        if let Some(chat) = self.chats.iter().find(|c| c.id == chat_id).cloned()
+            && let Some(meetup) = chat.meetup
+        {
+            self.ask_to_join(meetup, chat.title, Some(chat.id));
         }
     }
 
@@ -3221,12 +3217,10 @@ impl TeamsApp {
                                                     "Choose this team's channels",
                                                 )
                                                 .clicked()
+                                                    && let Some(id) = chat.team_id.clone()
                                                 {
-                                                    if let Some(id) = chat.team_id.clone() {
-                                                        open_config = Some(
-                                                            crate::channel_config::Page::Team(id),
-                                                        );
-                                                    }
+                                                    open_config =
+                                                        Some(crate::channel_config::Page::Team(id));
                                                 }
                                             },
                                         );
@@ -3904,8 +3898,8 @@ impl TeamsApp {
                                 )
                                 .on_hover_text(&text);
                             });
-                            if let Some(p) = path {
-                                if ui
+                            if let Some(p) = path
+                                && ui
                                     .add(
                                         egui::Button::new(
                                             RichText::new("Show")
@@ -3915,9 +3909,8 @@ impl TeamsApp {
                                         .frame(false),
                                     )
                                     .clicked()
-                                {
-                                    let _ = open::that_detached(p.parent().unwrap_or(&p));
-                                }
+                            {
+                                let _ = open::that_detached(p.parent().unwrap_or(&p));
                             }
                             if theme::close_button(ui, 18.0, fg_3()).clicked() {
                                 self.notice = None;
@@ -4020,16 +4013,15 @@ impl TeamsApp {
                             Stroke::new(2.0_f32, brand()),
                         );
                     }
-                    if pick_files {
-                        if let Some(paths) = rfd::FileDialog::new()
+                    if pick_files
+                        && let Some(paths) = rfd::FileDialog::new()
                             .set_title("Attach files")
                             .pick_files()
-                        {
-                            self.pending
-                                .entry(chat_id.to_string())
-                                .or_default()
-                                .extend(paths);
-                        }
+                    {
+                        self.pending
+                            .entry(chat_id.to_string())
+                            .or_default()
+                            .extend(paths);
                     }
                 })
             });
@@ -5099,12 +5091,12 @@ fn message_content(
     }
     let mut tables = m.tables.iter();
     for (i, piece) in m.text.split(crate::html::TABLE_MARK).enumerate() {
-        if i > 0 {
-            if let Some(t) = tables.next() {
-                ui.add_space(4.0);
-                table(ui, t, i);
-                ui.add_space(4.0);
-            }
+        if i > 0
+            && let Some(t) = tables.next()
+        {
+            ui.add_space(4.0);
+            table(ui, t, i);
+            ui.add_space(4.0);
         }
         let piece = piece.trim_matches('\n');
         if !piece.is_empty() {

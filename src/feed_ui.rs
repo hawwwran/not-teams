@@ -63,13 +63,13 @@ fn place(a: &Activity, chats: &[Chat]) -> String {
 /// The small badge on the avatar: the reaction's emoji, or a mark for replies and mentions.
 fn badge(ui: &egui::Ui, media: &mut Media, a: &Activity, center: egui::Pos2) {
     let p = ui.painter();
-    if a.is_reaction() {
-        if let Some(tex) = media.emoji.get(ui.ctx(), &a.subtype) {
-            p.circle_filled(center, 10.0, bg_1());
-            egui::Image::new((tex.id(), Vec2::splat(16.0)))
-                .paint_at(ui, egui::Rect::from_center_size(center, Vec2::splat(16.0)));
-            return;
-        }
+    if a.is_reaction()
+        && let Some(tex) = media.emoji.get(ui.ctx(), &a.subtype)
+    {
+        p.circle_filled(center, 10.0, bg_1());
+        egui::Image::new((tex.id(), Vec2::splat(16.0)))
+            .paint_at(ui, egui::Rect::from_center_size(center, Vec2::splat(16.0)));
+        return;
     }
     p.circle_filled(center, 9.0, bg_1());
     p.circle_filled(center, 7.5, brand());
