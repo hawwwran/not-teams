@@ -181,6 +181,8 @@ pub struct TeamsApp {
     pasting: Option<(String, ClipboardRead)>,
     splash: crate::splash::Splash,
     screenshot: Option<Screenshot>,
+    #[cfg(feature = "tasket")]
+    probe: tasket_probe::egui::Probe,
 }
 
 /// `--screenshot <file.png>`: draw a while, save the window's picture, then quit.
@@ -338,6 +340,8 @@ impl TeamsApp {
             reminded: Default::default(),
             splash: crate::splash::Splash::new(),
             screenshot,
+            #[cfg(feature = "tasket")]
+            probe: tasket_probe::egui::Probe::new(),
         }
     }
 
@@ -1068,6 +1072,9 @@ impl eframe::App for TeamsApp {
     /// copied in a file manager are pasted as "file://" text; take them out before the
     /// message box pastes them as text, and attach them instead.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // First, so that while Tasket's picker picks, the app gets none of the clicks and keys.
+        #[cfg(feature = "tasket")]
+        self.probe.input(raw);
         self.ime_fix.apply(&mut raw.events);
         let Some(chat_id) = self
             .selected
@@ -1255,6 +1262,8 @@ impl eframe::App for TeamsApp {
         };
         self.splash.show(ctx, ready);
         self.take_screenshot(ctx);
+        #[cfg(feature = "tasket")]
+        self.probe.show(ctx);
     }
 }
 

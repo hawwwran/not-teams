@@ -2874,6 +2874,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "tasket-probe",
  "tokio",
  "tract-onnx",
  "tungstenite",
@@ -5202,6 +5203,18 @@ dependencies = [
  "filetime",
  "libc",
  "xattr",
+]
+
+[[package]]
+name = "tasket-probe"
+version = "0.1.1"
+source = "sparse+https://hawwwran.github.io/hwnhub/cargo/index/"
+checksum = "92bcb4c7c34cc19a3ab77a04dc1fddfb640fd80db41fd1bf75234f94296493c0"
+dependencies = [
+ "egui",
+ "png",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
