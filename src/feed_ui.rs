@@ -115,8 +115,8 @@ fn row(ui: &mut egui::Ui, media: &mut Media, a: &Activity, chats: &[Chat], selec
     p.galley(egui::pos2(left, row.top() + 8.0), title, fg_1());
     let mut y = row.top() + 8.0 + title_h + 2.0;
     if !a.preview.is_empty() {
-        let pv = crate::ui::fit_pub(ui, &a.preview.replace('\n', " "), theme::caption(), fg_2(), row.right() - 12.0 - left);
-        ui.painter().galley(egui::pos2(left, y), pv, fg_2());
+        let preview = a.preview.replace('\n', " ");
+        crate::ui::rich_line(ui, media, &preview, egui::pos2(left, y), row.right() - 12.0 - left, theme::caption(), fg_2());
         y += 18.0;
     }
     let where_g = crate::ui::fit_pub(ui, &place(a, chats), theme::caption(), fg_3(), row.right() - 12.0 - left);

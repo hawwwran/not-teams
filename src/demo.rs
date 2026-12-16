@@ -155,10 +155,10 @@ fn channel_chat(id: &str, team: &str, title: &str, preview: &str, minutes_ago: i
 fn chats() -> Vec<Chat> {
     vec![
         chat(crate::api::SELF_CHAT_ID, "Alex Novak (You)", "Slides for Thursday: final version", 2 * 24 * 60, false, Some(ME)),
-        chat(OPEN, "Maya Lindqvist", "You: Perfect, see you there!", 4, false, Some("8:orgid:demo-maya")),
+        chat(OPEN, "Maya Lindqvist", "You: Perfect, see you there! 🙌", 4, false, Some("8:orgid:demo-maya")),
         chat("19:demo-jonas@unq.gbl.spaces", "Jonas Weber", "Can you check the build on the release branch?", 23, true, Some("8:orgid:demo-jonas")),
         chat("19:demo-product@thread.v2", "Product team", "Priya: Roadmap draft is in the shared folder", 58, true, None),
-        chat("19:demo-priya@unq.gbl.spaces", "Priya Raman", "Thanks, that helps a lot!", 3 * 60, false, Some("8:orgid:demo-priya")),
+        chat("19:demo-priya@unq.gbl.spaces", "Priya Raman", "Thanks, that helps a lot! 🙏", 3 * 60, false, Some("8:orgid:demo-priya")),
         chat("19:demo-launch@thread.v2", "Launch planning", "Tomás: Venue is booked for the 14th", 26 * 60, false, None),
         chat("19:demo-tomas@unq.gbl.spaces", "Tomás Ruiz", "You: Sounds good", 2 * 24 * 60, false, Some("8:orgid:demo-tomas")),
         chat("19:demo-lena@unq.gbl.spaces", "Lena Hoffmann", "Happy to help with the translations", 4 * 24 * 60, false, Some("8:orgid:demo-lena")),
@@ -198,7 +198,7 @@ fn activity() -> Vec<crate::feed::Activity> {
     vec![
         invite,
         entry(1, "reactionInChat", "like", "8:orgid:demo-maya", "Good catch, I'll merge those into one field.", 40),
-        entry(2, "reply", "", "8:orgid:demo-priya", "Thanks, that helps a lot!", 3 * 60),
+        entry(2, "reply", "", "8:orgid:demo-priya", "Thanks, that helps a lot! 🙏", 3 * 60),
     ]
 }
 
@@ -288,14 +288,14 @@ fn messages(chat_id: &str) -> Vec<Message> {
         return out;
     }
     let mut out = vec![
-        message(1, maya, "Morning! Did you get a chance to look at the new onboarding screens?", 52),
+        message(1, maya, "Morning! ☀️ Did you get a chance to look at the new onboarding screens?", 52),
         message(2, ME, "Yes, just now. The flow is much clearer than before.", 48),
         message(3, ME, "One thing: the second step still asks for the team name twice.", 48),
         message(4, maya, "Good catch, I'll merge those into one field.", 41),
         message(5, maya, "Could we go through the rest in the design review at 14:00?", 40),
         message(6, ME, "Sure. I'll bring the notes from Monday's user tests.", 12),
-        message(7, maya, "Great, I booked the small meeting room as well.", 6),
-        message(8, ME, "Perfect, see you there!", 4),
+        message(7, maya, "Great, I booked the small meeting room as well 🎉👍", 6),
+        message(8, ME, "Perfect, see you there! 🙌", 4),
     ];
     out[3].reactions = vec![Reaction { key: "like".into(), count: 1, mine: true, who: vec!["Alex Novak".into()] }];
     out[6].reactions = vec![Reaction { key: "heart".into(), count: 1, mine: true, who: vec!["Alex Novak".into()] }];

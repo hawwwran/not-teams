@@ -1,6 +1,9 @@
 //! Reaction icons from Microsoft's Fluent Emoji, Flat style (MIT licence, see
 //! assets/emoji/LICENSE), bundled into the program and rasterised once at a size that stays
 //! sharp on high-density screens.
+//!
+//! The whole set is bundled too (assets/emoji/all.bin, built by tools/emoji_bundle.py), so
+//! emoji characters in text are drawn in colour: egui's fonts only have black-and-white ones.
 
 use std::collections::HashMap;
 
@@ -87,6 +90,119 @@ pub fn icon_name(key: &str) -> Option<&'static str> {
     }
 }
 
+/// Every Fluent emoji, keyed by its code points (see [`key_of`]).
+struct Set {
+    bytes: Vec<u8>,
+    index: HashMap<String, std::ops::Range<usize>>,
+    /// The first character of every emoji, to pass over all others without building a key.
+    firsts: std::collections::HashSet<char>,
+}
+
+fn set() -> &'static Set {
+    static SET: std::sync::OnceLock<Set> = std::sync::OnceLock::new();
+    SET.get_or_init(|| {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        let read = flate2::read::ZlibDecoder::new(&include_bytes!("../assets/emoji/all.bin")[..]).read_to_end(&mut bytes);
+        let mut index = HashMap::new();
+        if read.is_ok() && bytes.starts_with(b"NTEMOJI1") {
+            let mut at = 8;
+            while at < bytes.len() {
+                let key_len = bytes[at] as usize;
+                let Some(key) = bytes.get(at + 1..at + 1 + key_len) else { break };
+                let len_at = at + 1 + key_len;
+                let Some(len) = bytes.get(len_at..len_at + 4) else { break };
+                let start = len_at + 4;
+                let end = start + u32::from_le_bytes([len[0], len[1], len[2], len[3]]) as usize;
+                if end > bytes.len() {
+                    break;
+                }
+                index.insert(String::from_utf8_lossy(key).into_owned(), start..end);
+                at = end;
+            }
+        }
+        let firsts = index.keys().filter_map(|k| u32::from_str_radix(k.split('-').next()?, 16).ok()).filter_map(char::from_u32).collect();
+        Set { bytes, index, firsts }
+    })
+}
+
+/// The set's key for an emoji's characters: hex code points joined by "-", without the
+/// emoji-style selector (U+FE0F) or skin tones (only the default tone is bundled).
+fn key_of(chars: impl Iterator<Item = char>) -> String {
+    chars
+        .filter(|c| *c != '\u{FE0F}' && !SKIN_TONES.contains(c))
+        .map(|c| format!("{:04x}", c as u32))
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+const SKIN_TONES: std::ops::RangeInclusive<char> = '\u{1F3FB}'..='\u{1F3FF}';
+
+/// Characters below U+1F000 that show as emoji without U+FE0F after them (Unicode's
+/// Emoji_Presentation); the rest of that range (©, ☺, ❤...) stays text unless asked for.
+fn emoji_by_default(c: char) -> bool {
+    matches!(c as u32,
+        0x231A..=0x231B | 0x23E9..=0x23EC | 0x23F0 | 0x23F3 | 0x25FD..=0x25FE | 0x2614..=0x2615
+        | 0x2648..=0x2653 | 0x267F | 0x2693 | 0x26A1 | 0x26AA..=0x26AB | 0x26BD..=0x26BE
+        | 0x26C4..=0x26C5 | 0x26CE | 0x26D4 | 0x26EA | 0x26F2..=0x26F3 | 0x26F5 | 0x26FA | 0x26FD
+        | 0x2705 | 0x270A..=0x270B | 0x2728 | 0x274C | 0x274E | 0x2753..=0x2755 | 0x2757
+        | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B..=0x2B1C | 0x2B50 | 0x2B55)
+}
+
+/// Where the first emoji with a bundled picture is in `text` (a byte range), if any.
+pub fn find(text: &str) -> Option<std::ops::Range<usize>> {
+    for (start, base) in text.char_indices() {
+        // Letters (Czech ones too) are never emoji; skip them before any lookup.
+        if ((base as u32) < 0x2000 && !matches!(base, '0'..='9' | '#' | '*' | '\u{A9}' | '\u{AE}')) || !set().firsts.contains(&base) {
+            continue;
+        }
+        // The cluster: the base, its selectors, skin tone and keycap mark, and further emoji
+        // joined to it with U+200D; `first_end` is where it ends before the first join.
+        let regional = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+        let base_end = start + base.len_utf8();
+        let mut end = base_end;
+        let mut first_end = None;
+        let mut rest = text[base_end..].chars().peekable();
+        while let Some(&c) = rest.peek() {
+            if c == '\u{FE0F}' || c == '\u{20E3}' || SKIN_TONES.contains(&c) || ('\u{E0020}'..='\u{E007F}').contains(&c) {
+                end += c.len_utf8();
+                rest.next();
+            } else if c == '\u{200D}' {
+                rest.next();
+                let Some(next) = rest.next() else { break };
+                first_end.get_or_insert(end);
+                end += c.len_utf8() + next.len_utf8();
+            } else if regional(base) && regional(c) && end == base_end {
+                end += c.len_utf8();
+                rest.next();
+            } else {
+                break;
+            }
+        }
+        let joined = first_end.is_some();
+        let first_end = first_end.unwrap_or(end);
+        let found = if set().index.contains_key(&key_of(text[start..end].chars())) {
+            Some(end)
+        } else if joined && set().index.contains_key(&key_of(text[start..first_end].chars())) {
+            Some(first_end)
+        } else {
+            None
+        };
+        if let Some(end) = found {
+            let piece = &text[start..end];
+            let shown_as_emoji = if base.is_ascii() {
+                piece.contains('\u{20E3}')
+            } else {
+                base as u32 >= 0x1F000 || emoji_by_default(base) || piece.contains('\u{FE0F}') || piece.chars().any(|c| SKIN_TONES.contains(&c))
+            };
+            if shown_as_emoji {
+                return Some(start..end);
+            }
+        }
+    }
+    None
+}
+
 fn rasterise(bytes: &[u8]) -> Option<ColorImage> {
     let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default()).ok()?;
     let size = tree.size();
@@ -110,6 +226,7 @@ fn rasterise(bytes: &[u8]) -> Option<ColorImage> {
 #[derive(Default)]
 pub struct Icons {
     textures: HashMap<&'static str, Option<TextureHandle>>,
+    characters: HashMap<String, Option<TextureHandle>>,
 }
 
 impl Icons {
@@ -125,6 +242,18 @@ impl Icons {
             .or_insert_with(|| {
                 let image = rasterise(svg(name)?)?;
                 Some(ctx.load_texture(format!("emoji-{name}"), image, crate::theme::SMOOTH))
+            })
+            .clone()
+    }
+
+    /// The picture of an emoji written as characters (a piece [`find`] found).
+    pub fn character(&mut self, ctx: &egui::Context, emoji: &str) -> Option<TextureHandle> {
+        let key = key_of(emoji.chars());
+        self.characters
+            .entry(key)
+            .or_insert_with_key(|key| {
+                let svg = &set().bytes[set().index.get(key)?.clone()];
+                Some(ctx.load_texture(format!("emoji-{key}"), rasterise(svg)?, crate::theme::SMOOTH))
             })
             .clone()
     }
@@ -146,6 +275,30 @@ mod tests {
             let img = rasterise(svg(name).unwrap()).unwrap_or_else(|| panic!("{name} didn't render"));
             assert!(img.pixels.iter().any(|p| p.a() > 0), "{name} is empty");
         }
+    }
+
+    #[test]
+    fn whole_set_loads_and_renders() {
+        assert!(set().index.len() > 1500);
+        for key in ["1f600", "2764", "1f468-200d-1f4bb", "0031-20e3"] {
+            let range = set().index.get(key).unwrap_or_else(|| panic!("{key} missing")).clone();
+            assert!(rasterise(&set().bytes[range]).is_some(), "{key} didn't render");
+        }
+    }
+
+    #[test]
+    fn finds_emoji_in_text() {
+        let found = |t: &'static str| find(t).map(|r| &t[r]);
+        assert_eq!(found("hi 🍎 there"), Some("🍎"));
+        assert_eq!(found("ok 👍🏽!"), Some("👍🏽"));
+        assert_eq!(found("dev 👨‍💻 yes"), Some("👨‍💻"));
+        assert_eq!(found("love ❤️"), Some("❤️"));
+        assert_eq!(found("key 1️⃣"), Some("1️⃣"));
+        assert_eq!(found("peace ✌🏽"), Some("✌🏽"));
+        // Text-style symbols and plain digits stay text.
+        assert_eq!(found("© 2026 ❤ 42 ✓ příliš"), None);
+        // A joined sequence the set lacks falls back to its first emoji.
+        assert_eq!(found("🦄‍🍎"), Some("🦄"));
     }
 
     #[test]

@@ -132,11 +132,13 @@ pub const EMOJI_START: char = '\u{E000}';
 pub const EMOJI_ALT: char = '\u{E001}';
 pub const EMOJI_END: char = '\u{E002}';
 
-/// A piece of a message's text: words, or a Teams emoji (its id and its character).
+/// A piece of a message's text: words, a Teams emoji (its id and its character), or an emoji
+/// written as characters that has a bundled picture (see emoji.rs).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Piece<'a> {
     Text(&'a str),
     Emoji { id: &'a str, alt: &'a str },
+    Char(&'a str),
 }
 
 /// Splits text made by `with_tables` into words and emoji.
@@ -145,7 +147,7 @@ pub fn pieces(text: &str) -> Vec<Piece<'_>> {
     let mut rest = text;
     while let Some(start) = rest.find(EMOJI_START) {
         if start > 0 {
-            out.push(Piece::Text(&rest[..start]));
+            push_words(&mut out, &rest[..start]);
         }
         let after = &rest[start + EMOJI_START.len_utf8()..];
         let Some(end) = after.find(EMOJI_END) else {
@@ -158,9 +160,23 @@ pub fn pieces(text: &str) -> Vec<Piece<'_>> {
         rest = &after[end + EMOJI_END.len_utf8()..];
     }
     if !rest.is_empty() {
-        out.push(Piece::Text(rest));
+        push_words(&mut out, rest);
     }
     out
+}
+
+/// Pushes `text` as words, with the emoji characters in it as their own pieces.
+fn push_words<'a>(out: &mut Vec<Piece<'a>>, mut text: &'a str) {
+    while let Some(found) = crate::emoji::find(text) {
+        if found.start > 0 {
+            out.push(Piece::Text(&text[..found.start]));
+        }
+        out.push(Piece::Char(&text[found.clone()]));
+        text = &text[found.end..];
+    }
+    if !text.is_empty() {
+        out.push(Piece::Text(text));
+    }
 }
 
 /// A link in a message: its words as they read in the text, and where it goes.
@@ -301,7 +317,7 @@ pub fn plain(text: &str) -> String {
     for p in pieces(text) {
         match p {
             Piece::Text(t) => out.push_str(t),
-            Piece::Emoji { alt, .. } => out.push_str(alt),
+            Piece::Emoji { alt, .. } | Piece::Char(alt) => out.push_str(alt),
         }
     }
     out.replace(TABLE_MARK, "[table]")
@@ -459,6 +475,7 @@ mod tests {
         let p = pieces(&text);
         assert_eq!(p[0], Piece::Text("benche\u{A0}"));
         assert_eq!(p[1], Piece::Emoji { id: "grinningfacewithsmilingeyes", alt: "😄" });
+        assert_eq!(pieces("ok 🍎 yes"), vec![Piece::Text("ok "), Piece::Char("🍎"), Piece::Text(" yes")]);
         assert_eq!(plain(&text), "benche\u{A0}😄 ok");
         assert_eq!(to_plain_text(html), "benche\u{A0}😄 ok", "previews keep the character");
     }

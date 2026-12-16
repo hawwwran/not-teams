@@ -3504,8 +3504,8 @@ fn section_caption(ui: &mut egui::Ui, text: &str) {
     ui.add_space(2.0);
 }
 
-/// One line of text with Teams emoji drawn as their pictures, cut with "…" at `width`.
-fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, at: egui::Pos2, width: f32, font: egui::FontId, colour: Color32) {
+/// One line of text with Teams emoji and emoji characters drawn as pictures, cut with "…" at `width`.
+pub fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, at: egui::Pos2, width: f32, font: egui::FontId, colour: Color32) {
     use crate::media_ui::ImgState;
     let row_h = ui.fonts_mut(|f| f.row_height(&font));
     let size = (font.size * 1.3).round();
@@ -3531,21 +3531,44 @@ fn rich_line(ui: &egui::Ui, media: &mut crate::media_ui::Media, text: &str, at: 
                     return;
                 }
                 let key = format!("emoji:{id}");
-                match media.images.get(&key) {
-                    Some(ImgState::Ready { tex, .. }) => {
-                        let rect = egui::Rect::from_min_size(egui::pos2(x, at.y + (row_h - size) / 2.0), Vec2::splat(size));
-                        egui::Image::new((tex.id(), Vec2::splat(size))).paint_at(ui, rect);
-                        x += size + 2.0;
-                    }
+                let tex = match media.images.get(&key) {
+                    Some(ImgState::Ready { tex, .. }) => Some(tex.clone()),
                     state => {
                         if state.is_none() {
                             media.wanted.push(emoji_ref(id));
                         }
+                        media.emoji.character(ui.ctx(), alt)
+                    }
+                };
+                match tex {
+                    Some(tex) => {
+                        let rect = egui::Rect::from_min_size(egui::pos2(x, at.y + (row_h - size) / 2.0), Vec2::splat(size));
+                        egui::Image::new((tex.id(), Vec2::splat(size))).paint_at(ui, rect);
+                        x += size + 2.0;
+                    }
+                    None => {
                         let g = ui.painter().layout_no_wrap(alt.to_string(), font.clone(), colour);
                         let w = g.size().x;
                         ui.painter().galley(egui::pos2(x, at.y), g, colour);
                         x += w;
                     }
+                }
+            }
+            crate::html::Piece::Char(c) => {
+                if x + size > right {
+                    let g = ui.painter().layout_no_wrap("…".into(), font.clone(), colour);
+                    ui.painter().galley(egui::pos2(x, at.y), g, colour);
+                    return;
+                }
+                if let Some(tex) = media.emoji.character(ui.ctx(), c) {
+                    let rect = egui::Rect::from_min_size(egui::pos2(x, at.y + (row_h - size) / 2.0), Vec2::splat(size));
+                    egui::Image::new((tex.id(), Vec2::splat(size))).paint_at(ui, rect);
+                    x += size + 2.0;
+                } else {
+                    let g = ui.painter().layout_no_wrap(c.to_string(), font.clone(), colour);
+                    let w = g.size().x;
+                    ui.painter().galley(egui::pos2(x, at.y), g, colour);
+                    x += w;
                 }
             }
         }
@@ -3759,7 +3782,8 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
                 Some(root) => {
                     if !root.subject.trim().is_empty() {
                         ui.add_space(10.0);
-                        ui.label(RichText::new(root.subject.trim()).font(theme::strong(16.0)).color(fg_1()));
+                        let subject = root.subject.trim();
+                        rich_text(ui, media, subject, subject, &[], theme::strong(16.0));
                     }
                     message_row(ui, media, root, false, inner_w, true);
                 }
@@ -3802,7 +3826,7 @@ fn channel_post(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, post: &Po
 /// colour pictures.
 fn message_bubble(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, m: &Message, fill: Color32, max_w: f32) {
     let found = crate::html::find_links(&m.text, &m.links);
-    if m.tables.is_empty() && m.quotes.is_empty() && found.is_empty() && !m.text.contains(crate::html::EMOJI_START) {
+    if m.tables.is_empty() && m.quotes.is_empty() && found.is_empty() && !m.text.contains(crate::html::EMOJI_START) && crate::emoji::find(&m.text).is_none() {
         return bubble(ui, &m.text, fill, max_w);
     }
     bubble_frame(fill).show(ui, |ui| {
@@ -3859,7 +3883,7 @@ fn message_content(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, m: &Me
         }
         let piece = piece.trim_matches('\n');
         if !piece.is_empty() {
-            rich_text(ui, media, &m.text, piece, links);
+            rich_text(ui, media, &m.text, piece, links, theme::body());
         }
     }
 }
@@ -3869,12 +3893,12 @@ const EMOJI_SIZE: f32 = 20.0;
 
 /// Text with emoji pictures and links in it, wrapping between words. `text` is a piece of
 /// `whole`, the message's text, whose `links` were found in it.
-fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str, text: &str, links: &[crate::html::LinkAt]) {
-    if !text.contains(crate::html::EMOJI_START) && links.is_empty() {
-        ui.add(egui::Label::new(RichText::new(text).font(theme::body()).color(fg_1())).wrap().selectable(true));
+fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str, text: &str, links: &[crate::html::LinkAt], font: egui::FontId) {
+    if !text.contains(crate::html::EMOJI_START) && links.is_empty() && crate::emoji::find(text).is_none() {
+        ui.add(egui::Label::new(RichText::new(text).font(font).color(fg_1())).wrap().selectable(true));
         return;
     }
-    let line_h = ui.fonts_mut(|f| f.row_height(&theme::body())).max(EMOJI_SIZE);
+    let line_h = ui.fonts_mut(|f| f.row_height(&font)).max(EMOJI_SIZE);
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         for line in text.split('\n') {
@@ -3893,8 +3917,8 @@ fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str,
                                     crate::html::Span::Text(t) => {
                                         for word in t.split_inclusive([' ', '\u{A0}']) {
                                             // A word wider than the bubble breaks; others move to the next line whole.
-                                            let wide = ui.fonts_mut(|f| f.layout_no_wrap(word.to_string(), theme::body(), fg_1())).size().x > ui.max_rect().width();
-                                            let label = egui::Label::new(RichText::new(word).font(theme::body()).color(fg_1())).selectable(true);
+                                            let wide = ui.fonts_mut(|f| f.layout_no_wrap(word.to_string(), font.clone(), fg_1())).size().x > ui.max_rect().width();
+                                            let label = egui::Label::new(RichText::new(word).font(font.clone()).color(fg_1())).selectable(true);
                                             ui.add(if wide { label.wrap() } else { label.extend() });
                                         }
                                     }
@@ -3903,6 +3927,17 @@ fn rich_text(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, whole: &str,
                             }
                         }
                         crate::html::Piece::Emoji { id, alt } => emoji(ui, media, id, alt),
+                        crate::html::Piece::Char(c) => {
+                            // An emoji in a link's words stays part of the link (`c` is a piece of `whole`).
+                            let at = (c.as_ptr() as usize).wrapping_sub(whole.as_ptr() as usize);
+                            match (links.iter().find(|l| l.start <= at && at < l.end), media.emoji.character(ui.ctx(), c)) {
+                                (Some(l), _) => link(ui, c, &l.url),
+                                (None, Some(tex)) => emoji_picture(ui, &tex, c),
+                                (None, None) => {
+                                    ui.add(egui::Label::new(RichText::new(c).font(font.clone()).color(fg_1())));
+                                }
+                            }
+                        }
                     }
                 }
             });
@@ -3950,24 +3985,44 @@ fn link(ui: &mut egui::Ui, text: &str, url: &str) {
 }
 
 /// One Teams emoji: its picture from Teams' public emoji set (40 px, sharp on dense
-/// screens), or its character until the picture has loaded.
+/// screens), or the bundled picture of its character until that has loaded (or when Teams
+/// has none), or the character itself.
 fn emoji(ui: &mut egui::Ui, media: &mut crate::media_ui::Media, id: &str, alt: &str) {
     use crate::media_ui::ImgState;
     let key = format!("emoji:{id}");
-    match media.images.get(&key) {
-        Some(ImgState::Ready { tex, .. }) => {
-            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(EMOJI_SIZE), Sense::hover());
-            egui::Image::new((tex.id(), Vec2::splat(EMOJI_SIZE))).paint_at(ui, rect);
-            if !alt.is_empty() {
-                resp.on_hover_text(alt);
-            }
-        }
+    let tex = match media.images.get(&key) {
+        Some(ImgState::Ready { tex, .. }) => Some(tex.clone()),
         state => {
             if state.is_none() {
                 media.wanted.push(emoji_ref(id));
             }
+            media.emoji.character(ui.ctx(), alt)
+        }
+    };
+    match tex {
+        Some(tex) => emoji_picture(ui, &tex, alt),
+        None => {
             ui.add(egui::Label::new(RichText::new(alt).font(theme::body()).color(fg_1())));
         }
+    }
+}
+
+/// An emoji's picture over its characters, which are laid out tiny and invisible under it so
+/// selecting the text and copying it keeps the emoji. (At full size, its selector and joiner
+/// characters would each take a glyph's width.)
+fn emoji_picture(ui: &mut egui::Ui, tex: &egui::TextureHandle, alt: &str) {
+    let slot = EMOJI_SIZE + 4.0;
+    // The tiny characters would fit where the picture doesn't; wrap for the picture's width.
+    if ui.available_size_before_wrap().x < slot {
+        ui.end_row();
+    }
+    let resp = ui.add(egui::Label::new(RichText::new(alt).font(egui::FontId::proportional(4.0)).color(Color32::TRANSPARENT)).selectable(true).extend());
+    ui.add_space((slot - resp.rect.width()).max(0.0));
+    // Painted after the characters, so it also covers them while selected (selection recolours them).
+    let rect = egui::Rect::from_center_size(egui::pos2(resp.rect.left() + slot / 2.0, resp.rect.center().y), Vec2::splat(EMOJI_SIZE));
+    egui::Image::new((tex.id(), Vec2::splat(EMOJI_SIZE))).paint_at(ui, rect);
+    if !alt.is_empty() {
+        ui.interact(rect, resp.id.with("picture"), Sense::hover()).on_hover_text(alt);
     }
 }
 
