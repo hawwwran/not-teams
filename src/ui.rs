@@ -122,6 +122,8 @@ pub struct TeamsApp {
     feed: Vec<crate::feed::Activity>,
     activity_loaded: bool,
     activity_filter: crate::feed_ui::Filter,
+    /// The Activity entry last clicked, marked above the others from its chat or channel.
+    activity_clicked: Option<String>,
     last_activity_poll: Option<Instant>,
     /// Whether the window had focus at the last frame, to tell the worker when it changes.
     window_focused: Option<bool>,
@@ -252,6 +254,7 @@ impl TeamsApp {
             feed: Vec::new(),
             activity_loaded: false,
             activity_filter: Default::default(),
+            activity_clicked: None,
             last_activity_poll: None,
             open_chat,
             window_focused: None,
@@ -2180,6 +2183,7 @@ impl TeamsApp {
                     &self.chats,
                     &mut self.activity_filter,
                     self.selected.as_deref(),
+                    self.activity_clicked.as_deref(),
                 );
             });
         if let Some(i) = clicked {
@@ -2191,6 +2195,7 @@ impl TeamsApp {
     /// chat or channel, or for a calendar entry its meeting in the calendar.
     fn open_activity(&mut self, i: usize) {
         let Some(a) = self.feed.get(i).cloned() else { return };
+        self.activity_clicked = Some(a.id.clone());
         if !a.read {
             self.feed[i].read = true;
             self.send(Command::MarkActivityRead { id: a.id.clone() });

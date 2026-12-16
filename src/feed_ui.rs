@@ -75,7 +75,15 @@ fn badge(ui: &egui::Ui, media: &mut Media, a: &Activity, center: egui::Pos2) {
     crate::icons::paint(ui, egui::Rect::from_center_size(center, Vec2::splat(10.0)), icon, Color32::WHITE);
 }
 
-fn row(ui: &mut egui::Ui, media: &mut Media, a: &Activity, chats: &[Chat], selected: bool) -> egui::Response {
+/// How an entry stands out: the one clicked, or another from the chat or channel it opened.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    None,
+    SameThread,
+    Clicked,
+}
+
+fn row(ui: &mut egui::Ui, media: &mut Media, a: &Activity, chats: &[Chat], mark: Mark) -> egui::Response {
     let width = ui.available_width();
     // The headline may take one or two lines; the row is as tall as its text.
     let time_w = ui.painter().layout_no_wrap(crate::ui::short_time_pub(a.time_ms), theme::caption(), fg_3()).size().x;
@@ -86,9 +94,18 @@ fn row(ui: &mut egui::Ui, media: &mut Media, a: &Activity, chats: &[Chat], selec
     let h = (8.0 + title_h + 2.0 + 18.0 * preview_lines + 16.0 + 4.0).max(56.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, h), Sense::click());
     let row = egui::Rect::from_min_max(rect.min + egui::vec2(8.0, 0.0), rect.max - egui::vec2(8.0, 0.0));
-    let bg = if selected { bg_selected() } else if resp.hovered() { list_hover() } else { list_bg() };
+    let bg = match mark {
+        Mark::Clicked => bg_selected(),
+        _ if resp.hovered() => list_hover(),
+        // Half the selected colour over the list, so it also shows on unicorn mode's rainbow.
+        Mark::SameThread => bg_selected().gamma_multiply(0.5),
+        Mark::None => list_bg(),
+    };
     if bg != list_bg() {
         ui.painter().rect_filled(row, CornerRadius::same(RADIUS), bg);
+    }
+    if mark == Mark::Clicked {
+        ui.painter().rect_stroke(row, CornerRadius::same(RADIUS), egui::Stroke::new(1.0_f32, brand()), egui::StrokeKind::Inside);
     }
     if !a.read {
         ui.painter().rect_filled(
@@ -129,6 +146,8 @@ fn chip(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
 }
 
 /// Filter chips and the entries. Returns the index (into `items`) of a clicked entry.
+/// `selected` is the open chat or channel, `clicked_entry` the id of the entry last clicked.
+#[allow(clippy::too_many_arguments)] // each is a separate piece of the app's state
 pub fn list(
     ui: &mut egui::Ui,
     media: &mut Media,
@@ -137,6 +156,7 @@ pub fn list(
     chats: &[Chat],
     filter: &mut Filter,
     selected: Option<&str>,
+    clicked_entry: Option<&str>,
 ) -> Option<usize> {
     let mut clicked = None;
     ui.horizontal(|ui| {
@@ -157,8 +177,12 @@ pub fn list(
         let mut any = false;
         for (i, a) in items.iter().enumerate().filter(|(_, a)| filter.keeps(a)) {
             any = true;
-            let is_selected = selected == Some(a.thread_id.as_str());
-            if row(ui, media, a, chats, is_selected).clicked() {
+            let mark = match (selected == Some(a.thread_id.as_str()), clicked_entry == Some(a.id.as_str())) {
+                (true, true) => Mark::Clicked,
+                (true, false) => Mark::SameThread,
+                (false, _) => Mark::None,
+            };
+            if row(ui, media, a, chats, mark).clicked() {
                 clicked = Some(i);
             }
         }
