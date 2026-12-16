@@ -38,15 +38,18 @@ tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 # Already in the build through another crate; used to fold accents in searches.
 unicode-normalization = "=0.1.26"
 webrtc = "0.21"
-# Tasket's widget picker for the dev build (feature `tasket`), from hwnhub's registry; a
-# release build never compiles it. It is the owner's own code
+# Tasket's widget picker for the dev build (feature `tasket`), from hwnhub's registry; the
+# standard release never compiles it. It is the owner's own code
 # (https://github.com/hawwwran/tasket), so a release of it is taken at once.
-tasket-probe = { version = "=0.1.1", registry = "hwnhub", features = ["egui"], optional = true }
+tasket-probe = { version = "=0.1.2", registry = "hwnhub", features = ["egui"], optional = true }
 
 [features]
-# Tasket's widget picker, for the dev build only (`cargo dev`): a release build with it
+# Tasket's widget picker, for the dev build (`cargo dev`): a release build with it alone
 # fails to compile.
 tasket = ["dep:tasket-probe"]
+# The dev release on hwnhub-dev, which .project-manager/release builds beside the standard
+# one: an optimized build that holds the picker on purpose.
+dev-release = ["tasket", "tasket-probe/dev-release"]
 
 # Linux only: the tray (StatusNotifierItem over D-Bus), the desktop portal for screen sharing,
 # cameras through Video4Linux, and X11 for pasting pictures. Other systems go without these.
