@@ -16,6 +16,11 @@ use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Stroke, Vec2};
 use crate::emoji::Icons;
 use crate::theme;
 
+/// UNICORN: unicorn mode for this run only (never saved), for screenshots of it.
+pub fn forced() -> bool {
+    crate::brand::env("UNICORN").is_some()
+}
+
 /// Coral, peach, lemon, mint, sky, periwinkle, lavender, pink.
 const RAINBOW: [(u8, u8, u8); 8] = [
     (255, 138, 128),

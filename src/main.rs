@@ -1641,11 +1641,16 @@ fn main() -> eframe::Result<()> {
         codec::prepare();
     }
 
+    // Unicorn mode draws its own title bar, so the window starts without the desktop's.
+    // Taken away on the first frame, a moment after the window appeared, it sometimes left the
+    // window taking no clicks under GNOME's XWayland: they reached the windows below it.
+    let own_chrome = settings::Settings::load().unicorn_mode || unicorn::forced();
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title(brand::NAME)
         .with_app_id(brand::APP_ID)
         .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([480.0, 400.0]);
+        .with_min_inner_size([480.0, 400.0])
+        .with_decorations(!own_chrome);
     // WINDOW_SIZE=<w>x<h>: start at that size, for checking layouts in screenshots.
     if let Some((w, h)) = brand::env("WINDOW_SIZE").and_then(|v| {
         v.split_once('x')
@@ -1675,6 +1680,10 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         brand::NAME,
         options,
-        Box::new(|cc| Ok(Box::new(ui::TeamsApp::new(cc, screenshot, instance)))),
+        Box::new(|cc| {
+            Ok(Box::new(ui::TeamsApp::new(
+                cc, screenshot, instance, own_chrome,
+            )))
+        }),
     )
 }

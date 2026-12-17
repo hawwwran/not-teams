@@ -12,28 +12,29 @@ use eframe::egui::{
 const EDGE: f32 = 5.0;
 const BUTTON: f32 = 28.0;
 
-#[derive(Default)]
 pub struct Chrome {
-    /// What was last asked of the desktop: `Some(true)` = our own controls, its bar hidden.
-    own: Option<bool>,
+    /// Whether the desktop's bar is hidden for our own controls: as the window was created,
+    /// then as last asked of the desktop.
+    own: bool,
 }
 
 impl Chrome {
+    /// `own`: the window was created without the desktop's title bar.
+    pub fn new(own: bool) -> Self {
+        Chrome { own }
+    }
+
     /// Hides the desktop's title bar while `own` is true and brings it back after; asks only
     /// when that changes. Call each frame before the panels.
     pub fn set(&mut self, ctx: &egui::Context, own: bool) {
-        if self.own == Some(own) {
-            return;
-        }
-        // At start the window has its title bar already; only a change needs asking for.
-        if self.own.is_some() || own {
+        if self.own != own {
             ctx.send_viewport_cmd(ViewportCommand::Decorations(!own));
+            self.own = own;
         }
-        self.own = Some(own);
     }
 
     pub fn own(&self) -> bool {
-        self.own == Some(true)
+        self.own
     }
 }
 
@@ -269,6 +270,30 @@ pub fn floating_buttons(ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_title_bar_is_asked_for_only_when_it_differs_from_how_the_window_started() {
+        let ctx = egui::Context::default();
+        // What each frame asked of the desktop's title bar: true = show it.
+        let asked = |chrome: &mut Chrome, own: bool| -> Vec<bool> {
+            ctx.run(egui::RawInput::default(), |ctx| chrome.set(ctx, own))
+                .viewport_output
+                .values()
+                .flat_map(|viewport| &viewport.commands)
+                .filter_map(|command| match command {
+                    ViewportCommand::Decorations(shown) => Some(*shown),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut started_own = Chrome::new(true);
+        assert!(asked(&mut started_own, true).is_empty());
+        assert_eq!(asked(&mut started_own, false), [true]);
+        assert!(asked(&mut started_own, false).is_empty());
+        let mut started_plain = Chrome::new(false);
+        assert!(asked(&mut started_plain, false).is_empty());
+        assert_eq!(asked(&mut started_plain, true), [false]);
+    }
 
     #[test]
     fn dragging_the_right_edge_asks_for_a_resize() {

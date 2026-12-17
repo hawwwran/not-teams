@@ -206,10 +206,12 @@ impl Screenshot {
 }
 
 impl TeamsApp {
+    /// `own_chrome`: the window was created without the desktop's title bar, for unicorn mode.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         screenshot: Option<Screenshot>,
         instance: Option<std::os::unix::net::UnixListener>,
+        own_chrome: bool,
     ) -> Self {
         theme::install(&cc.egui_ctx);
         let copy_release = crate::clipboard::install(&cc.egui_ctx);
@@ -330,9 +332,8 @@ impl TeamsApp {
             notes: std::sync::mpsc::channel(),
             unicorn: Default::default(),
             open_activity_done: false,
-            chrome: Default::default(),
-            // UNICORN: unicorn mode for this run only (never saved), for screenshots of it.
-            unicorn_forced: crate::brand::env("UNICORN").is_some(),
+            chrome: crate::chrome::Chrome::new(own_chrome),
+            unicorn_forced: crate::unicorn::forced(),
             dark_forced: crate::brand::env("DARK").is_some(),
             call_note: None,
             calendar: Default::default(),
