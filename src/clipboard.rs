@@ -12,7 +12,10 @@
 //! and every copy after that fails without a word (it happened: copying "died" until a
 //! restart). egui can't bring it back while it holds its clipboard, so all copies, the app's
 //! own and Ctrl+C in text, go through [`CopyKeeper`], which hands the text to a helper copy of
-//! this program (`--hold-clipboard`) when the thread is gone.
+//! this program (`--hold-clipboard`) when the thread is gone. A copy also got lost with no
+//! error at all, so each one is read back from another process (`--read-clipboard`), the way
+//! other apps paste, and the helper takes over when the app doesn't answer. clipboard.log in
+//! the cache folder records how each checked copy went (lengths only, never the text).
 
 use std::path::PathBuf;
 
@@ -44,8 +47,9 @@ pub fn install(ctx: &eframe::egui::Context) -> CopyRelease {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
         ctx.add_plugin(CopyKeeper {
             clipboard: release.0.clone(),
-            failed: false,
-            helpers: Vec::new(),
+            failed: Default::default(),
+            latest: Default::default(),
+            helpers: Default::default(),
         });
     }
     #[cfg(not(target_os = "linux"))]
@@ -72,10 +76,15 @@ impl CopyRelease {
 #[cfg(target_os = "linux")]
 struct CopyKeeper {
     clipboard: std::sync::Arc<std::sync::Mutex<Option<arboard::Clipboard>>>,
-    /// Set once the in-app clipboard has failed, so the log says so once, not per copy.
-    failed: bool,
-    helpers: Vec<std::process::Child>,
+    /// Set once a copy in the app didn't reach the clipboard; every copy goes to a helper then.
+    failed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Counts copies, so a check that finishes late leaves a newer copy alone.
+    latest: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    helpers: Helpers,
 }
+
+#[cfg(target_os = "linux")]
+type Helpers = std::sync::Arc<std::sync::Mutex<Vec<std::process::Child>>>;
 
 #[cfg(target_os = "linux")]
 impl eframe::egui::Plugin for CopyKeeper {
@@ -103,8 +112,29 @@ impl eframe::egui::Plugin for CopyKeeper {
 #[cfg(target_os = "linux")]
 impl CopyKeeper {
     fn copy(&mut self, text: String) {
-        let Ok(mut clipboard) = self.clipboard.lock() else {
+        use std::sync::atomic::Ordering;
+        // Held while copying, so a check's late fallback can't start its helper between this
+        // copy and its number. (Two helpers started a few ms apart can still race.)
+        let Ok(mut helpers) = self.helpers.lock() else {
             return;
+        };
+        let number = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
+        let by_helper = self.failed.load(Ordering::SeqCst) || !self.copy_in_app(&text);
+        if by_helper && !self.failed.swap(true, Ordering::SeqCst) {
+            note("a helper holds copied text from now on");
+        }
+        if by_helper {
+            hold(&mut helpers, &text);
+        }
+        drop(helpers);
+        let owner = clipboard_owner();
+        self.check_later(number, text, by_helper, owner);
+    }
+
+    fn copy_in_app(&self, text: &str) -> bool {
+        let Ok(mut clipboard) = self.clipboard.lock() else {
+            note("copying in the app failed (its clipboard lock is poisoned)");
+            return false;
         };
         if clipboard.is_none() {
             match arboard::Clipboard::new() {
@@ -112,23 +142,167 @@ impl CopyKeeper {
                 Err(e) => note(&format!("couldn't open the clipboard: {e}")),
             }
         }
-        // Once arboard's thread has ended, this fails at once, so trying costs nothing.
-        let copied = match clipboard.as_mut().map(|cb| cb.set_text(text.clone())) {
-            Some(Ok(())) => return,
-            Some(Err(e)) => e.to_string(),
-            None => "no clipboard".to_string(),
-        };
-        if !self.failed {
-            self.failed = true;
-            note(&format!(
-                "copying in the app failed ({copied}); a helper holds copied text from now on"
-            ));
+        // Once arboard's thread has ended, this fails at once.
+        match clipboard.as_mut().map(|cb| cb.set_text(text)) {
+            Some(Ok(())) => true,
+            Some(Err(e)) => {
+                note(&format!("copying in the app failed ({e})"));
+                false
+            }
+            None => false,
         }
-        self.helpers
-            .retain_mut(|h| matches!(h.try_wait(), Ok(None)));
-        match spawn_holder(&text) {
-            Ok(child) => self.helpers.push(child),
-            Err(e) => note(&format!("the clipboard helper didn't start: {e}")),
+    }
+
+    /// Reads the clipboard back from another process, the way other apps paste. A copy can
+    /// fail with no error in the app (its arboard thread alive but not answering), so this is
+    /// how such a copy is noticed; the helper then holds it, unless the clipboard has changed
+    /// hands since `owner` (another app copied meanwhile, and that copy stays).
+    fn check_later(&self, number: u64, text: String, by_helper: bool, owner: Option<u64>) {
+        use std::sync::atomic::Ordering;
+        let (failed, latest, helpers) = (
+            self.failed.clone(),
+            self.latest.clone(),
+            self.helpers.clone(),
+        );
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if latest.load(Ordering::SeqCst) != number {
+                return;
+            }
+            let started = std::time::Instant::now();
+            let seen = read_from_outside();
+            if latest.load(Ordering::SeqCst) != number {
+                return;
+            }
+            let how = if by_helper {
+                "by the helper"
+            } else {
+                "in the app"
+            };
+            let took = started.elapsed().as_millis();
+            let length = text.chars().count();
+            // Other text or no text is another app's copy made since, which stays.
+            let no_answer = matches!(seen, Readback::NoAnswer);
+            let why = match seen {
+                Readback::Text(seen) if seen == text => {
+                    note(&format!(
+                        "copied {length} characters {how}; read back in {took} ms"
+                    ));
+                    return;
+                }
+                Readback::Text(_) => "the clipboard holds other text".to_string(),
+                Readback::Failed(e) => e,
+                Readback::NoAnswer => "no answer".to_string(),
+            };
+            note(&format!(
+                "copied {length} characters {how}, then read back after {took} ms: {why}"
+            ));
+            if by_helper || !no_answer || owner.is_none() || clipboard_owner() != owner {
+                return;
+            }
+            let Ok(mut helpers) = helpers.lock() else {
+                return;
+            };
+            if latest.load(Ordering::SeqCst) == number {
+                failed.store(true, Ordering::SeqCst);
+                note("a helper holds copied text from now on");
+                hold(&mut helpers, &text);
+            }
+        });
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn hold(helpers: &mut Vec<std::process::Child>, text: &str) {
+    helpers.retain_mut(|h| matches!(h.try_wait(), Ok(None)));
+    match spawn_holder(text) {
+        Ok(child) => helpers.push(child),
+        Err(e) => note(&format!("the clipboard helper didn't start: {e}")),
+    }
+}
+
+/// The X window that owns the clipboard now, on a connection of its own.
+#[cfg(target_os = "linux")]
+fn clipboard_owner() -> Option<u64> {
+    let lib = xlib::Xlib::open().ok()?;
+    // SAFETY: plain Xlib calls on a connection opened and closed here; null means the default
+    // display.
+    unsafe {
+        let display = (lib.XOpenDisplay)(std::ptr::null());
+        if display.is_null() {
+            return None;
+        }
+        let atom = (lib.XInternAtom)(display, c"CLIPBOARD".as_ptr(), xlib::False);
+        let owner = (lib.XGetSelectionOwner)(display, atom);
+        (lib.XCloseDisplay)(display);
+        (owner != 0).then_some(owner)
+    }
+}
+
+#[cfg(target_os = "linux")]
+enum Readback {
+    Text(String),
+    Failed(String),
+    /// The clipboard's owner didn't answer.
+    NoAnswer,
+}
+
+/// The clipboard's text as `notteams --read-clipboard` reads it. An owner that doesn't answer
+/// makes arboard wait 4 seconds per text format it tries, so the reader is stopped after 6.
+#[cfg(target_os = "linux")]
+fn read_from_outside() -> Readback {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let child = std::env::current_exe().and_then(|exe| {
+        Command::new(exe)
+            .arg("--read-clipboard")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+    });
+    let mut child = match child {
+        Ok(child) => child,
+        Err(e) => return Readback::Failed(format!("the reader didn't start: {e}")),
+    };
+    let (mut stdout, mut stderr) = (child.stdout.take(), child.stderr.take());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut out, mut err) = (Vec::new(), String::new());
+        if let Some(s) = stdout.as_mut() {
+            let _ = s.read_to_end(&mut out);
+        }
+        if let Some(s) = stderr.as_mut() {
+            let _ = s.read_to_string(&mut err);
+        }
+        let _ = tx.send((out, err));
+    });
+    let Ok((out, err)) = rx.recv_timeout(std::time::Duration::from_secs(6)) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Readback::NoAnswer;
+    };
+    match child.wait() {
+        Ok(status) if status.success() => match String::from_utf8(out) {
+            Ok(text) => Readback::Text(text),
+            Err(_) => Readback::Failed("text that isn't UTF-8".to_string()),
+        },
+        Ok(status) if err.trim().is_empty() => {
+            Readback::Failed(format!("the reader ended ({status})"))
+        }
+        Ok(_) => Readback::Failed(err.trim().to_string()),
+        Err(e) => Readback::Failed(e.to_string()),
+    }
+}
+
+/// `notteams --read-clipboard`: prints the clipboard's text, for `read_from_outside`.
+pub fn print_text() -> bool {
+    use std::io::Write;
+    match arboard::Clipboard::new().and_then(|mut cb| cb.get_text()) {
+        Ok(text) => std::io::stdout().write_all(text.as_bytes()).is_ok(),
+        Err(e) => {
+            eprintln!("{e}");
+            false
         }
     }
 }
@@ -188,7 +362,9 @@ pub fn hold_from_stdin() {
 /// call.rs's logger), which say why its thread ended.
 pub fn note(line: &str) {
     use std::io::Write;
-    let path = crate::brand::cache_dir().join("clipboard.log");
+    let dir = crate::brand::cache_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("clipboard.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 200_000) {
         let _ = std::fs::remove_file(&path);
     }

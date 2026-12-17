@@ -1497,6 +1497,9 @@ fn main() -> eframe::Result<()> {
         clipboard::hold_from_stdin();
         return Ok(());
     }
+    if std::env::args().nth(1).as_deref() == Some("--read-clipboard") {
+        std::process::exit(if clipboard::print_text() { 0 } else { 1 });
+    }
     if demo::enabled() {
         demo::isolate();
     }
