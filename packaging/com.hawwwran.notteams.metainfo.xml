@@ -67,6 +67,13 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.5" date="2026-12-17T09:05:23Z">
+      <description>
+        <ul>
+          <li>Running NotTeams from a source checkout no longer makes the app menu and GNOME Software's Open button start that build instead of the installed Flatpak. A menu entry left behind by an earlier run from a checkout is removed the next time you run it from the checkout.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.4" date="2026-12-16T21:48:39Z">
       <description>
         <ul>
