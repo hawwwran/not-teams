@@ -67,6 +67,13 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.6" date="2026-12-17T11:37:36Z">
+      <description>
+        <ul>
+          <li>Fixed the window sometimes taking no clicks when NotTeams started with unicorn mode on under GNOME on XWayland. The clicks went to the windows behind it until NotTeams was restarted. The window now opens without the desktop's title bar from the start.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.5" date="2026-12-17T09:05:23Z">
       <description>
         <ul>
