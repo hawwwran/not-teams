@@ -202,9 +202,32 @@ fn remove_badge(ui: &egui::Ui, center: egui::Pos2) {
 const BAR_CELL: f32 = 32.0;
 const BAR_PAD: f32 = 4.0;
 
-/// The bar's size; on my own messages it also holds Edit and Delete.
-pub fn bar_size(mine: bool) -> Vec2 {
-    let cells = QUICK.len() as f32 + if mine { 2.4 } else { 0.0 };
+/// What the bar holds after the reactions, on a message of mine.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum OwnActions {
+    None,
+    Delete,
+    EditAndDelete,
+}
+
+impl OwnActions {
+    fn buttons(self) -> usize {
+        match self {
+            OwnActions::None => 0,
+            OwnActions::Delete => 1,
+            OwnActions::EditAndDelete => 2,
+        }
+    }
+}
+
+/// The divider before my own actions, in cells.
+const BAR_DIVIDER: f32 = 0.4;
+
+pub fn bar_size(own: OwnActions) -> Vec2 {
+    let mut cells = QUICK.len() as f32;
+    if own != OwnActions::None {
+        cells += BAR_DIVIDER + own.buttons() as f32;
+    }
     Vec2::new(cells * BAR_CELL + 2.0 * BAR_PAD, BAR_CELL + 2.0 * BAR_PAD)
 }
 
@@ -218,7 +241,7 @@ pub fn hover_bar(
     message_id: &str,
     reactions: &[Reaction],
     rect: egui::Rect,
-    own: bool,
+    own: OwnActions,
 ) {
     let area = egui::Area::new(egui::Id::new(("reaction-bar", message_id)))
         .order(egui::Order::Foreground)
@@ -288,10 +311,9 @@ pub fn hover_bar(
                                 });
                             }
                         }
-                        if own {
-                            // A thin divider, then Edit and Delete for my own message.
+                        if own != OwnActions::None {
                             let (gap, _) = ui.allocate_exact_size(
-                                Vec2::new(BAR_CELL * 0.4, BAR_CELL),
+                                Vec2::new(BAR_CELL * BAR_DIVIDER, BAR_CELL),
                                 Sense::hover(),
                             );
                             ui.painter().vline(
@@ -299,22 +321,25 @@ pub fn hover_bar(
                                 gap.y_range().shrink(6.0),
                                 Stroke::new(1.0_f32, stroke_2()),
                             );
-                            for (icon, tip, action) in [
-                                (
-                                    crate::icons::Icon::Edit,
-                                    "Edit",
-                                    MediaAction::EditMessage {
-                                        message_id: message_id.to_string(),
-                                    },
-                                ),
-                                (
-                                    crate::icons::Icon::Delete,
-                                    "Delete",
-                                    MediaAction::DeleteMessage {
-                                        message_id: message_id.to_string(),
-                                    },
-                                ),
-                            ] {
+                            let edit = (
+                                crate::icons::Icon::Edit,
+                                "Edit",
+                                MediaAction::EditMessage {
+                                    message_id: message_id.to_string(),
+                                },
+                            );
+                            let delete = (
+                                crate::icons::Icon::Delete,
+                                "Delete",
+                                MediaAction::DeleteMessage {
+                                    message_id: message_id.to_string(),
+                                },
+                            );
+                            let buttons = match own {
+                                OwnActions::EditAndDelete => vec![edit, delete],
+                                _ => vec![delete],
+                            };
+                            for (icon, tip, action) in buttons {
                                 let (r, resp) =
                                     ui.allocate_exact_size(Vec2::splat(BAR_CELL), Sense::click());
                                 if resp.hovered() {

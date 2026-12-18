@@ -2298,21 +2298,29 @@ impl TeamsApp {
         });
     }
 
+    fn is_channel(&self, chat_id: &str) -> bool {
+        self.chats
+            .iter()
+            .any(|c| c.id == chat_id && c.team.is_some())
+    }
+
     /// "Delete this message?" for one of my messages, asked once before it goes.
     fn confirm_message_delete(&mut self, ctx: &egui::Context) {
         let Some((chat_id, message_id)) = self.confirm_delete_msg.clone() else {
             return;
         };
         let mut answer: Option<bool> = None;
-        egui::Window::new("Delete this message?")
+        let (title, what) = delete_question(
+            self.messages.get(&chat_id).map_or(&[], Vec::as_slice),
+            &message_id,
+            self.is_channel(&chat_id),
+        );
+        egui::Window::new(title)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.label(
-                    RichText::new("Everyone in the chat will see that a message was deleted.")
-                        .color(fg_2()),
-                );
+                ui.label(RichText::new(what).color(fg_2()));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().button_padding = Vec2::new(16.0, 5.0);
@@ -3589,10 +3597,7 @@ impl TeamsApp {
     }
 
     fn message_list(&mut self, ui: &mut egui::Ui, chat_id: &str) {
-        let is_channel = self
-            .chats
-            .iter()
-            .any(|c| c.id == chat_id && c.team.is_some());
+        let is_channel = self.is_channel(chat_id);
         let mut reply_clicked: Option<(String, String)> = None;
         let messages = self.messages.get(chat_id);
         let load_error = self.message_errors.get(chat_id).cloned();
@@ -3826,10 +3831,7 @@ impl TeamsApp {
     }
 
     fn compose(&mut self, ui: &mut egui::Ui, chat_id: &str, title: &str) {
-        let is_channel = self
-            .chats
-            .iter()
-            .any(|c| c.id == chat_id && c.team.is_some());
+        let is_channel = self.is_channel(chat_id);
         let mut submit = false;
         let mut typed = false;
         let full_w = ui.available_width();
@@ -4865,9 +4867,8 @@ fn message_row(
     // the mouse never leaves the message on its way up to the bar.
     let on_bar = crate::reactions_ui::pointer_on_bar(ui.ctx(), media, &m.id);
     if !m.id.is_empty() && body.is_positive() && (ui.rect_contains_pointer(row.rect) || on_bar) {
-        // A card (a poll) can't be edited as text: that would replace it.
-        let editable = mine && !m.is_event && m.card.is_none();
-        let size = crate::reactions_ui::bar_size(editable);
+        let own = own_actions(m, channel);
+        let size = crate::reactions_ui::bar_size(own);
         let right = if mine {
             body.right()
         } else {
@@ -4878,10 +4879,56 @@ fn message_row(
         let left = (right - size.x).max(ui.max_rect().left());
         let top = body.top() - size.y + 1.0;
         let rect = egui::Rect::from_min_size(egui::pos2(left, top), size);
-        crate::reactions_ui::hover_bar(ui.ctx(), media, &m.id, &m.reactions, rect, editable);
+        crate::reactions_ui::hover_bar(ui.ctx(), media, &m.id, &m.reactions, rect, own);
     } else if media.hover_bar.as_ref().is_some_and(|(id, _)| *id == m.id) {
         media.hover_bar = None;
     }
+}
+
+/// What I can do with a message besides reacting to it.
+fn own_actions(m: &Message, channel: bool) -> crate::reactions_ui::OwnActions {
+    use crate::reactions_ui::OwnActions;
+    // A card (a poll) can't be edited as text: that would replace it.
+    if !m.mine || m.is_event || m.card.is_some() {
+        OwnActions::None
+    } else if channel {
+        // No Edit in a channel: the edit request is only checked in chats, and it sends no
+        // subject, which a post may have.
+        OwnActions::Delete
+    } else {
+        OwnActions::EditAndDelete
+    }
+}
+
+/// The question asked before a message of mine goes: its title and what it means.
+fn delete_question(
+    messages: &[Message],
+    message_id: &str,
+    channel: bool,
+) -> (&'static str, String) {
+    if !channel {
+        return (
+            "Delete this message?",
+            "Everyone in the chat will see that a message was deleted.".into(),
+        );
+    }
+    let is_reply = messages
+        .iter()
+        .any(|m| m.id == message_id && !m.root_id.is_empty() && m.root_id != m.id);
+    if is_reply {
+        return (
+            "Delete this reply?",
+            "Everyone in the channel will see that a reply was deleted.".into(),
+        );
+    }
+    let has_replies = messages
+        .iter()
+        .any(|m| m.root_id == message_id && m.id != message_id && !m.is_event);
+    let mut what = "Everyone in the channel will see that a post was deleted.".to_string();
+    if has_replies {
+        what.push_str(" Its replies stay.");
+    }
+    ("Delete this post?", what)
 }
 
 /// A channel post with its replies, as loaded.
@@ -5785,5 +5832,128 @@ mod tests {
         let (hidden, opened) = frame(vec![press(false)]);
         assert!(hidden, "the X was clicked");
         assert!(!opened, "the row wasn't opened");
+    }
+
+    fn message(id: &str, root_id: &str, mine: bool) -> Message {
+        Message {
+            id: id.into(),
+            client_id: String::new(),
+            sender_mri: if mine { "8:orgid:me" } else { "8:orgid:alex" }.into(),
+            sender_name: if mine { "Me" } else { "Alex Example" }.into(),
+            text: "Lunch at noon, the usual place by the river?".into(),
+            time_ms: 1,
+            mine,
+            is_event: false,
+            images: Vec::new(),
+            files: Vec::new(),
+            reactions: Vec::new(),
+            root_id: root_id.into(),
+            subject: String::new(),
+            call: None,
+            edited: false,
+            tables: Vec::new(),
+            quotes: Vec::new(),
+            card: None,
+            links: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn my_messages_can_be_deleted_everywhere_and_edited_in_chats() {
+        use crate::reactions_ui::OwnActions;
+        let mine = message("1", "", true);
+        assert_eq!(own_actions(&mine, false), OwnActions::EditAndDelete);
+        assert_eq!(own_actions(&mine, true), OwnActions::Delete);
+        let theirs = message("2", "", false);
+        assert_eq!(own_actions(&theirs, false), OwnActions::None);
+        assert_eq!(own_actions(&theirs, true), OwnActions::None);
+        let mut deleted = message("3", "", true);
+        deleted.is_event = true;
+        assert_eq!(own_actions(&deleted, true), OwnActions::None);
+    }
+
+    #[test]
+    fn the_delete_question_names_what_goes() {
+        let thread = [
+            message("post", "post", true),
+            message("reply", "post", true),
+            message("alone", "alone", true),
+        ];
+        assert_eq!(
+            delete_question(&thread, "post", false).0,
+            "Delete this message?"
+        );
+        let (title, what) = delete_question(&thread, "post", true);
+        assert_eq!(title, "Delete this post?");
+        assert!(what.ends_with("Its replies stay."), "{what}");
+        let (title, what) = delete_question(&thread, "alone", true);
+        assert_eq!(title, "Delete this post?");
+        assert!(!what.contains("replies"), "{what}");
+        assert_eq!(
+            delete_question(&thread, "reply", true).0,
+            "Delete this reply?"
+        );
+    }
+
+    #[test]
+    fn my_channel_post_offers_delete_but_not_edit() {
+        use crate::media_ui::MediaAction;
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let messages = [message("post", "post", true)];
+        let mut media = crate::media_ui::Media::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(700.0, 300.0));
+        let frame = |media: &mut crate::media_ui::Media, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    for post in channel_posts(&messages) {
+                        channel_post(ui, media, &post, 600.0);
+                    }
+                });
+            });
+        };
+        // On the post's first line, right of the avatar.
+        let on_post = egui::pos2(80.0, 50.0);
+        for _ in 0..3 {
+            frame(&mut media, vec![egui::Event::PointerMoved(on_post)]);
+        }
+        let (id, bar) = media.hover_bar.clone().expect("the bar over my post");
+        assert_eq!(id, "post");
+        let with_delete = crate::reactions_ui::bar_size(crate::reactions_ui::OwnActions::Delete);
+        let with_both =
+            crate::reactions_ui::bar_size(crate::reactions_ui::OwnActions::EditAndDelete);
+        assert!(bar.width() >= with_delete.x, "room for Delete");
+        assert!(bar.width() < with_both.x, "no room for Edit");
+        // Delete is the bar's last cell.
+        let delete = egui::pos2(bar.right() - 20.0, bar.center().y);
+        for _ in 0..3 {
+            frame(&mut media, vec![egui::Event::PointerMoved(delete)]);
+        }
+        let press = |pressed| egui::Event::PointerButton {
+            pos: delete,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut media, vec![press(true)]);
+        frame(&mut media, vec![press(false)]);
+        assert!(
+            media.actions.iter().any(
+                |a| matches!(a, MediaAction::DeleteMessage { message_id } if message_id == "post")
+            ),
+            "Delete was clicked"
+        );
+        assert!(
+            !media
+                .actions
+                .iter()
+                .any(|a| matches!(a, MediaAction::EditMessage { .. })),
+            "no Edit in a channel"
+        );
     }
 }
