@@ -67,6 +67,13 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.8" date="2026-12-18T17:13:09Z">
+      <description>
+        <ul>
+          <li>Your own posts and replies in channels now have a Delete option. Before deleting, the confirmation says whether it is a post or a reply. For a post with replies, it also says the replies will stay. You still can't edit them.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.7" date="2026-12-18T05:56:08Z">
       <description>
         <ul>
