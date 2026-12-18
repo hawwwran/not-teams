@@ -67,6 +67,13 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.7" date="2026-12-18T05:56:08Z">
+      <description>
+        <ul>
+          <li>Fixed copied text sometimes not reaching other apps, so there was nothing to paste. The app now checks each copy and, if other apps can't read it, hands that copy and all later ones to a separate helper process.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.6" date="2026-12-17T11:37:36Z">
       <description>
         <ul>
