@@ -67,6 +67,14 @@
   </content_rating>
 
   <releases>
+    <release version="0.4.9" date="2026-12-20T20:46:39Z">
+      <description>
+        <ul>
+          <li>Fixed placing, answering or being in a call using a full CPU core until the call ended, after the call lost its connection for updates from Teams.</li>
+          <li>Fixed a crash in calls that could happen once the call log in the cache folder grew past its size limit, when cutting it split an accented or other non-English character.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.8" date="2026-12-18T17:13:09Z">
       <description>
         <ul>
