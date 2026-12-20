@@ -1061,6 +1061,8 @@ fn call(
         let received = push.incoming.recv_timeout(Duration::from_millis(100));
         if let Err(mpsc::RecvTimeoutError::Disconnected) = received {
             note_push_end(push, &mut push_end_noted);
+            // The closed channel returns at once; wait as long as a quiet one would.
+            std::thread::sleep(Duration::from_millis(100));
         }
         if let Ok((id, pushed)) = received {
             note_push(&pushed);
@@ -1302,6 +1304,7 @@ fn place_call(
             Ok(received) => received,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 note_push_end(push, &mut push_end_noted);
+                std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -1471,6 +1474,7 @@ fn request_offer(
             Ok(received) => received,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 note_push_end(push, &mut push_end_noted);
+                std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
