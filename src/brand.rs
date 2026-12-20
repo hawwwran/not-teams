@@ -7,9 +7,12 @@
 use std::path::PathBuf;
 
 pub const NAME: &str = "NotTeams";
+/// A dev build (`cargo dev`, or the dev release on hwnhub-dev): it holds Tasket's picker and
+/// keeps fuller call records in the cache folder, for working out a call that went wrong.
+pub const DEV: bool = cfg!(feature = "tasket");
 /// The version the About card shows, with "dev" after it in a build that holds Tasket's
 /// picker (`cargo dev`, or the dev release on hwnhub-dev), which tells the two installs apart.
-pub const VERSION: &str = if cfg!(feature = "tasket") {
+pub const VERSION: &str = if DEV {
     concat!(env!("CARGO_PKG_VERSION"), " dev")
 } else {
     env!("CARGO_PKG_VERSION")

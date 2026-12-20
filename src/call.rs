@@ -739,6 +739,7 @@ fn call(
     let mut ring_deadline: Option<Instant> = None;
     let name = &setup.callee_name;
     let debug = crate::brand::env("CALL_DEBUG").is_some();
+    let mut push_end_noted = false;
     let mut next_stats = Instant::now();
     let mut next_conv = Instant::now();
     let mut next_summary = Instant::now();
@@ -1057,7 +1058,12 @@ fn call(
             p2p.push(link);
         }
         let mut share_reply = direct_share.as_mut().and_then(|d| d.expired(&live.rt, &pc));
-        if let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(100)) {
+        let received = push.incoming.recv_timeout(Duration::from_millis(100));
+        if let Err(mpsc::RecvTimeoutError::Disconnected) = received {
+            note_push_end(push, &mut push_end_noted);
+        }
+        if let Ok((id, pushed)) = received {
+            note_push(&pushed);
             if debug {
                 eprintln!(
                     "call: pushed {} {}",
@@ -1275,6 +1281,7 @@ fn place_call(
             Duration::from_secs(45)
         };
     let mut device_answers: std::collections::HashMap<String, String> = Default::default();
+    let mut push_end_noted = false;
     loop {
         if let Some(reason) = hang_up_requested(commands, controls) {
             return Ok(Signal::Over(reason));
@@ -1291,9 +1298,15 @@ fn place_call(
             }
             return Err("Nobody answered.".into());
         }
-        let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(200)) else {
-            continue;
+        let (id, pushed) = match push.incoming.recv_timeout(Duration::from_millis(200)) {
+            Ok(received) => received,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                note_push_end(push, &mut push_end_noted);
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
         };
+        note_push(&pushed);
         if crate::brand::env("CALL_DEBUG").is_some() {
             eprintln!(
                 "call: pushed {} {}",
@@ -1439,6 +1452,7 @@ fn request_offer(
     chain_id: &str,
 ) -> Result<Requested, String> {
     let debug = crate::brand::env("CALL_DEBUG").is_some();
+    let mut push_end_noted = false;
     let wants = json!({"mediaOfferRequirements": {
         "compatibleContentTypes": ["application/sdp-ngc-1.0"],
         "links": {"offerReady": link("call", "offerReady")},
@@ -1453,9 +1467,15 @@ fn request_offer(
         if Instant::now() > deadline {
             return Err("Teams didn't connect the call.".into());
         }
-        let Ok((id, pushed)) = push.incoming.recv_timeout(Duration::from_millis(200)) else {
-            continue;
+        let (id, pushed) = match push.incoming.recv_timeout(Duration::from_millis(200)) {
+            Ok(received) => received,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                note_push_end(push, &mut push_end_noted);
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
         };
+        note_push(&pushed);
         if debug {
             eprintln!(
                 "call: pushed {} {}",
@@ -3390,10 +3410,20 @@ fn call_sdp_dir() -> std::path::PathBuf {
 }
 
 /// Starts a call's folder; the last call's stays beside it as `call-sdp.previous`, since the
-/// call that went wrong is often not the latest one.
+/// call that went wrong is often not the latest one. A dev build keeps the ones before it too,
+/// as `call-sdp.previous.1` (the newest) to `.9`.
 fn start_call_sdp() {
     let dir = call_sdp_dir();
     let previous = dir.with_extension("previous");
+    if crate::brand::DEV {
+        const OLDER_KEPT: usize = 9;
+        let older = |n: usize| dir.with_extension(format!("previous.{n}"));
+        let _ = std::fs::remove_dir_all(older(OLDER_KEPT));
+        for n in (1..OLDER_KEPT).rev() {
+            let _ = std::fs::rename(older(n), older(n + 1));
+        }
+        let _ = std::fs::rename(&previous, older(1));
+    }
     let _ = std::fs::remove_dir_all(&previous);
     let _ = std::fs::rename(&dir, &previous);
     let _ = std::fs::create_dir_all(&dir);
@@ -3922,17 +3952,70 @@ fn inbound_summary(report: &webrtc::peer_connection::RTCStatsReport) -> String {
     parts.join("; ")
 }
 
+/// In a dev build, each request the call's push socket brought goes to the call log, with long
+/// strings (SDP blobs, encoded payloads) cut to their length: a screen share or renegotiation
+/// that never showed then says whether Teams sent anything at all.
+fn note_push(pushed: &trouter::Pushed) {
+    if !crate::brand::DEV {
+        return;
+    }
+    let path = pushed
+        .url
+        .rsplit("/callAgent/")
+        .next()
+        .unwrap_or(&pushed.url);
+    call_log(&format!("pushed {path} {}", outline(&pushed.body)));
+}
+
+fn outline(v: &Value) -> Value {
+    match v {
+        Value::String(text) if text.chars().count() > 200 => {
+            Value::String(format!("<{} characters>", text.chars().count()))
+        }
+        Value::Array(items) => Value::Array(items.iter().map(outline).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(k, v)| (k.clone(), outline(v)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Once per call: the push socket is gone, so no callback (answer, renegotiation, share,
+/// roster) reaches the call any more.
+fn note_push_end(push: &trouter::Connection, noted: &mut bool) {
+    if *noted {
+        return;
+    }
+    *noted = true;
+    call_log(&format!(
+        "push socket closed ({}); nothing Teams sends reaches this call any more",
+        push.ended().unwrap_or_else(|| "no reason given".into())
+    ));
+}
+
 /// A few lines per call about video, kept in the cache folder so a failed video call can be
 /// looked into afterwards (the app normally runs without a terminal). Trimmed to the last
-/// ~200 kB.
+/// ~200 kB, or ~4 MB in a dev build, whose log is fuller and should reach back a few days.
 pub fn call_log(line: &str) {
     use std::io::Write;
+    let (most, kept) = if crate::brand::DEV {
+        (8_000_000, 4_000_000)
+    } else {
+        (400_000, 200_000)
+    };
     let path = crate::brand::cache_dir().join("call.log");
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 400_000)
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > most)
         && let Ok(text) = std::fs::read_to_string(&path)
     {
-        let keep = text.len().saturating_sub(200_000);
-        let start = text[keep..].find('\n').map_or(keep, |i| keep + i + 1);
+        let keep = text.len().saturating_sub(kept);
+        // Searched in bytes: `keep` can fall inside a character, a newline byte can't.
+        let start = text.as_bytes()[keep..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(text.len(), |i| keep + i + 1);
         let _ = std::fs::write(&path, &text[start..]);
     }
     if let Ok(mut f) = std::fs::OpenOptions::new()

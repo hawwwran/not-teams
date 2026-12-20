@@ -45,6 +45,14 @@ pub struct Connection {
     pub incoming: mpsc::Receiver<(i64, Pushed)>,
     pub replies: mpsc::Sender<Reply>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ended: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl Connection {
+    /// Why the socket stopped, once it has: after that nothing more is pushed.
+    pub fn ended(&self) -> Option<String> {
+        self.ended.lock().ok().and_then(|e| e.clone())
+    }
 }
 
 impl Drop for Connection {
@@ -177,9 +185,18 @@ pub fn connect(creds: &Credentials, endpoint_id: &str) -> Result<Connection, Str
     let (reply_tx, reply_rx) = mpsc::channel::<Reply>();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stop_thread = stop.clone();
+    let ended = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let ended_thread = ended.clone();
     std::thread::Builder::new()
         .name("trouter".into())
-        .spawn(move || run(ws, in_tx, reply_rx, stop_thread))
+        .spawn(move || {
+            let why = run(ws, &in_tx, reply_rx, stop_thread);
+            if let Ok(mut e) = ended_thread.lock() {
+                *e = Some(why);
+            }
+            // Only now, so whoever sees the channel close finds the reason set.
+            drop(in_tx);
+        })
         .map_err(|e| e.to_string())?;
 
     Ok(Connection {
@@ -188,6 +205,7 @@ pub fn connect(creds: &Credentials, endpoint_id: &str) -> Result<Connection, Str
         incoming: in_rx,
         replies: reply_tx,
         stop,
+        ended,
     })
 }
 
@@ -207,10 +225,10 @@ fn send(ws: &mut Socket, text: &str) -> Result<(), String> {
 
 fn run(
     mut ws: Socket,
-    incoming: mpsc::Sender<(i64, Pushed)>,
+    incoming: &mpsc::Sender<(i64, Pushed)>,
     replies: mpsc::Receiver<Reply>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-) {
+) -> String {
     let mut ping_seq = 2u32;
     let mut next_ping = Instant::now() + Duration::from_secs(30);
     let debug = crate::brand::env("TROUTER_DEBUG").is_some();
@@ -223,20 +241,22 @@ fn run(
                 body.to_string()
             };
             let frame = json!({"id": id, "status": status, "headers": {}, "body": body});
-            if send(&mut ws, &format!("3:::{frame}")).is_err() {
-                return;
+            if let Err(e) = send(&mut ws, &format!("3:::{frame}")) {
+                return e;
             }
         }
         if Instant::now() >= next_ping {
             ping_seq += 1;
-            if send(&mut ws, &format!("5:{ping_seq}+::{{\"name\":\"ping\"}}")).is_err() {
-                return;
+            if let Err(e) = send(&mut ws, &format!("5:{ping_seq}+::{{\"name\":\"ping\"}}")) {
+                return e;
             }
             next_ping = Instant::now() + Duration::from_secs(30);
         }
         let text = match ws.read() {
             Ok(Message::Text(t)) => t.to_string(),
-            Ok(Message::Close(_)) => return,
+            Ok(Message::Close(frame)) => {
+                return format!("the server closed it ({frame:?})");
+            }
             Ok(_) => continue,
             Err(tungstenite::Error::Io(e))
                 if matches!(
@@ -250,7 +270,7 @@ fn run(
                 if debug {
                     eprintln!("trouter: {e}");
                 }
-                return;
+                return e.to_string();
             }
         };
         if debug {
@@ -280,10 +300,11 @@ fn run(
                 body,
             };
             if incoming.send((id, pushed)).is_err() {
-                return;
+                return "nobody listens any more".into();
             }
         }
     }
+    "stopped".into()
 }
 
 /// Bodies may come gzip-compressed and base64-encoded (`X-Microsoft-Skype-Content-Encoding`).
