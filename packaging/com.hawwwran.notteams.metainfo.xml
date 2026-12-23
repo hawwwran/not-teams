@@ -67,6 +67,15 @@
   </content_rating>
 
   <releases>
+    <release version="0.5.0" date="2026-12-23T08:59:03Z">
+      <description>
+        <ul>
+          <li>Mention people with @: typing "@" in the message box lists the people in the chat and the directory, and the person you pick is notified.</li>
+          <li>Reply to a specific message: the Reply button shown when hovering over a message quotes it above the message box, and Esc or the cross removes the quote. Other Teams clients show it as a quote too.</li>
+          <li>Mentions in messages are now shown in bold.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.9" date="2026-12-20T20:46:39Z">
       <description>
         <ul>
