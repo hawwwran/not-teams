@@ -220,13 +220,15 @@ impl OwnActions {
     }
 }
 
-/// The divider before my own actions, in cells.
+/// The divider before the actions (Reply, and my own), in cells.
 const BAR_DIVIDER: f32 = 0.4;
 
-pub fn bar_size(own: OwnActions) -> Vec2 {
+/// The bar's size, with a Reply button when `reply` and `own`'s buttons after the reactions.
+pub fn bar_size(own: OwnActions, reply: bool) -> Vec2 {
     let mut cells = QUICK.len() as f32;
-    if own != OwnActions::None {
-        cells += BAR_DIVIDER + own.buttons() as f32;
+    let buttons = own.buttons() + usize::from(reply);
+    if buttons > 0 {
+        cells += BAR_DIVIDER + buttons as f32;
     }
     Vec2::new(cells * BAR_CELL + 2.0 * BAR_PAD, BAR_CELL + 2.0 * BAR_PAD)
 }
@@ -234,7 +236,7 @@ pub fn bar_size(own: OwnActions) -> Vec2 {
 /// The reaction bar Teams shows on top of a hovered message's upper edge: the quick
 /// reactions, one click each (clicking one I already gave takes it back). It lives on the
 /// foreground layer at `rect` and remembers where it was, so moving the mouse onto it keeps
-/// it open.
+/// it open. Reply quotes the message in the reply being typed.
 pub fn hover_bar(
     ctx: &egui::Context,
     media: &mut Media,
@@ -242,6 +244,7 @@ pub fn hover_bar(
     reactions: &[Reaction],
     rect: egui::Rect,
     own: OwnActions,
+    reply: bool,
 ) {
     let area = egui::Area::new(egui::Id::new(("reaction-bar", message_id)))
         .order(egui::Order::Foreground)
@@ -311,7 +314,7 @@ pub fn hover_bar(
                                 });
                             }
                         }
-                        if own != OwnActions::None {
+                        if own != OwnActions::None || reply {
                             let (gap, _) = ui.allocate_exact_size(
                                 Vec2::new(BAR_CELL * BAR_DIVIDER, BAR_CELL),
                                 Sense::hover(),
@@ -335,10 +338,19 @@ pub fn hover_bar(
                                     message_id: message_id.to_string(),
                                 },
                             );
-                            let buttons = match own {
-                                OwnActions::EditAndDelete => vec![edit, delete],
-                                _ => vec![delete],
-                            };
+                            let quote = (
+                                crate::icons::Icon::Reply,
+                                "Reply",
+                                MediaAction::QuoteMessage {
+                                    message_id: message_id.to_string(),
+                                },
+                            );
+                            let mut buttons = if reply { vec![quote] } else { Vec::new() };
+                            match own {
+                                OwnActions::EditAndDelete => buttons.extend([edit, delete]),
+                                OwnActions::Delete => buttons.push(delete),
+                                OwnActions::None => {}
+                            }
                             for (icon, tip, action) in buttons {
                                 let (r, resp) =
                                     ui.allocate_exact_size(Vec2::splat(BAR_CELL), Sense::click());

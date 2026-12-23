@@ -164,6 +164,8 @@ pub struct Message {
     pub card: Option<crate::cards::Card>,
     /// Its `<a href>` links, found in `text` by their words when it's drawn.
     pub links: Vec<html::Link>,
+    /// The names it mentions, found in `text` like its links.
+    pub mentions: Vec<String>,
 }
 
 /// A finished call, from an `Event/Call` message.
@@ -1543,6 +1545,7 @@ impl Teams {
         let mut quotes = Vec::new();
         let mut card = None;
         let mut links = Vec::new();
+        let mut mentions = Vec::new();
         let (text, is_event) = match kind {
             "Text" | "RichText" | "RichText/Html" => {
                 if deleted {
@@ -1555,6 +1558,7 @@ impl Teams {
                         let (without_quotes, found_quotes) = html::with_quotes(content);
                         quotes = found_quotes;
                         links = html::links(&without_quotes);
+                        mentions = html::mentions(&without_quotes);
                         let (t, found) = html::with_tables(&crate::attachments::strip_ams_images(
                             &without_quotes,
                         ));
@@ -1596,6 +1600,7 @@ impl Teams {
                     quotes: Vec::new(),
                     card: None,
                     links: Vec::new(),
+                    mentions: Vec::new(),
                 });
             }
             _ => return None,
@@ -1638,6 +1643,7 @@ impl Teams {
                 quotes: Vec::new(),
                 card: None,
                 links: Vec::new(),
+                mentions: Vec::new(),
             });
         }
         Some(Message {
@@ -1666,6 +1672,7 @@ impl Teams {
             quotes,
             card,
             links,
+            mentions,
         })
     }
 
@@ -1764,24 +1771,20 @@ impl Teams {
         }
     }
 
-    /// Posts a plain-text message with the same body the web client sends.
-    /// Posts a message with the same body the web client sends: the text as HTML, pictures
-    /// inline as media-store images (listed again in `amsreferences`), and files as the
+    /// Posts a message with the same body the web client sends: the text as HTML with the
+    /// picked people's mentions (listed again in `properties.mentions`), pictures inline as
+    /// media-store images (listed again in `amsreferences`), and files as the
     /// `properties.files` JSON string.
     pub fn send_message(
         &mut self,
         chat_id: &str,
-        text: &str,
+        draft: &crate::draft::Draft,
         images: &[crate::attachments::SentImage],
         files: &[Value],
         client_id: &str,
     ) -> Result<(), String> {
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        let mut content = if text.trim().is_empty() {
-            String::new()
-        } else {
-            html::from_plain_text(text)
-        };
+        let (mut content, mentions_json) = draft.body();
         for img in images {
             content.push_str(&img.html(&self.ams));
         }
@@ -1809,7 +1812,7 @@ impl Teams {
             "amsreferences": ams_refs,
             "properties": {
                 "importance": "", "subject": "", "title": "", "cards": "[]", "links": "[]",
-                "mentions": "[]", "onbehalfof": null, "files": files_json, "policyViolation": null,
+                "mentions": mentions_json, "onbehalfof": null, "files": files_json, "policyViolation": null,
                 "formatVariant": "TEAMS"
             },
             "crossPostChannels": [],
@@ -1824,8 +1827,13 @@ impl Teams {
         }
     }
 
-    pub fn send_text(&mut self, chat_id: &str, text: &str, client_id: &str) -> Result<(), String> {
-        self.send_message(chat_id, text, &[], &[], client_id)
+    pub fn send_text(
+        &mut self,
+        chat_id: &str,
+        draft: &crate::draft::Draft,
+        client_id: &str,
+    ) -> Result<(), String> {
+        self.send_message(chat_id, draft, &[], &[], client_id)
     }
 
     /// Replaces the text of one of my messages, as the web client's edit does: the message

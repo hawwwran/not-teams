@@ -53,6 +53,11 @@ pub struct TeamsApp {
     message_errors: HashMap<String, String>,
     outgoing: HashMap<String, Vec<Outgoing>>,
     drafts: HashMap<String, String>,
+    /// Who was picked with "@" in each chat's draft (`mention`).
+    draft_mentions: HashMap<String, Vec<crate::mention::Mention>>,
+    /// The message each chat's draft quotes (Reply on a message).
+    quoting: HashMap<String, crate::draft::Quoted>,
+    mention_picker: crate::mentions_ui::Picker,
     filter: String,
     error: Option<String>,
     chats_in_flight: bool,
@@ -305,6 +310,9 @@ impl TeamsApp {
             message_errors: HashMap::new(),
             outgoing: HashMap::new(),
             drafts: HashMap::new(),
+            draft_mentions: HashMap::new(),
+            quoting: HashMap::new(),
+            mention_picker: Default::default(),
             filter: String::new(),
             error: None,
             chats_in_flight: false,
@@ -535,6 +543,7 @@ impl TeamsApp {
                 Event::Profile { mri, result } => self.profiles.received(mri, result),
                 Event::People { query, result } => {
                     self.directory.got_results(&query, &result);
+                    self.mention_picker.got_results(&query, &result);
                     if let Some(nc) = self.new_chat.as_mut() {
                         nc.got_results(&query, result);
                     }
@@ -994,9 +1003,39 @@ impl TeamsApp {
         }
     }
 
+    /// The people of a chat an "@" offers before the directory: the other person of a
+    /// one-to-one chat, then who wrote in it, latest first.
+    fn mentionable(&self, chat_id: &str) -> Vec<crate::people::Person> {
+        let person = |mri: &str, name: &str| crate::people::Person {
+            mri: mri.to_string(),
+            name: name.to_string(),
+            email: String::new(),
+            job_title: String::new(),
+        };
+        let mut people: Vec<crate::people::Person> = Vec::new();
+        if let Some(c) = self.chats.iter().find(|c| c.id == chat_id)
+            && let Some(partner) = &c.partner
+        {
+            people.push(person(partner, &c.title));
+        }
+        for m in self.messages.get(chat_id).into_iter().flatten().rev() {
+            if !m.mine
+                && !m.is_event
+                && !m.sender_mri.is_empty()
+                && !m.sender_name.is_empty()
+                && m.sender_mri != self.me_mri
+                && !people.iter().any(|p| p.mri == m.sender_mri)
+            {
+                people.push(person(&m.sender_mri, &m.sender_name));
+            }
+        }
+        people
+    }
+
     fn submit(&mut self, chat_id: &str) {
         let text = self.drafts.get(chat_id).cloned().unwrap_or_default();
         let text = text.trim().to_string();
+        let mentions = self.draft_mentions.remove(chat_id).unwrap_or_default();
         // Editing: the compose box replaces that message's text instead of sending a new one.
         if let Some((chat, message_id)) = self.editing.clone().filter(|(c, _)| c == chat_id) {
             if text.is_empty() {
@@ -1023,6 +1062,7 @@ impl TeamsApp {
         if text.is_empty() && attachments.is_empty() {
             return;
         }
+        let quote = self.quoting.remove(chat_id);
         self.drafts.insert(chat_id.to_string(), String::new());
         let names: Vec<String> = attachments
             .iter()
@@ -1055,7 +1095,11 @@ impl TeamsApp {
         };
         self.send(Command::Send {
             chat_id: target,
-            text,
+            draft: crate::draft::Draft {
+                text,
+                mentions,
+                quote,
+            },
             local_id,
             attachments,
         });
@@ -1349,6 +1393,7 @@ impl TeamsApp {
                         .map(|m| crate::html::plain(&m.text));
                     if let Some(text) = text {
                         self.drafts.insert(chat_id.clone(), text);
+                        self.quoting.remove(&chat_id);
                         self.editing = Some((chat_id, message_id));
                         self.focus_compose = true;
                     }
@@ -1356,6 +1401,24 @@ impl TeamsApp {
                 MediaAction::DeleteMessage { message_id } => {
                     if let Some(chat_id) = self.selected.clone() {
                         self.confirm_delete_msg = Some((chat_id, message_id));
+                    }
+                }
+                MediaAction::QuoteMessage { message_id } => {
+                    let Some(chat_id) = self.selected.clone() else {
+                        continue;
+                    };
+                    let quoted = self
+                        .messages
+                        .get(&chat_id)
+                        .and_then(|l| l.iter().find(|m| m.id == message_id))
+                        .map(quote_of);
+                    if let Some(q) = quoted {
+                        // A quote starts a new reply: an edit under way stops.
+                        if self.editing.take_if(|(c, _)| *c == chat_id).is_some() {
+                            self.drafts.insert(chat_id.clone(), String::new());
+                        }
+                        self.quoting.insert(chat_id, q);
+                        self.focus_compose = true;
                     }
                 }
                 MediaAction::OpenLocal(path) => {
@@ -3874,7 +3937,10 @@ impl TeamsApp {
                                     .clicked()
                             })
                             .inner;
-                        if cancel || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        // Esc with the mention list open only closes the list.
+                        let esc = !self.mention_picker.open_for(chat_id)
+                            && ui.input(|i| i.key_pressed(Key::Escape));
+                        if cancel || esc {
                             self.editing = None;
                             self.drafts.insert(chat_id.to_string(), String::new());
                         }
@@ -3931,6 +3997,22 @@ impl TeamsApp {
                     }
                     let mut pick_files = false;
                     let has_pending = self.pending.get(chat_id).is_some_and(|p| !p.is_empty());
+                    let mentionable = self.mentionable(chat_id);
+                    let picked_now = self
+                        .draft_mentions
+                        .get(chat_id)
+                        .cloned()
+                        .unwrap_or_default();
+                    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| {
+                        crate::mentions_ui::layout(ui, text.as_str(), &picked_now, wrap)
+                    };
+                    let picker = &mut self.mention_picker;
+                    let keyed = picker.keys(ui, chat_id);
+                    let refocus = matches!(keyed, crate::mentions_ui::Keyed::Closed);
+                    let mut picked = match keyed {
+                        crate::mentions_ui::Keyed::Picked(p) => Some(p),
+                        _ => None,
+                    };
                     let draft = self.drafts.entry(chat_id.to_string()).or_default();
                     let frame = Frame::new()
                         .fill(bg_1())
@@ -3940,7 +4022,13 @@ impl TeamsApp {
                     let pending = self.pending.entry(chat_id.to_string()).or_default();
                     let media = &mut self.media;
                     let focus_now = std::mem::take(&mut self.focus_compose);
+                    let quoting = self.quoting.get(chat_id).map(|q| q.quote.clone());
+                    let mut unquote = false;
                     let inner = frame.show(ui, |ui| {
+                        if let Some(q) = &quoting {
+                            unquote = quote_chip(ui, media, q);
+                            ui.add_space(6.0);
+                        }
                         if !pending.is_empty() {
                             if let Some(i) = crate::media_ui::pending_chips(ui, media, pending) {
                                 pending.remove(i);
@@ -3972,12 +4060,13 @@ impl TeamsApp {
                                 .desired_rows(1)
                                 .desired_width(text_w)
                                 .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
+                                .layouter(&mut layouter)
                                 .id_salt(("compose", chat_id));
                             // Grows with what's typed up to about ten lines, then scrolls. The text
                             // gets room for all of that whatever is left this frame: a scroll area is
                             // never taller than its room, and the room here is the box's height last
                             // frame, so it couldn't grow. The message list makes way the next frame.
-                            let resp = ui
+                            let output = ui
                                 .allocate_ui(Vec2::new(text_w, text_h.min(COMPOSE_MAX_H)), |ui| {
                                     egui::ScrollArea::vertical()
                                         .id_salt(("compose-scroll", chat_id))
@@ -3985,10 +4074,12 @@ impl TeamsApp {
                                         // egui keeps a scrolling area at least 64 px tall by default;
                                         // one line would sit in a box twice its height.
                                         .min_scrolled_height(0.0)
-                                        .show(ui, |ui| ui.add(edit))
+                                        .show(ui, |ui| edit.show(ui))
                                         .inner
                                 })
                                 .inner;
+                            let cursor = output.cursor_range.map(|r| r.primary.index);
+                            let resp = output.response;
                             if resp.changed() && !draft.trim().is_empty() {
                                 typed = true;
                             }
@@ -4008,15 +4099,59 @@ impl TeamsApp {
                             if send_button(ui, can_send).clicked() && can_send {
                                 submit = true;
                             }
-                            resp
+                            (resp, cursor)
                         })
                         .inner
                     });
+                    let (resp, cursor) = inner.inner;
+                    // Esc drops the quote, unless it closed the mention list. (Editing drops it.)
+                    if quoting.is_some()
+                        && resp.lost_focus()
+                        && ui.input(|i| i.key_pressed(Key::Escape))
+                    {
+                        unquote = true;
+                        resp.request_focus();
+                    }
+                    if unquote {
+                        self.quoting.remove(chat_id);
+                    }
+                    let typing = cursor
+                        .filter(|_| resp.has_focus())
+                        .and_then(|c| crate::mention::typing_at(draft, c));
+                    if let Some(query) =
+                        picker.update(ui.ctx(), chat_id, typing, resp.has_focus(), &mentionable)
+                    {
+                        let _ = self.worker.tx.send(Command::SearchPeople { query });
+                    }
+                    if let Some(p) = picker.show(ui.ctx(), media, chat_id, inner.response.rect) {
+                        picked = Some(p);
+                    }
+                    if let Some(p) = picked {
+                        let at = crate::mention::insert(draft, &p.typing, &p.person.name);
+                        self.draft_mentions
+                            .entry(chat_id.to_string())
+                            .or_default()
+                            .push(crate::mention::Mention {
+                                mri: p.person.mri,
+                                name: p.person.name,
+                            });
+                        if let Some(mut state) = TextEdit::load_state(ui.ctx(), resp.id) {
+                            let to = egui::text::CCursor::new(at);
+                            state
+                                .cursor
+                                .set_char_range(Some(egui::text::CCursorRange::one(to)));
+                            state.store(ui.ctx(), resp.id);
+                        }
+                        resp.request_focus();
+                    }
+                    if refocus {
+                        resp.request_focus();
+                    }
                     if crate::unicorn::on(ui.ctx()) {
                         crate::unicorn::outline(ui.painter(), inner.response.rect, RADIUS as f32);
                     }
                     // Fluent inputs mark focus with a brand-coloured bottom edge.
-                    if inner.inner.has_focus() {
+                    if resp.has_focus() {
                         let r = inner.response.rect;
                         ui.painter().hline(
                             r.x_range().shrink(2.0),
@@ -4868,7 +5003,8 @@ fn message_row(
     let on_bar = crate::reactions_ui::pointer_on_bar(ui.ctx(), media, &m.id);
     if !m.id.is_empty() && body.is_positive() && (ui.rect_contains_pointer(row.rect) || on_bar) {
         let own = own_actions(m, channel);
-        let size = crate::reactions_ui::bar_size(own);
+        let reply = !m.is_event;
+        let size = crate::reactions_ui::bar_size(own, reply);
         let right = if mine {
             body.right()
         } else {
@@ -4879,10 +5015,23 @@ fn message_row(
         let left = (right - size.x).max(ui.max_rect().left());
         let top = body.top() - size.y + 1.0;
         let rect = egui::Rect::from_min_size(egui::pos2(left, top), size);
-        crate::reactions_ui::hover_bar(ui.ctx(), media, &m.id, &m.reactions, rect, own);
+        crate::reactions_ui::hover_bar(ui.ctx(), media, &m.id, &m.reactions, rect, own, reply);
     } else if media.hover_bar.as_ref().is_some_and(|(id, _)| *id == m.id) {
         media.hover_bar = None;
     }
+}
+
+/// A message quoted in a reply: its text, or what it carries when it has none.
+fn quote_of(m: &Message) -> crate::draft::Quoted {
+    let mut text = crate::html::plain(&m.text);
+    if text.trim().is_empty() {
+        text = match (m.files.first(), m.images.is_empty()) {
+            (Some(f), _) => f.name.clone(),
+            (None, false) => "Picture".to_string(),
+            (None, true) => String::new(),
+        };
+    }
+    crate::draft::Quoted::new(&m.id, &m.sender_mri, &m.sender_name, m.time_ms, &text)
 }
 
 /// What I can do with a message besides reacting to it.
@@ -5084,7 +5233,7 @@ fn message_bubble(
     fill: Color32,
     max_w: f32,
 ) {
-    let found = crate::html::find_links(&m.text, &m.links);
+    let found = crate::html::find_links(&m.text, &m.links, &m.mentions);
     if m.tables.is_empty()
         && m.quotes.is_empty()
         && found.is_empty()
@@ -5228,6 +5377,7 @@ fn rich_text(
                                         }
                                     }
                                     crate::html::Span::Link { text, url } => link(ui, text, &url),
+                                    crate::html::Span::Mention(name) => mention(ui, name, &font),
                                 }
                             }
                         }
@@ -5239,6 +5389,7 @@ fn rich_text(
                                 links.iter().find(|l| l.start <= at && at < l.end),
                                 media.emoji.character(ui.ctx(), c),
                             ) {
+                                (Some(l), _) if l.mention => mention(ui, c, &font),
                                 (Some(l), _) => link(ui, c, &l.url),
                                 (None, Some(tex)) => emoji_picture(ui, &tex, c),
                                 (None, None) => {
@@ -5253,6 +5404,21 @@ fn rich_text(
             });
         }
     });
+}
+
+/// A name a message mentions, bold in the brand colour as Teams marks it.
+fn mention(ui: &mut egui::Ui, name: &str, font: &egui::FontId) {
+    for word in name.split_inclusive([' ', '\u{A0}']) {
+        ui.add(
+            egui::Label::new(
+                RichText::new(word)
+                    .font(theme::strong(font.size))
+                    .color(brand()),
+            )
+            .extend()
+            .selectable(true),
+        );
+    }
 }
 
 /// A link in a message: opens in the browser when clicked, and shows a button to copy it
@@ -5422,6 +5588,35 @@ fn quote_box(ui: &mut egui::Ui, q: &crate::html::Quote) -> egui::Response {
         .interact(Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text("Show the quoted message")
+}
+
+/// The message a reply being typed quotes, above the text, with a button that drops it.
+/// Gives whether that was clicked.
+fn quote_chip(
+    ui: &mut egui::Ui,
+    media: &mut crate::media_ui::Media,
+    q: &crate::html::Quote,
+) -> bool {
+    ui.horizontal(|ui| {
+        let w = (ui.available_width() - 30.0).max(60.0);
+        let shown = ui
+            .scope(|ui| {
+                ui.set_max_width(w);
+                quote_box(ui, q)
+            })
+            .inner;
+        if shown.clicked() && !q.message_id.is_empty() {
+            media
+                .actions
+                .push(crate::media_ui::MediaAction::ShowMessage(
+                    q.message_id.clone(),
+                ));
+        }
+        theme::close_button(ui, 18.0, fg_3())
+            .on_hover_text("Don't quote it")
+            .clicked()
+    })
+    .inner
 }
 
 /// A message's table: a grid with a bold header row and lines between rows, scrolling
@@ -5855,6 +6050,7 @@ mod tests {
             quotes: Vec::new(),
             card: None,
             links: Vec::new(),
+            mentions: Vec::new(),
         }
     }
 
@@ -5924,9 +6120,10 @@ mod tests {
         }
         let (id, bar) = media.hover_bar.clone().expect("the bar over my post");
         assert_eq!(id, "post");
-        let with_delete = crate::reactions_ui::bar_size(crate::reactions_ui::OwnActions::Delete);
+        let with_delete =
+            crate::reactions_ui::bar_size(crate::reactions_ui::OwnActions::Delete, true);
         let with_both =
-            crate::reactions_ui::bar_size(crate::reactions_ui::OwnActions::EditAndDelete);
+            crate::reactions_ui::bar_size(crate::reactions_ui::OwnActions::EditAndDelete, true);
         assert!(bar.width() >= with_delete.x, "room for Delete");
         assert!(bar.width() < with_both.x, "no room for Edit");
         // Delete is the bar's last cell.

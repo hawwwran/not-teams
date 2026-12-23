@@ -235,24 +235,56 @@ pub fn links(html: &str) -> Vec<Link> {
     out
 }
 
-/// A run of a message's text: plain words, or a link's words and where it goes.
+/// The names a message mentions (`<span itemtype="http://schema.skype.com/Mention">`), in
+/// order. Teams' own client marks each word of a name as a mention of its own.
+pub fn mentions(html: &str) -> Vec<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(off) = lower[at..].find("<span") {
+        let start = at + off;
+        let Some(tag_end) = lower[start..].find('>').map(|e| start + e) else {
+            break;
+        };
+        at = tag_end + 1;
+        if !lower[start..tag_end].contains("schema.skype.com/mention") {
+            continue;
+        }
+        let Some(close) = lower[tag_end..].find("</span>").map(|e| tag_end + e) else {
+            break;
+        };
+        let name = to_plain_text(&html[tag_end + 1..close]);
+        if !name.trim().is_empty() {
+            out.push(name.trim().to_string());
+        }
+        at = close + 7;
+    }
+    out
+}
+
+/// A run of a message's text: plain words, a link's words and where it goes, or a mentioned
+/// name.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Span<'a> {
     Text(&'a str),
     Link { text: &'a str, url: String },
+    Mention(&'a str),
 }
 
-/// Where a link is in a message's text: a byte range and where it goes.
+/// Where a link or a mention is in a message's text: a byte range and where it goes (nowhere
+/// for a mention).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinkAt {
     pub start: usize,
     pub end: usize,
     pub url: String,
+    pub mention: bool,
 }
 
-/// The links of a whole message's text: its own (`links`, found by their words, in order and
-/// only as whole words) and web addresses written out in it.
-pub fn find_links(text: &str, links: &[Link]) -> Vec<LinkAt> {
+/// The links and mentions of a whole message's text: its own links (`links`, found by their
+/// words, in order and only as whole words), web addresses written out in it, and the names
+/// it mentions (`mentions`, found the same way as its links).
+pub fn find_links(text: &str, links: &[Link], mentions: &[String]) -> Vec<LinkAt> {
     let mut found: Vec<LinkAt> = Vec::new();
     let word_edge = |at: usize| {
         text[..at]
@@ -275,6 +307,7 @@ pub fn find_links(text: &str, links: &[Link]) -> Vec<LinkAt> {
                     start,
                     end,
                     url: l.url.clone(),
+                    mention: false,
                 });
                 from = end;
                 break;
@@ -311,11 +344,36 @@ pub fn find_links(text: &str, links: &[Link]) -> Vec<LinkAt> {
                 start,
                 end,
                 url: text[start..end].to_string(),
+                mention: false,
             });
         }
         at = end.max(start + 1);
         while !text.is_char_boundary(at) {
             at += 1;
+        }
+    }
+    let mut from = 0;
+    for name in mentions {
+        let mut search = from;
+        while let Some(off) = text[search..].find(name.as_str()) {
+            let start = search + off;
+            let end = start + name.len();
+            let after = text[end..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric);
+            let taken = found.iter().any(|f| start < f.end && end > f.start);
+            if !word_edge(start) && !after && !taken {
+                found.push(LinkAt {
+                    start,
+                    end,
+                    url: String::new(),
+                    mention: true,
+                });
+                from = end;
+                break;
+            }
+            search = start + text[start..].chars().next().map_or(1, char::len_utf8);
         }
     }
     found.sort_by_key(|f| f.start);
@@ -343,9 +401,13 @@ pub fn spans_in<'a>(whole: &str, part: &'a str, found: &[LinkAt]) -> Vec<Span<'a
         if start > at {
             out.push(Span::Text(&part[at..start]));
         }
-        out.push(Span::Link {
-            text: &part[start..end],
-            url: f.url.clone(),
+        out.push(if f.mention {
+            Span::Mention(&part[start..end])
+        } else {
+            Span::Link {
+                text: &part[start..end],
+                url: f.url.clone(),
+            }
         });
         at = end;
     }
@@ -358,7 +420,7 @@ pub fn spans_in<'a>(whole: &str, part: &'a str, found: &[LinkAt]) -> Vec<Span<'a
 /// `text` split at its links (see `find_links`).
 #[cfg(test)]
 pub fn link_spans<'a>(text: &'a str, links: &[Link]) -> Vec<Span<'a>> {
-    spans_in(text, text, &find_links(text, links))
+    spans_in(text, text, &find_links(text, links, &[]))
 }
 
 /// A one-line preview's text with Teams emoji kept as pictures (see `pieces`).
@@ -516,12 +578,27 @@ fn decode_entity(entity: &str) -> Option<char> {
 
 /// The outgoing side: plain text typed by the person, as the HTML body Teams sends.
 pub fn from_plain_text(text: &str) -> String {
-    let escaped = text
-        .replace('&', "&amp;")
+    format!("<p>{}</p>", escape(text).replace('\n', "<br>"))
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-        .replace('"', "&quot;");
-    format!("<p>{}</p>", escaped.replace('\n', "<br>"))
+        .replace('"', "&quot;")
+}
+
+/// A quote of another message, put before a reply's text, as Teams' clients write it (and
+/// `with_quotes` reads it back).
+pub fn reply_quote(q: &Quote, author_mri: &str) -> String {
+    let time = q.time_ms.map(|t| t.to_string()).unwrap_or_default();
+    format!(
+        r#"<blockquote itemscope itemtype="http://schema.skype.com/Reply" itemid="{id}"><strong itemprop="mri" itemid="{mri}">{author}</strong><span itemprop="time" itemid="{time}"></span><p itemprop="preview">{preview}</p></blockquote>"#,
+        id = escape(&q.message_id),
+        mri = escape(author_mri),
+        author = escape(&q.author),
+        preview = escape(&q.preview),
+    )
 }
 
 #[cfg(test)]
@@ -549,6 +626,20 @@ mod tests {
             (plain.to_string(), Vec::new()),
             "other blockquotes stay"
         );
+    }
+
+    #[test]
+    fn a_reply_quote_reads_back_as_written() {
+        let q = Quote {
+            message_id: "1795610337167".into(),
+            author: "Zuzana <V>".into(),
+            time_ms: Some(1795610337167),
+            preview: "a & b \"c\"".into(),
+        };
+        let html = format!("{}<p>ok</p>", reply_quote(&q, "8:orgid:b"));
+        let (rest, quotes) = with_quotes(&html);
+        assert_eq!(quotes, vec![q]);
+        assert_eq!(to_plain_text(&rest), "ok");
     }
 
     #[test]
@@ -674,6 +765,25 @@ mod tests {
     }
 
     #[test]
+    fn mentioned_names_are_found_in_the_text() {
+        let html = r#"<p>Hi <span itemtype="http://schema.skype.com/Mention" itemscope itemid="0">Jana</span>&nbsp;<span itemtype="http://schema.skype.com/Mention" itemscope itemid="1">Nováková</span>, Janak says hi</p>"#;
+        let names = mentions(html);
+        assert_eq!(names, vec!["Jana".to_string(), "Nováková".to_string()]);
+        let text = to_plain_text(html);
+        let spans = spans_in(&text, &text, &find_links(&text, &[], &names));
+        assert_eq!(
+            spans,
+            vec![
+                Span::Text("Hi "),
+                Span::Mention("Jana"),
+                Span::Text("\u{A0}"),
+                Span::Mention("Nováková"),
+                Span::Text(", Janak says hi"),
+            ]
+        );
+    }
+
+    #[test]
     fn links_are_found_once_in_the_whole_text_and_only_as_whole_words() {
         let links = vec![
             Link {
@@ -686,7 +796,7 @@ mod tests {
             },
         ];
         let text = "Tell me where it is: here\nAnd the other one: here";
-        let found = find_links(text, &links);
+        let found = find_links(text, &links, &[]);
         let (first, second) = text.split_once('\n').unwrap();
         assert_eq!(
             spans_in(text, first, &found),

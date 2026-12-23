@@ -42,6 +42,10 @@ pub enum MediaAction {
     DeleteMessage {
         message_id: String,
     },
+    /// Quote a message of the open chat in the reply being typed.
+    QuoteMessage {
+        message_id: String,
+    },
     Open(FileRef),
     Download(FileRef),
     /// Save a chat picture at full size to Downloads: (id, the chat copy's address).

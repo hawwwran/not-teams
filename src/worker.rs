@@ -23,7 +23,7 @@ pub enum Command {
     },
     Send {
         chat_id: String,
-        text: String,
+        draft: crate::draft::Draft,
         local_id: String,
         attachments: Vec<PathBuf>,
     },
@@ -1642,7 +1642,7 @@ fn run(
             }
             Ok(Command::Send {
                 chat_id,
-                text,
+                draft,
                 local_id,
                 attachments,
             }) => {
@@ -1654,9 +1654,9 @@ fn run(
                     let ctx = ctx.clone();
                     thread::spawn(move || {
                         let sent = if attachments.is_empty() {
-                            t.send_text(&chat_id, &text, &local_id)
+                            t.send_text(&chat_id, &draft, &local_id)
                         } else {
-                            t.send_with_attachments(&chat_id, &text, &attachments, &local_id)
+                            t.send_with_attachments(&chat_id, &draft, &attachments, &local_id)
                         };
                         let ev = match sent {
                             Ok(()) => Event::Sent,

@@ -20,6 +20,7 @@ mod datalink;
 mod demo;
 mod desktop;
 mod devices;
+mod draft;
 mod emoji;
 mod feed;
 mod feed_ui;
@@ -29,6 +30,8 @@ mod icons;
 mod ime;
 mod incoming;
 mod media_ui;
+mod mention;
+mod mentions_ui;
 mod name_match;
 mod new_chat;
 mod notify;
@@ -299,7 +302,7 @@ fn diagnose(send: bool, all: bool) {
         let id = api::new_client_message_id();
         let r = t.send_with_attachments(
             api::SELF_CHAT_ID,
-            "Attachment test from the Rust client",
+            &crate::draft::Draft::plain("Attachment test from the Rust client"),
             &[p.into()],
             &id,
         );
@@ -1028,7 +1031,11 @@ fn diagnose(send: bool, all: bool) {
         let marker = format!("NotTeams edit test {}", crate::auth::now_millis());
         println!(
             "edittest: send {:?}",
-            t.send_text(chat, &marker, &crate::auth::now_millis().to_string())
+            t.send_text(
+                chat,
+                &crate::draft::Draft::plain(&marker),
+                &crate::auth::now_millis().to_string()
+            )
         );
         std::thread::sleep(std::time::Duration::from_secs(2));
         let mine = t
@@ -1474,7 +1481,11 @@ fn diagnose(send: bool, all: bool) {
     }
     if send {
         let id = api::new_client_message_id();
-        match t.send_text(api::SELF_CHAT_ID, "Test from the Rust client", &id) {
+        match t.send_text(
+            api::SELF_CHAT_ID,
+            &crate::draft::Draft::plain("Test from the Rust client"),
+            &id,
+        ) {
             Ok(()) => println!("send(self): ok"),
             Err(e) => println!("send(self): ERROR {e}"),
         }

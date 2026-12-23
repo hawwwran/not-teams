@@ -605,7 +605,7 @@ impl Teams {
     pub fn send_with_attachments(
         &mut self,
         chat_id: &str,
-        text: &str,
+        draft: &crate::draft::Draft,
         paths: &[PathBuf],
         client_id: &str,
     ) -> Result<(), String> {
@@ -618,7 +618,7 @@ impl Teams {
                 files.push(self.upload_file(p)?);
             }
         }
-        self.send_message(chat_id, text, &images, &files, client_id)
+        self.send_message(chat_id, draft, &images, &files, client_id)
     }
 }
 

@@ -107,12 +107,18 @@ pub fn spawn(ctx: eframe::egui::Context) -> Worker {
                 // Everything else gets an answer too, so nothing in the window waits on it.
                 Command::Send {
                     chat_id,
-                    text,
+                    draft,
                     local_id,
                     ..
                 } => {
                     let mine = sent.entry(chat_id).or_default();
-                    let mut m = message(100 + mine.len(), ME, &text, 0);
+                    // Through the markup Teams gets and back, as the sent message returns.
+                    let (html, _) = draft.body();
+                    let (html, quotes) = crate::html::with_quotes(&html);
+                    let mut m =
+                        message(100 + mine.len(), ME, &crate::html::to_plain_text(&html), 0);
+                    m.mentions = crate::html::mentions(&html);
+                    m.quotes = quotes;
                     m.id = format!("demo-sent-{}", mine.len());
                     m.client_id = local_id;
                     mine.push(m);
@@ -433,6 +439,7 @@ fn message(n: usize, from: &str, text: &str, minutes_ago: i64) -> Message {
         quotes: Vec::new(),
         card: None,
         links: Vec::new(),
+        mentions: Vec::new(),
     }
 }
 
